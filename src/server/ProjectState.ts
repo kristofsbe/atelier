@@ -39,17 +39,6 @@ export class ProjectState extends Context.Service<
       const captures = yield* LinkCaptures
       const log = yield* SessionLog
       const design = path.join(root, DESIGN_DIR)
-      const name = yield* fs.readFileString(path.join(design, "atelier.json")).pipe(
-        Effect.map((s) => {
-          try {
-            const n = (JSON.parse(s) as { name?: unknown }).name
-            return typeof n === "string" && n ? n : path.basename(root)
-          } catch {
-            return path.basename(root)
-          }
-        }),
-        Effect.orElseSucceed(() => path.basename(root)),
-      )
 
       const timedStyles = (
         mode: "full" | "incremental",
@@ -91,7 +80,7 @@ export class ProjectState extends Context.Service<
         })
 
       let versions: ReadonlyMap<string, FileVersion> = new Map()
-      let lastScan = yield* scanProject(root, name, versions).pipe(Effect.orDie)
+      let lastScan = yield* scanProject(root, versions).pipe(Effect.orDie)
       versions = lastScan.versions
       yield* captures.sync(linksOf(lastScan))
       const ref = yield* SubscriptionRef.make<Project>(
@@ -105,7 +94,7 @@ export class ProjectState extends Context.Service<
       })
 
       const refresh = Effect.gen(function* () {
-        const scan = yield* scanProject(root, name, versions)
+        const scan = yield* scanProject(root, versions)
         versions = scan.versions
         lastScan = scan
         for (const p of scan.changed) {

@@ -132,6 +132,23 @@ export const fit = (r: Rect, pad = 60, top = 0) => {
   apply(true)
 }
 
+/**
+ * Zooms to a frame for reading: fits its width (never past 100%) and, if it is taller than the
+ * viewport, shows its top instead of shrinking it to fit the height.
+ */
+export const focus = (r: Rect, pad = 40, top = 0) => {
+  if (!viewport || r.w <= 0 || r.h <= 0) return
+  const vw = viewport.clientWidth
+  const vh = viewport.clientHeight - top
+  cam.z = clampZoom(Math.min(1, (vw - pad * 2) / r.w))
+  cam.x = (vw - r.w * cam.z) / 2 - r.x * cam.z
+  cam.y =
+    r.h * cam.z <= vh - pad * 2
+      ? top + (vh - r.h * cam.z) / 2 - r.y * cam.z
+      : top + pad - r.y * cam.z
+  apply(true)
+}
+
 /** An element's box in world coordinates (the viewport sits at the page origin). */
 export const rectOf = (el: Element): Rect => {
   const r = el.getBoundingClientRect()

@@ -109,7 +109,12 @@ const OWN_CLICKS = ".item, .ref, .pin, .pop, .label"
 export const install = (viewportEl: HTMLElement, a: Actions) => {
   viewport = viewportEl
   actions = a
-  const wheel = (e: WheelEvent) => onWheel(e, e.clientX, e.clientY)
+  const wheel = (e: WheelEvent) => {
+    // A long thread card scrolls itself (plain scroll only; pinch and ⌘ still zoom).
+    const pop = e.target instanceof Element ? e.target.closest(".pop") : null
+    if (pop && !e.ctrlKey && !e.metaKey && pop.scrollHeight > pop.clientHeight) return
+    onWheel(e, e.clientX, e.clientY)
+  }
   const down = (e: PointerEvent) => {
     if (!startsPan(e)) return
     e.preventDefault()

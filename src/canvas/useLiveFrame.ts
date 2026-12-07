@@ -46,7 +46,7 @@ export const useLiveFrame = (props: LiveFrameProps) => {
       ...(maxHeight === undefined ? {} : { maxHeight }),
       hooks: {
         dropTarget: latest.current.path,
-        onDoubleClick: () => Camera.fit(Camera.rectOf(container), 40, 24),
+        onDoubleClick: () => Camera.focus(Camera.rectOf(container), 40, 24),
         onHover: (el) => {
           if (latest.current.select === "element") Selection.hover(container, el)
         },

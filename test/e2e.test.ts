@@ -1,7 +1,15 @@
 // End-to-end (PLAN "Testing"): run `atelier` on a fixture copied to a temp folder OUTSIDE the repo,
 // call each MCP tool through the bridge, and check the "not running" error.
 import { type ChildProcess, spawn } from "node:child_process"
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -235,6 +243,27 @@ describe("atelier end to end", () => {
         })
       ).status,
     ).toBe(204)
+
+    // Regressions from the README demo: editing atelier.json renames the project live, and a
+    // board lists opus.html before its variants (opus-mobile.html, opus-v2.html).
+    const home = path.join(project, "design", "boards", "01-home")
+    const opusHtml = readFileSync(path.join(home, "opus.html"), "utf8")
+    writeFileSync(path.join(home, "opus-v2.html"), opusHtml)
+    writeFileSync(path.join(home, "opus-mobile.html"), opusHtml)
+    writeFileSync(path.join(project, "design", "atelier.json"), '{ "name": "renamed" }\n')
+    let live: { name: string; boards: Array<{ frames: Array<{ path: string }> }> } | undefined
+    const deadline = Date.now() + 10000
+    while (Date.now() < deadline) {
+      live = (await (await fetch(`${base}/_atelier/api/project`)).json()) as typeof live
+      if (live?.name === "renamed" && live.boards[0]?.frames.length === 3) break
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    expect(live?.name).toBe("renamed")
+    expect(live?.boards[0]?.frames.map((f) => path.basename(f.path))).toEqual([
+      "opus.html",
+      "opus-mobile.html",
+      "opus-v2.html",
+    ])
 
     server.kill("SIGINT")
     expect(await waitFor(() => !existsSync(serverJson), 10000)).toBe(true)

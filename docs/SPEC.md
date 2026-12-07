@@ -112,7 +112,7 @@ One infinite canvas, auto-arranged into three zones from left to right. You can'
 - It's served as a script-less sandboxed page, like a frame, never inserted into the canvas DOM.
 
 ### Boards zone
-- **Layout:** one row per board, with its frames side by side in file-name order.
+- **Layout:** one row per board, with its frames side by side in file-name order (by name without the extension, so `opus.html` comes before `opus-mobile.html` and `opus-v2.html`).
 - **Frame label:** above each frame it shows the agent label, the title and "changed 4 s ago", with a pulse on change. Clicking the label copies the frame's path (e.g. `boards/01-home/gemini.html`) for pasting into chat.
 - **Frames grow to fit their content.**
   - Atelier lays out the hidden buffer at the frame's viewport size, measures its height, and shows the frame at full height. A whole home page is visible while agents add sections, with no scrolling inside frames.
@@ -139,7 +139,7 @@ There's no toolbar.
 | Pinch, or ⌘ + scroll | Zoom around the pointer |
 | `F` | Fit everything |
 | `1` `2` `3` | Jump to a zone |
-| Double-click a frame | Zoom to that frame |
+| Double-click a frame | Zoom to that frame (fit its width, from the top) |
 | Hover over an element in a frame | Thin outline plus its name: `data-name`, then `id`, then the tag |
 | Click | Select an element, or a whole reference |
 | `C` or `Enter` with a selection | Write a comment |
@@ -149,7 +149,7 @@ There's no toolbar.
 The camera position is saved in `localStorage`. T3's panel can be maximized for a bigger view.
 
 ### Comments
-- **Pins:** a comment shows as a numbered pin on its target. Click a pin to see the thread.
+- **Pins:** a comment shows as a numbered pin just outside its target's top-left corner. Click a pin to see the thread; the card opens beside the pin so the target stays visible.
 - **Replying:** the human can reply in the thread, and agents reply through MCP.
 - **Resolved threads** are hidden behind the `R` key.
 - **Element anchors** (frames and system pages) store:

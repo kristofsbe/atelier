@@ -1,5 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
-import { parseLinkFile, parseSize, parseTitle, referenceKind } from "../src/project/model.ts"
+import {
+  byFrameName,
+  parseLinkFile,
+  parseProjectName,
+  parseSize,
+  parseTitle,
+  referenceKind,
+} from "../src/project/model.ts"
 import { agentLabel, isInside, normalizeDesignPath } from "../src/project/paths.ts"
 import { injectStylesheet } from "../src/server/inject.ts"
 import { renderMarkdownPage } from "../src/server/markdown.ts"
@@ -56,6 +63,27 @@ describe("frame facts", () => {
       ),
     ).toBe("https://a.b/c?d=1&e=2")
     expect(parseLinkFile("javascript:alert(1)")).toBeUndefined()
+  })
+})
+
+describe("board order and project name", () => {
+  it("lists a frame before its variants (opus.html, opus-mobile.html, opus-v2.html)", () => {
+    const files = ["boards/b/opus-v2.html", "boards/b/sol.html", "boards/b/opus.html"]
+    files.push("boards/b/opus-mobile.html", "boards/b/opus-v10.html", "boards/b/gemini.html")
+    expect([...files].sort(byFrameName)).toEqual([
+      "boards/b/gemini.html",
+      "boards/b/opus.html",
+      "boards/b/opus-mobile.html",
+      "boards/b/opus-v2.html",
+      "boards/b/opus-v10.html",
+      "boards/b/sol.html",
+    ])
+  })
+  it("reads the project name from atelier.json, falling back to the folder", () => {
+    expect(parseProjectName('{ "name": " kristofs.be " }', "folder")).toBe("kristofs.be")
+    expect(parseProjectName('{ "name": "" }', "folder")).toBe("folder")
+    expect(parseProjectName("{ broken", "folder")).toBe("folder")
+    expect(parseProjectName(undefined, "folder")).toBe("folder")
   })
 })
 

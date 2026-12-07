@@ -1,10 +1,23 @@
 // Runs inside the captured page (as a string, so the server needs no DOM types). Returns LinkFacts.
 export const LINK_FACTS_SCRIPT = `(() => {
+  // Any CSS colour (rgb, lab, oklch, color-mix…) → #rrggbb through a 1×1 canvas; mostly
+  // transparent colours (overlays, hairline tints) are not part of the palette → "".
+  const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+  const seen = new Map();
   const hex = (c) => {
-    const m = c && c.match(/^rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)$/);
-    if (!m) return c || "";
-    if (m[4] !== undefined && Number(m[4]) === 0) return "";
-    return "#" + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0")).join("");
+    if (!c || c === "transparent") return "";
+    if (seen.has(c)) return seen.get(c);
+    let out = "";
+    if (ctx) {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = "#000";
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      if (a >= 128) out = "#" + [r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("");
+    }
+    seen.set(c, out);
+    return out;
   };
   const add = (map, key, w) => { if (key) map.set(key, (map.get(key) || 0) + w); };
   const share = (map, n) => {

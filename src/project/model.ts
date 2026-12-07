@@ -106,13 +106,22 @@ export interface ScanResult {
 }
 
 const byName = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true })
+const stem = (p: string) => path.basename(p, path.extname(p))
+/** Frames on a board: by file name without extension, so opus.html comes before opus-v2.html. */
+export const byFrameName = (a: string, b: string) => byName(stem(a), stem(b)) || byName(a, b)
+
+/** The project name from atelier.json, or the folder name. */
+export const parseProjectName = (json: string | undefined, folder: string): string => {
+  try {
+    const n = (JSON.parse(json ?? "") as { name?: unknown }).name
+    return typeof n === "string" && n.trim() ? n.trim() : folder
+  } catch {
+    return folder
+  }
+}
 const SYSTEM_FIRST = ["specimen.html", "components.html"]
 
-export const scanProject = Effect.fn("scanProject")(function* (
-  root: string,
-  name: string,
-  previous: Versions,
-) {
+export const scanProject = Effect.fn("scanProject")(function* (root: string, previous: Versions) {
   const fs = yield* FileSystem.FileSystem
   const design = path.join(root, DESIGN_DIR)
   const entries = (yield* fs.readDirectory(design, { recursive: true }))
@@ -150,6 +159,7 @@ export const scanProject = Effect.fn("scanProject")(function* (
   let designMd: Reference | null = null
   const groups = new Map<string, Array<Reference>>()
   const htmlFiles: Array<string> = []
+  let name = path.basename(root)
 
   for (const rel of entries) {
     const info = yield* fs.stat(path.join(design, rel)).pipe(Effect.option)
@@ -201,6 +211,9 @@ export const scanProject = Effect.fn("scanProject")(function* (
       const list = groups.get(group) ?? []
       list.push(ref)
       groups.set(group, list)
+    } else if (rel === "atelier.json") {
+      yield* track(rel) // the project name; an edit renames the project live
+      name = parseProjectName(new TextDecoder().decode(contents.get(rel)), path.basename(root))
     } else if (rel === "comments.json") {
       yield* track(rel) // written by the server; an outside edit triggers a reload
     } else if (rel.startsWith("system/") && rel.endsWith(".css")) {
@@ -215,9 +228,10 @@ export const scanProject = Effect.fn("scanProject")(function* (
     const ib = SYSTEM_FIRST.indexOf(path.basename(b.path))
     return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || byName(a.path, b.path)
   })
-  const boardList: Array<Board> = [...boards.keys()]
-    .sort(byName)
-    .map((b) => ({ name: b, frames: boards.get(b) ?? [] }))
+  const boardList: Array<Board> = [...boards.keys()].sort(byName).map((b) => ({
+    name: b,
+    frames: (boards.get(b) ?? []).sort((x, y) => byFrameName(x.path, y.path)),
+  }))
   const refGroups: Array<ReferenceGroup> = [...groups.keys()]
     .sort((a, b) => (a === "Loose" ? 1 : b === "Loose" ? -1 : byName(a, b)))
     .map((g) => ({ name: g, items: groups.get(g) ?? [] }))

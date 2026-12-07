@@ -133,8 +133,11 @@ export class LiveFrame {
     this.options.container.append(iframe)
   }
 
+  /** Caps at maxHeight; a cut-off document gets the "clipped" class (a fade shows there is more). */
   private cap(h: number) {
-    return Math.ceil(Math.min(h, this.options.maxHeight ?? Number.POSITIVE_INFINITY))
+    const max = this.options.maxHeight ?? Number.POSITIVE_INFINITY
+    this.options.container.classList.toggle("clipped", h > max + 1)
+    return Math.ceil(Math.min(h, max))
   }
 
   private report() {
