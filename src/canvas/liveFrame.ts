@@ -1,0 +1,165 @@
+// A live, script-less iframe that grows to fit its page and reloads through a hidden buffer.
+// Used for frames (board and system pages) and for rendered documents (DESIGN.md, notes).
+// Plain TS, outside React state.
+import { forwardFrame } from "./input.ts"
+import { syncStylesheet } from "./stylesheet.ts"
+
+export interface LoadSpec {
+  readonly src: string
+  readonly width: number
+  /** Viewport height the page is laid out at before it grows to fit. */
+  readonly height: number
+}
+
+export interface Measured {
+  readonly height: number
+  readonly usesVh: boolean
+}
+
+export interface LiveFrameOptions {
+  readonly container: HTMLElement
+  /** Check once whether the page grows after it's shown at full height ("uses vh?"). */
+  readonly checkVh: boolean
+  readonly maxHeight?: number
+  readonly onDoubleClick: () => void
+  readonly onMeasured?: (m: Measured) => void
+  /** A new version was swapped in (not called for the first load). */
+  readonly onSwapped?: () => void
+}
+
+let stylesVersion = 0
+const live = new Set<LiveFrame>()
+
+/** Sets the current stylesheet version and swaps the link in every open frame that's behind. */
+export const setStylesVersion = (version: number) => {
+  if (version === stylesVersion) return
+  stylesVersion = version
+  for (const frame of live) void frame.restyle()
+}
+
+/** Resolves when every current frame has shown its first version. */
+export const allShown = () => Promise.all([...live].map((f) => f.shown))
+
+const twoFrames = () =>
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  )
+
+export class LiveFrame {
+  readonly shown: Promise<void>
+  private markShown: () => void = () => {}
+  private current: HTMLIFrameElement | null = null
+  private buffer: HTMLIFrameElement | null = null
+  private spec: LoadSpec | null = null
+  private token = 0
+  private height = 0
+  private usesVh = false
+  private disposed = false
+  private readonly options: LiveFrameOptions
+
+  constructor(options: LiveFrameOptions) {
+    this.options = options
+    this.shown = new Promise((resolve) => {
+      this.markShown = resolve
+    })
+    live.add(this)
+  }
+
+  /** Loads a version. The first load shows directly; later ones swap in from a hidden buffer. */
+  load(spec: LoadSpec) {
+    this.spec = spec
+    const token = ++this.token
+    this.buffer?.remove()
+    this.buffer = null
+    const iframe = document.createElement("iframe")
+    iframe.setAttribute("sandbox", "allow-same-origin")
+    iframe.tabIndex = -1
+    iframe.style.width = `${spec.width}px`
+    iframe.style.height = `${spec.height}px`
+    if (this.current) {
+      iframe.className = "buffer"
+      this.buffer = iframe
+    } else {
+      this.current = iframe
+    }
+    iframe.addEventListener("load", () => void this.onLoad(iframe, spec, token), { once: true })
+    iframe.src = spec.src
+    this.options.container.append(iframe)
+  }
+
+  private cap(h: number) {
+    return Math.ceil(Math.min(h, this.options.maxHeight ?? Number.POSITIVE_INFINITY))
+  }
+
+  private report() {
+    this.options.onMeasured?.({ height: this.height, usesVh: this.usesVh })
+  }
+
+  private async onLoad(iframe: HTMLIFrameElement, spec: LoadSpec, token: number) {
+    const stale = () => token !== this.token || this.disposed
+    if (stale()) return
+    const doc = iframe.contentDocument
+    if (doc) {
+      // No scrollbars: the frame is shown at full height and the canvas owns the wheel.
+      doc.documentElement.style.overflow = "hidden"
+      await syncStylesheet(doc, stylesVersion)
+      await doc.fonts.ready
+      if (stale()) return
+    }
+    // Grow to fit: laid out at the viewport size, shown at the full page height.
+    const h1 = this.cap(doc ? Math.max(spec.height, doc.documentElement.scrollHeight) : spec.height)
+    iframe.style.height = `${h1}px`
+    if (doc) forwardFrame(iframe, this.options.onDoubleClick)
+    const swapped = this.current !== iframe
+    if (swapped) {
+      this.current?.remove()
+      iframe.className = ""
+      this.current = iframe
+      this.buffer = null
+    }
+    this.height = h1
+    this.usesVh = false
+    this.markShown()
+    if (swapped) this.options.onSwapped?.()
+    if (!doc || !this.options.checkVh) return this.report()
+    // "uses vh?": did the page grow because the frame got taller? Measure once more, never loop.
+    // The frame's own layout updates a frame later: force layout, then wait two frames.
+    void iframe.offsetHeight
+    await twoFrames()
+    if (stale()) return
+    this.usesVh = doc.documentElement.scrollHeight > h1 + 1
+    this.report()
+  }
+
+  /** Swaps in the current stylesheet without reloading, then re-measures the height. */
+  async restyle() {
+    const iframe = this.current
+    const doc = iframe?.contentDocument
+    // A load in flight syncs the stylesheet itself before it's shown.
+    if (!iframe || !doc || this.buffer || !this.spec) return
+    const token = this.token
+    const changed = await syncStylesheet(doc, stylesVersion)
+    if (!changed || token !== this.token || this.disposed) return
+    await doc.fonts.ready
+    // A vh page grows with its frame; keep its height rather than feed the loop.
+    if (token !== this.token || this.disposed || this.usesVh) return
+    const scroll = doc.documentElement.scrollHeight
+    // scrollHeight can't shrink below the frame's height, so a shorter page is measured by its box.
+    const content = Math.ceil(doc.documentElement.getBoundingClientRect().height)
+    const h = this.cap(scroll > this.height + 1 ? scroll : Math.max(this.spec.height, content))
+    if (Math.abs(h - this.height) < 1) return
+    iframe.style.height = `${h}px`
+    this.height = h
+    this.report()
+  }
+
+  dispose() {
+    this.disposed = true
+    live.delete(this)
+    this.current?.remove()
+    this.buffer?.remove()
+    this.current = null
+    this.buffer = null
+    this.markShown()
+  }
+}

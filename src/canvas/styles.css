@@ -1,0 +1,246 @@
+/* Quiet and neutral: a light grey canvas, small labels, nothing else on screen. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #e9e8e5;
+  color: #222;
+  font:
+    12px / 1.4 ui-sans-serif,
+    system-ui,
+    -apple-system,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.viewport.space {
+  cursor: grab;
+}
+.viewport.panning {
+  cursor: grabbing;
+}
+
+/* World space. --s (set by the camera) counter-scales text so it keeps its screen size. */
+.world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 640px;
+  width: max-content;
+}
+
+.zone {
+  position: relative;
+  min-width: 480px;
+  min-height: 240px;
+}
+
+.tag {
+  position: absolute;
+  white-space: nowrap;
+  transform: scale(var(--s, 1));
+}
+
+.zone-title {
+  left: 0;
+  bottom: calc(100% + 60px * var(--s, 1));
+  transform-origin: 0 100%;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #0008;
+}
+
+/* Boards: one row per board. */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 560px;
+}
+.board {
+  position: relative;
+  min-height: 120px;
+}
+.board-name {
+  left: 0;
+  bottom: calc(100% + 30px * var(--s, 1));
+  transform-origin: 0 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0009;
+}
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 96px;
+}
+
+/* Design system: one column. */
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 240px;
+}
+
+/* Frames and documents. */
+.item {
+  position: relative;
+}
+.sheet {
+  position: relative;
+  background: #fff;
+  box-shadow:
+    0 1px 2px #0000000d,
+    0 4px 16px #00000012;
+}
+.sheet iframe {
+  display: block;
+  border: 0;
+  background: #fff;
+}
+.sheet iframe.buffer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.label {
+  left: 0;
+  bottom: calc(100% + 6px * var(--s, 1));
+  transform-origin: 0 100%;
+  /* Never wider on screen than the frame it labels. */
+  max-width: calc(100% / var(--s, 1));
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: #666;
+  cursor: pointer;
+}
+.label > span {
+  flex-shrink: 0;
+}
+.label .title,
+.label .ago {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.label .name {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: #fff;
+  color: #222;
+  font-weight: 600;
+}
+.label .name.pulse {
+  animation: pulse 1.2s ease-out;
+}
+.label .title {
+  color: #333;
+}
+.label .ago {
+  color: #8a8a8a;
+}
+.label .vh {
+  color: #c0392b;
+  font-weight: 600;
+}
+@keyframes pulse {
+  from {
+    background: #ffcf70;
+  }
+  to {
+    background: #fff;
+  }
+}
+
+/* References: one group per folder, items as masonry. */
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 320px;
+  width: 1008px;
+}
+.group {
+  position: relative;
+}
+.group-name {
+  left: 0;
+  bottom: calc(100% + 6px * var(--s, 1));
+  transform-origin: 0 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0009;
+}
+.masonry {
+  column-count: 3;
+  column-gap: 24px;
+}
+.ref {
+  display: block;
+  width: 100%;
+  margin: 0 0 24px;
+  break-inside: avoid;
+  background: #fff;
+  box-shadow:
+    0 1px 2px #0000000d,
+    0 4px 16px #00000012;
+}
+img.ref,
+video.ref {
+  height: auto;
+}
+.card {
+  box-sizing: border-box;
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.card-main {
+  font-size: 20px;
+  font-weight: 600;
+}
+.card-sub {
+  margin-top: 4px;
+  font-size: 14px;
+  color: #888;
+}
+
+/* Tailwind compile error. */
+.banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  margin: 0;
+  padding: 8px 12px;
+  max-height: 30vh;
+  overflow: auto;
+  background: #c0392b;
+  color: #fff;
+  font:
+    12px / 1.5 ui-monospace,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+}

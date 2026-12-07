@@ -53,9 +53,10 @@ Atelier is a minimal, local, MIT-licensed Paper-like canvas for one project fold
 - **Tests:** Vitest + `@effect/vitest`. Every bug fix gets a regression test. The end-to-end script must keep passing. Test fixtures run from a temp folder outside the repo, so a missing `node_modules` is caught (e.g. the Tailwind resolver).
 - **Style:** Biome. Small modules. Use the words in the spec: board, frame, reference, design system, comment, agent label.
 
-## Commands (fill in as they become real)
-- `pnpm install` · `pnpm dev` · `pnpm test` · `pnpm lint` · `pnpm build`
-- `pnpm atelier` runs the local CLI
+## Commands
+- `pnpm install` · `pnpm test` · `pnpm lint` · `pnpm typecheck` · `pnpm build`
+- `pnpm atelier` runs the local CLI from `src/` (in a project folder: `node <repo>/src/cli.ts`)
+- `pnpm build` emits `dist/cli.js` (tsc) and `dist/canvas/` (Vite). The installed `atelier` is a symlink to `dist/cli.js`
 
 ## Owner context
 - Kristof works on a MacBook Pro M1 in T3 Code with Claude, GPT and Gemini agents.

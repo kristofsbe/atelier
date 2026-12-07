@@ -1,0 +1,116 @@
+// Screenshots for `view` (SPEC §5): one headless system Chrome (playwright-core, channel "chrome"), launched on first use.
+import { Context, Effect, Layer, Schema } from "effect"
+import { type Browser, chromium } from "playwright-core"
+
+export class CaptureError extends Schema.TaggedError<CaptureError>()("CaptureError", {
+  message: Schema.String,
+}) {}
+
+export const MAX_WIDTH = 1440
+export const MAX_HEIGHT = 6000
+
+export interface Shot {
+  /** Page URL to open (served by this Atelier server). */
+  readonly url: string
+  readonly width: number
+  readonly height: number
+  /** CSS selector to crop to (first match). */
+  readonly selector?: string | undefined
+  /** Full page (capped at MAX_HEIGHT) instead of the first viewport. */
+  readonly full: boolean
+  /** Show `url` as media in a blank page and screenshot just that element (references). */
+  readonly media?: "img" | "video" | undefined
+}
+
+const message = (e: unknown) =>
+  (e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "unknown error"
+
+export class Capture extends Context.Service<
+  Capture,
+  { readonly screenshot: (shot: Shot) => Effect.Effect<Uint8Array, CaptureError> }
+>()("atelier/server/Capture") {
+  static readonly layer = Layer.effect(
+    Capture,
+    Effect.gen(function* () {
+      let browser: Promise<Browser> | undefined
+      const getBrowser = () => {
+        browser ??= chromium.launch({ channel: "chrome", headless: true }).catch((e: unknown) => {
+          browser = undefined
+          throw e
+        })
+        return browser
+      }
+      yield* Effect.addFinalizer(() => {
+        const open = browser
+        return open
+          ? Effect.promise(() => open.then((b) => b.close()).catch(() => undefined))
+          : Effect.void
+      })
+
+      const screenshot = (shot: Shot) =>
+        Effect.tryPromise({
+          try: async () => {
+            const b = await getBrowser()
+            const width = Math.min(Math.max(shot.width, 200), MAX_WIDTH)
+            const context = await b.newContext({
+              viewport: { width, height: Math.max(shot.height, 200) },
+              javaScriptEnabled: false,
+            })
+            try {
+              const page = await context.newPage()
+              if (shot.media) {
+                const tag =
+                  shot.media === "img"
+                    ? `<img src="${shot.url}" style="display:block;max-width:${MAX_WIDTH}px;max-height:${MAX_HEIGHT}px">`
+                    : `<video src="${shot.url}" muted preload="auto" style="display:block;max-width:${MAX_WIDTH}px"></video>`
+                await page.setContent(`<body style="margin:0;background:#fff">${tag}</body>`, {
+                  waitUntil: "load",
+                  timeout: 20_000,
+                })
+                if (shot.media === "video") {
+                  await page.waitForFunction(
+                    "document.querySelector('video').readyState >= 2",
+                    undefined,
+                    { timeout: 10_000 },
+                  )
+                }
+                return new Uint8Array(
+                  await page.locator(shot.media).screenshot({ timeout: 10_000 }),
+                )
+              }
+              await page.goto(shot.url, { waitUntil: "load", timeout: 20_000 })
+              await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined)
+              if (shot.selector) {
+                const target = page.locator(shot.selector).first()
+                if ((await target.count()) === 0) throw new Error(`NO_MATCH`)
+                return new Uint8Array(await target.screenshot({ timeout: 10_000 }))
+              }
+              if (!shot.full) return new Uint8Array(await page.screenshot())
+              const height = (await page.evaluate(
+                "document.documentElement.scrollHeight",
+              )) as number
+              return new Uint8Array(
+                await page.screenshot({
+                  fullPage: true,
+                  clip: { x: 0, y: 0, width, height: Math.min(height, MAX_HEIGHT) },
+                }),
+              )
+            } finally {
+              await context.close()
+            }
+          },
+          catch: (e) =>
+            new CaptureError({
+              message:
+                message(e) === "NO_MATCH"
+                  ? `No element matches the selector ${shot.selector}. Check the data-name (e.g. [data-name=hero]) or omit selector to see the whole page.`
+                  : message(e).includes("Executable doesn't exist") || message(e).includes("chrome")
+                    ? `Couldn't start Google Chrome for screenshots (${message(e)}). Atelier needs Google Chrome installed in /Applications.`
+                    : `Screenshot failed: ${message(e)}`,
+            }),
+        })
+
+      return Capture.of({ screenshot })
+    }),
+  )
+}

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="atelier:size" content="1440x900">
+<title>Specimen</title>
+</head>
+<body class="bg-background font-sans text-foreground antialiased">
+<main data-name="specimen" class="mx-auto max-w-page px-12 pt-20 pb-28">
+
+  <header data-name="intro" class="flex items-end justify-between gap-12 border-b border-border pb-10">
+    <div>
+      <p class="font-mono text-xs tracking-widest text-muted-foreground uppercase">Design system</p>
+      <h1 class="mt-3 font-display text-h1">Specimen</h1>
+    </div>
+    <p class="max-w-sm text-sm text-muted-foreground">Every value on this page comes from <code class="font-mono text-foreground">theme.css</code>. Change the theme and this page follows.</p>
+  </header>
+
+  <section data-name="colours" class="grid grid-cols-[12rem_1fr] gap-12 border-b border-border py-16">
+    <h2 class="font-mono text-xs tracking-widest text-muted-foreground uppercase">01 Colour</h2>
+    <div class="grid gap-10">
+      <div data-name="colour-pairs" class="grid grid-cols-4 gap-4">
+        <figure data-name="swatch-background" class="grid content-start gap-3">
+          <div class="flex h-28 items-end rounded-lg border border-border bg-background p-4 text-foreground"><span class="text-h3">Aa</span></div>
+          <figcaption class="grid gap-0.5 text-sm"><span class="font-medium">Background / foreground</span><code class="grid font-mono text-xs text-muted-foreground"><span>bg-background</span><span>text-foreground</span></code></figcaption>
+        </figure>
+        <figure data-name="swatch-primary" class="grid content-start gap-3">
+          <div class="flex h-28 items-end rounded-lg bg-primary p-4 text-primary-foreground"><span class="text-h3">Aa</span></div>
+          <figcaption class="grid gap-0.5 text-sm"><span class="font-medium">Primary</span><code class="grid font-mono text-xs text-muted-foreground"><span>bg-primary</span><span>text-primary-foreground</span></code></figcaption>
+        </figure>
+        <figure data-name="swatch-secondary" class="grid content-start gap-3">
+          <div class="flex h-28 items-end rounded-lg bg-secondary p-4 text-secondary-foreground"><span class="text-h3">Aa</span></div>
+          <figcaption class="grid gap-0.5 text-sm"><span class="font-medium">Secondary</span><code class="grid font-mono text-xs text-muted-foreground"><span>bg-secondary</span><span>text-secondary-foreground</span></code></figcaption>
+        </figure>
+        <figure data-name="swatch-accent" class="grid content-start gap-3">
+          <div class="flex h-28 items-end rounded-lg bg-accent p-4 text-accent-foreground"><span class="text-h3">Aa</span></div>
+          <figcaption class="grid gap-0.5 text-sm"><span class="font-medium">Accent</span><code class="grid font-mono text-xs text-muted-foreground"><span>bg-accent</span><span>text-accent-foreground</span></code></figcaption>
+        </figure>
+        <figure data-name="swatch-muted" class="grid content-start gap-3">
+          <div class="flex h-28 items-end rounded-lg bg-muted p-4 text-muted-foreground"><span class="text-h3">Aa</span></div>
+          <figcaption class="grid gap-0.5 text-sm"><span class="font-medium">Muted</span><code class="grid font-mono text-xs text-muted-foreground"><span>bg-muted</span><span>text-muted-foreground</span></code></figcaption>
+        </figure>
+        <figure data-name="swatch-card" class="grid content-start gap-3">
+          <div class="flex h-28 items-end rounded-lg bg-card p-4 text-card-foreground ring-1 ring-foreground/10"><span class="text-h3">Aa</span></div>
+          <figcaption class="grid gap-0.5 text-sm"><span class="font-medium">Card / popover</span><code class="grid font-mono text-xs text-muted-foreground"><span>bg-card</span><span>text-card-foreground</span></code></figcaption>
+        </figure>
+        <figure data-name="swatch-destructive" class="grid content-start gap-3">
+          <div class="flex h-28 items-end rounded-lg bg-destructive p-4 text-white"><span class="text-h3">Aa</span></div>
+          <figcaption class="grid gap-0.5 text-sm"><span class="font-medium">Destructive</span><code class="grid font-mono text-xs text-muted-foreground"><span>bg-destructive</span><span>text-destructive</span></code></figcaption>
+        </figure>
+        <figure data-name="swatch-lines" class="grid content-start gap-3">
+          <div class="grid h-28 grid-rows-3 gap-2 rounded-lg border border-border p-4">
+            <div class="border-b border-border"></div>
+            <div class="border-b-2 border-input"></div>
+            <div class="rounded-sm ring-[3px] ring-ring/50"></div>
+          </div>
+          <figcaption class="grid gap-0.5 text-sm"><span class="font-medium">Border / input / ring</span><code class="grid font-mono text-xs text-muted-foreground"><span>border-border</span><span>border-input</span><span>ring-ring</span></code></figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section data-name="fonts" class="grid grid-cols-[12rem_1fr] gap-12 border-b border-border py-16">
+    <h2 class="font-mono text-xs tracking-widest text-muted-foreground uppercase">02 Fonts</h2>
+    <div class="grid grid-cols-3 gap-10">
+      <div data-name="font-display" class="grid content-start gap-4">
+        <p class="font-display text-[120px] leading-none font-semibold tracking-tight">Aa</p>
+        <p class="font-display text-lg">ABCDEFGHIJKLM<br>abcdefghijklm<br>0123456789</p>
+        <p class="text-sm"><span class="font-medium">Display</span> <code class="ml-1 font-mono text-xs text-muted-foreground">font-display</code></p>
+      </div>
+      <div data-name="font-sans" class="grid content-start gap-4">
+        <p class="font-sans text-[120px] leading-none">Aa</p>
+        <p class="font-sans text-lg">ABCDEFGHIJKLM<br>abcdefghijklm<br>0123456789</p>
+        <p class="text-sm"><span class="font-medium">Body</span> <code class="ml-1 font-mono text-xs text-muted-foreground">font-sans</code></p>
+      </div>
+      <div data-name="font-mono" class="grid content-start gap-4">
+        <p class="font-mono text-[120px] leading-none">Aa</p>
+        <p class="font-mono text-lg">ABCDEFGHIJKLM<br>abcdefghijklm<br>0123456789</p>
+        <p class="text-sm"><span class="font-medium">Mono</span> <code class="ml-1 font-mono text-xs text-muted-foreground">font-mono</code></p>
+      </div>
+      <div data-name="font-weights" class="col-span-3 flex gap-10 border-t border-border pt-6 text-h3">
+        <span class="font-normal">Regular 400</span>
+        <span class="font-medium">Medium 500</span>
+        <span class="font-semibold">Semibold 600</span>
+        <span class="font-bold">Bold 700</span>
+      </div>
+    </div>
+  </section>
+
+  <section data-name="type-scale" class="grid grid-cols-[12rem_1fr] gap-12 border-b border-border py-16">
+    <h2 class="font-mono text-xs tracking-widest text-muted-foreground uppercase">03 Type scale</h2>
+    <div class="grid gap-8">
+      <div data-name="type-display" class="grid grid-cols-[7rem_1fr] items-baseline gap-6">
+        <code class="font-mono text-xs text-muted-foreground">text-display</code>
+        <p class="font-display text-display">Quiet work, made in the open.</p>
+      </div>
+      <div data-name="type-h1" class="grid grid-cols-[7rem_1fr] items-baseline gap-6">
+        <code class="font-mono text-xs text-muted-foreground">text-h1</code>
+        <p class="font-display text-h1">Selected projects, 2019 to now</p>
+      </div>
+      <div data-name="type-h2" class="grid grid-cols-[7rem_1fr] items-baseline gap-6">
+        <code class="font-mono text-xs text-muted-foreground">text-h2</code>
+        <p class="font-display text-h2">A small studio for careful websites</p>
+      </div>
+      <div data-name="type-h3" class="grid grid-cols-[7rem_1fr] items-baseline gap-6">
+        <code class="font-mono text-xs text-muted-foreground">text-h3</code>
+        <p class="font-display text-h3">Notes on type, colour and restraint</p>
+      </div>
+      <div data-name="type-lead" class="grid grid-cols-[7rem_1fr] items-baseline gap-6">
+        <code class="font-mono text-xs text-muted-foreground">text-lead</code>
+        <p class="max-w-2xl text-lead text-muted-foreground">I design and build websites for people who would rather show their work than talk about it.</p>
+      </div>
+      <div data-name="type-body" class="grid grid-cols-[7rem_1fr] items-baseline gap-6">
+        <code class="font-mono text-xs text-muted-foreground">text-base</code>
+        <p class="max-w-xl text-base leading-7">Body copy sits at a comfortable measure of about sixty-five characters. It carries most of the reading, so it gets the calmest settings: regular weight, generous line height, and plenty of room around it.</p>
+      </div>
+      <div data-name="type-small" class="grid grid-cols-[7rem_1fr] items-baseline gap-6">
+        <code class="font-mono text-xs text-muted-foreground">text-sm</code>
+        <p class="text-sm text-muted-foreground">Captions, metadata and footnotes. Last updated in December.</p>
+      </div>
+    </div>
+  </section>
+
+  <section data-name="spacing" class="grid grid-cols-[12rem_1fr] gap-12 border-b border-border py-16">
+    <h2 class="font-mono text-xs tracking-widest text-muted-foreground uppercase">04 Spacing</h2>
+    <div class="grid content-start gap-3">
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">1</code><span class="text-sm text-muted-foreground">4 px</span><div class="h-3 w-1 rounded-xs bg-foreground"></div></div>
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">2</code><span class="text-sm text-muted-foreground">8 px</span><div class="h-3 w-2 rounded-xs bg-foreground"></div></div>
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">3</code><span class="text-sm text-muted-foreground">12 px</span><div class="h-3 w-3 rounded-xs bg-foreground"></div></div>
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">4</code><span class="text-sm text-muted-foreground">16 px</span><div class="h-3 w-4 rounded-xs bg-foreground"></div></div>
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">6</code><span class="text-sm text-muted-foreground">24 px</span><div class="h-3 w-6 rounded-xs bg-foreground"></div></div>
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">8</code><span class="text-sm text-muted-foreground">32 px</span><div class="h-3 w-8 rounded-xs bg-foreground"></div></div>
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">12</code><span class="text-sm text-muted-foreground">48 px</span><div class="h-3 w-12 rounded-xs bg-foreground"></div></div>
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">16</code><span class="text-sm text-muted-foreground">64 px</span><div class="h-3 w-16 rounded-xs bg-foreground"></div></div>
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">24</code><span class="text-sm text-muted-foreground">96 px</span><div class="h-3 w-24 rounded-xs bg-foreground"></div></div>
+      <div class="grid grid-cols-[7rem_4rem_1fr] items-center gap-6"><code class="font-mono text-xs text-muted-foreground">32</code><span class="text-sm text-muted-foreground">128 px</span><div class="h-3 w-32 rounded-xs bg-foreground"></div></div>
+    </div>
+  </section>
+
+  <section data-name="radii" class="grid grid-cols-[12rem_1fr] gap-12 py-16">
+    <h2 class="font-mono text-xs tracking-widest text-muted-foreground uppercase">05 Radii</h2>
+    <div class="flex flex-wrap gap-8">
+      <figure data-name="radius-sm" class="grid gap-3"><div class="size-24 rounded-sm border border-border bg-muted"></div><figcaption><code class="font-mono text-xs text-muted-foreground">rounded-sm</code></figcaption></figure>
+      <figure data-name="radius-md" class="grid gap-3"><div class="size-24 rounded-md border border-border bg-muted"></div><figcaption><code class="font-mono text-xs text-muted-foreground">rounded-md</code></figcaption></figure>
+      <figure data-name="radius-lg" class="grid gap-3"><div class="size-24 rounded-lg border border-border bg-muted"></div><figcaption><code class="font-mono text-xs text-muted-foreground">rounded-lg</code></figcaption></figure>
+      <figure data-name="radius-xl" class="grid gap-3"><div class="size-24 rounded-xl border border-border bg-muted"></div><figcaption><code class="font-mono text-xs text-muted-foreground">rounded-xl</code></figcaption></figure>
+      <figure data-name="radius-2xl" class="grid gap-3"><div class="size-24 rounded-2xl border border-border bg-muted"></div><figcaption><code class="font-mono text-xs text-muted-foreground">rounded-2xl</code></figcaption></figure>
+      <figure data-name="radius-full" class="grid gap-3"><div class="size-24 rounded-full border border-border bg-muted"></div><figcaption><code class="font-mono text-xs text-muted-foreground">rounded-full</code></figcaption></figure>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

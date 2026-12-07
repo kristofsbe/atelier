@@ -1,0 +1,155 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"); /* fonts: always the first line */
+@import "tailwindcss";
+@import "basecoat-css"; /* shadcn-style controls as plain classes: btn, input, card, badge, tabs, table */
+
+/* Neutral starter. Replace the values from the references (guide "design-system"),
+   and keep DESIGN.md's Values in sync with the names here. */
+
+@theme {
+  /* Fonts → font-sans, font-display, font-mono */
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Type scale by role → text-display, text-h1, text-h2, text-h3, text-lead.
+     Body is text-base, small is text-sm (Tailwind defaults). */
+  --text-display: 4.5rem;
+  --text-display--line-height: 1.02;
+  --text-display--letter-spacing: -0.035em;
+  --text-display--font-weight: 600;
+  --text-h1: 3rem;
+  --text-h1--line-height: 1.08;
+  --text-h1--letter-spacing: -0.03em;
+  --text-h1--font-weight: 600;
+  --text-h2: 2rem;
+  --text-h2--line-height: 1.15;
+  --text-h2--letter-spacing: -0.02em;
+  --text-h2--font-weight: 600;
+  --text-h3: 1.375rem;
+  --text-h3--line-height: 1.3;
+  --text-h3--letter-spacing: -0.01em;
+  --text-h3--font-weight: 600;
+  --text-lead: 1.25rem;
+  --text-lead--line-height: 1.6;
+
+  /* Page width → max-w-page */
+  --container-page: 72rem;
+
+  /* Radii come from --radius below (rounded-sm … rounded-2xl). Shadows: Tailwind defaults. */
+}
+
+/* The full shadcn variable list. Utilities: bg-background, text-foreground, bg-primary,
+   text-muted-foreground, border-border, ring-ring, … chart-* and sidebar-* stay at Basecoat's defaults. */
+:root {
+  --radius: 0.625rem;
+  --background: oklch(0.99 0 0);
+  --foreground: oklch(0.17 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.17 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.17 0 0);
+  --primary: oklch(0.21 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.96 0 0);
+  --secondary-foreground: oklch(0.21 0 0);
+  --muted: oklch(0.96 0 0);
+  --muted-foreground: oklch(0.5 0 0);
+  --accent: oklch(0.95 0 0);
+  --accent-foreground: oklch(0.21 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.91 0 0);
+  --input: oklch(0.91 0 0);
+  --ring: oklch(0.71 0 0);
+}
+
+/* Basecoat defines .dark too; without this block :root would win. Used with <html class="dark">. */
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.371 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+}
+
+@layer components {
+  /* Signature pieces: hero lockup, headshot treatment, logo, links, …
+     Neutral placeholders; rebuild them from the chosen direction.
+     .is-hover / .is-focus / .is-active show a state statically (scripts never run). */
+
+  .link {
+    @apply underline decoration-foreground/25 decoration-1 underline-offset-4 transition-colors;
+  }
+  .link:hover,
+  .link.is-hover {
+    @apply decoration-foreground;
+  }
+  .link:focus-visible,
+  .link.is-focus {
+    @apply rounded-sm outline-2 outline-offset-2 outline-ring;
+  }
+
+  .nav-link {
+    @apply text-sm text-muted-foreground transition-colors;
+  }
+  .nav-link:hover,
+  .nav-link.is-hover {
+    @apply text-foreground;
+  }
+  .nav-link:focus-visible,
+  .nav-link.is-focus {
+    @apply rounded-sm text-foreground outline-2 outline-offset-4 outline-ring;
+  }
+  .nav-link[aria-current="page"],
+  .nav-link.is-active {
+    @apply text-foreground underline decoration-1 underline-offset-8;
+  }
+
+  /* Headshot: a photo (or the placeholder silhouette) under a dot screen. Hover fades the dots. */
+  .headshot {
+    @apply relative aspect-[4/5] overflow-hidden rounded-2xl bg-muted;
+  }
+  .headshot > img {
+    @apply size-full object-cover grayscale;
+  }
+  .headshot::after {
+    content: "";
+    @apply pointer-events-none absolute inset-0 transition-opacity duration-300;
+    background-image: radial-gradient(var(--background) 1.1px, transparent 1.6px);
+    background-size: 6px 6px;
+    opacity: 0.85;
+  }
+  .headshot:hover::after,
+  .headshot.is-hover::after {
+    opacity: 0.25;
+  }
+  .headshot-placeholder {
+    @apply size-full;
+    background:
+      radial-gradient(circle at 50% 38%, var(--muted-foreground) 0 18%, transparent 18.5%),
+      radial-gradient(ellipse 46% 34% at 50% 100%, var(--muted-foreground) 0 98%, transparent 100%),
+      linear-gradient(to bottom, var(--secondary), var(--muted));
+  }
+
+  /* Logo: a mark plus a wordmark. The mark is currentColor with a see-through centre,
+     so it works on any background (set the colour with text-*). */
+  .logo {
+    @apply inline-flex items-center gap-2.5 font-display text-base font-semibold tracking-tight text-foreground;
+  }
+  .logo-mark {
+    @apply inline-block size-[1.75em] shrink-0 rounded-full;
+    background: radial-gradient(circle, transparent 0 22%, currentColor 23%);
+  }
+}

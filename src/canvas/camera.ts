@@ -1,0 +1,131 @@
+// The camera: a translate + scale on the world element. Plain TS, outside React state.
+export interface Rect {
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+}
+
+const MIN_ZOOM = 0.02
+const MAX_ZOOM = 4
+/** Labels keep a constant screen size, down to this zoom. */
+const LABEL_MIN_ZOOM = 0.1
+
+let viewport: HTMLElement | null = null
+let world: HTMLElement | null = null
+let storageKey = ""
+let saveTimer: number | undefined
+let moved = false
+const cam = { x: 80, y: 120, z: 0.25 }
+
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
+
+const save = () => {
+  window.clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(cam))
+    } catch {
+      // Storage can be full or disabled; the camera just isn't remembered.
+    }
+  }, 150)
+}
+
+const readSaved = (): typeof cam | null => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(storageKey) ?? "null") as unknown
+    if (typeof raw !== "object" || raw === null) return null
+    const { x, y, z } = raw as Record<string, unknown>
+    if (typeof x !== "number" || typeof y !== "number" || typeof z !== "number") return null
+    if (![x, y, z].every(Number.isFinite)) return null
+    return { x, y, z: clampZoom(z) }
+  } catch {
+    return null
+  }
+}
+
+const apply = (persist: boolean) => {
+  if (!world) return
+  world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`
+  world.style.setProperty("--s", String(1 / Math.max(cam.z, LABEL_MIN_ZOOM)))
+  if (persist) {
+    moved = true
+    save()
+  }
+}
+
+/** Binds the camera to the DOM and restores the saved position for this project. */
+export const attach = (viewportEl: HTMLElement, worldEl: HTMLElement, key: string) => {
+  viewport = viewportEl
+  world = worldEl
+  storageKey = key
+  moved = false
+  const saved = readSaved()
+  if (saved) Object.assign(cam, saved)
+  apply(false)
+}
+
+/** True if a camera was stored for this project (a previous visit), or the user moved it. */
+export const hasSaved = () => moved || readSaved() !== null
+
+export const zoom = () => cam.z
+
+export const panBy = (dx: number, dy: number) => {
+  cam.x += dx
+  cam.y += dy
+  apply(true)
+}
+
+export const moveTo = (x: number, y: number) => {
+  cam.x = x
+  cam.y = y
+  apply(true)
+}
+
+export const position = () => ({ x: cam.x, y: cam.y })
+
+/** Zooms by `factor` keeping the point under (px, py) in viewport coordinates still. */
+export const zoomAt = (px: number, py: number, factor: number) => {
+  const z = clampZoom(cam.z * factor)
+  const wx = (px - cam.x) / cam.z
+  const wy = (py - cam.y) / cam.z
+  cam.x = px - wx * z
+  cam.y = py - wy * z
+  cam.z = z
+  apply(true)
+}
+
+/**
+ * Centers a world rect in the viewport, never zooming in past 100%. `pad` is screen space around
+ * it; `top` is extra screen space above it for labels (they keep their screen size).
+ */
+export const fit = (r: Rect, pad = 60, top = 0) => {
+  if (!viewport || r.w <= 0 || r.h <= 0) return
+  const vw = viewport.clientWidth
+  const vh = viewport.clientHeight - top
+  cam.z = clampZoom(Math.min(1, (vw - pad * 2) / r.w, (vh - pad * 2) / r.h))
+  cam.x = (vw - r.w * cam.z) / 2 - r.x * cam.z
+  cam.y = top + (vh - r.h * cam.z) / 2 - r.y * cam.z
+  apply(true)
+}
+
+/** An element's box in world coordinates (the viewport sits at the page origin). */
+export const rectOf = (el: Element): Rect => {
+  const r = el.getBoundingClientRect()
+  return {
+    x: (r.left - cam.x) / cam.z,
+    y: (r.top - cam.y) / cam.z,
+    w: r.width / cam.z,
+    h: r.height / cam.z,
+  }
+}
+
+export const union = (rects: ReadonlyArray<Rect>): Rect | null => {
+  const real = rects.filter((r) => r.w > 0 && r.h > 0)
+  if (real.length === 0) return null
+  const x = Math.min(...real.map((r) => r.x))
+  const y = Math.min(...real.map((r) => r.y))
+  const x2 = Math.max(...real.map((r) => r.x + r.w))
+  const y2 = Math.max(...real.map((r) => r.y + r.h))
+  return { x, y, w: x2 - x, h: y2 - y }
+}

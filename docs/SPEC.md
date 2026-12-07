@@ -344,6 +344,8 @@ src/
   cli.ts                 effect/cli entry: `atelier`, `atelier mcp`
   server/                Http, Watcher, ProjectModel, Styles, Capture, Comments, Api
   mcp/                   bridge + tool definitions (shared Schemas)
+  project/               design/ discovery, init, path rules, the project model (shared by server and bridge)
+  shared/                the server ↔ canvas contract (Schemas)
   canvas/                Vite app: camera, zones, frame view + event forwarding, selection, comments, drop
   templates/             starter design/ files, guide markdown
 test/fixtures/           sample design/ folders (copied to a temp dir for tests)

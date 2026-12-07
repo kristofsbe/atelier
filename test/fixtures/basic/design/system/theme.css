@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "basecoat-css";
+@theme {
+  --color-brand: oklch(0.62 0.19 35);
+}

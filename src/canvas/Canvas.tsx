@@ -1,0 +1,83 @@
+import { useEffect, useLayoutEffect, useRef } from "react"
+import type { Project } from "../shared/contract.ts"
+import { Boards } from "./Boards.tsx"
+import * as Camera from "./camera.ts"
+import * as Input from "./input.ts"
+import { allShown, setStylesVersion } from "./liveFrame.ts"
+import { References } from "./References.tsx"
+import { SystemZone } from "./SystemZone.tsx"
+
+/** Screen space above a zone for its title, board names and frame labels. */
+const ZONE_LABELS = 80
+
+const imagesLoaded = (root: HTMLElement) =>
+  Promise.all([...root.querySelectorAll("img")].map((img) => img.decode().catch(() => {})))
+
+/** The infinite canvas: References | Design system | Boards, left to right. */
+export const Canvas = ({ project }: { project: Project }) => {
+  const viewport = useRef<HTMLDivElement>(null)
+  const world = useRef<HTMLDivElement>(null)
+  const zones = useRef<Array<HTMLElement | null>>([null, null, null])
+  const fitAllRef = useRef(() => {})
+  const { root } = project
+
+  useLayoutEffect(() => {
+    const vp = viewport.current
+    const w = world.current
+    if (!vp || !w) return
+    Camera.attach(vp, w, `atelier.camera:${root}`)
+    const rectOf = (el: HTMLElement | null) => (el ? [Camera.rectOf(el)] : [])
+    const fitAll = () => {
+      const all = Camera.union(zones.current.flatMap(rectOf))
+      if (all) Camera.fit(all, 60, ZONE_LABELS)
+    }
+    const uninstall = Input.install(vp, {
+      fitAll,
+      zone: (n) => {
+        const zone = Camera.union(rectOf(zones.current[n - 1] ?? null))
+        if (zone) Camera.fit(zone, 60, ZONE_LABELS)
+      },
+    })
+    fitAllRef.current = fitAll
+    return uninstall
+  }, [root])
+
+  // First visit: fit everything once, after every frame and image has loaded. A passive effect,
+  // so the frames (started in their own effects, which run first) are counted.
+  useEffect(() => {
+    let cancelled = false
+    allShown()
+      .then(() => (world.current ? imagesLoaded(world.current) : undefined))
+      .then(() => {
+        if (!cancelled && !Camera.hasSaved()) fitAllRef.current()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => setStylesVersion(project.styles.version), [project.styles.version])
+
+  const zone = (n: 0 | 1 | 2) => (el: HTMLElement | null) => {
+    zones.current[n] = el
+  }
+
+  return (
+    <div ref={viewport} className="viewport">
+      <div ref={world} className="world">
+        <section ref={zone(0)} className="zone references">
+          <h2 className="zone-title tag">References</h2>
+          <References groups={project.references} />
+        </section>
+        <section ref={zone(1)} className="zone system">
+          <h2 className="zone-title tag">Design system</h2>
+          <SystemZone system={project.system} designMd={project.designMd} />
+        </section>
+        <section ref={zone(2)} className="zone boards">
+          <h2 className="zone-title tag">Boards</h2>
+          <Boards boards={project.boards} />
+        </section>
+      </div>
+    </div>
+  )
+}

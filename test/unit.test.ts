@@ -1,0 +1,115 @@
+import { describe, expect, it } from "@effect/vitest"
+import { parseLinkFile, parseSize, parseTitle, referenceKind } from "../src/project/model.ts"
+import { agentLabel, isInside, normalizeDesignPath } from "../src/project/paths.ts"
+import { injectStylesheet } from "../src/server/inject.ts"
+import { renderMarkdownPage } from "../src/server/markdown.ts"
+import { bearerAllowed, hostAllowed, originAllowed } from "../src/server/security.ts"
+
+describe("paths", () => {
+  it("normalises design-relative paths and strips a leading design/", () => {
+    expect(normalizeDesignPath("design/boards/01-home/opus.html")).toBe("boards/01-home/opus.html")
+    expect(normalizeDesignPath("./boards/x.html")).toBe("boards/x.html")
+    expect(normalizeDesignPath("boards//a/../b.html")).toBe("boards/b.html")
+  })
+  it("rejects paths that escape design/", () => {
+    for (const p of ["../x", "/etc/passwd", "design/../../x", "..", "", "design"])
+      expect(normalizeDesignPath(p)).toBeUndefined()
+  })
+  it("checks containment", () => {
+    expect(isInside("/a/design", "/a/design/x.html")).toBe(true)
+    expect(isInside("/a/design", "/a/design")).toBe(false)
+    expect(isInside("/a/design", "/a/designer/x")).toBe(false)
+  })
+  it("takes the agent label before the first - or .", () => {
+    expect(agentLabel("opus.html")).toBe("opus")
+    expect(agentLabel("opus-v2.html")).toBe("opus")
+  })
+})
+
+describe("frame facts", () => {
+  it("reads atelier:size in any attribute order, with a default", () => {
+    expect(parseSize('<meta content="402x874" name="atelier:size">')).toEqual({
+      width: 402,
+      height: 874,
+    })
+    expect(parseSize("<meta name='atelier:size' content='1440x900'>")).toEqual({
+      width: 1440,
+      height: 900,
+    })
+    expect(parseSize("<title>x</title>")).toEqual({ width: 1440, height: 900 })
+  })
+  it("reads the title with a file-name fallback", () => {
+    expect(parseTitle("<title> Home &amp; more </title>", "opus.html")).toBe("Home & more")
+    expect(parseTitle("<p>no title</p>", "opus.html")).toBe("opus.html")
+  })
+  it("classifies references and reads link files", () => {
+    expect(referenceKind("a.PNG")).toBe("image")
+    expect(referenceKind("a.mov")).toBe("file")
+    expect(referenceKind("a.html")).toBe("file")
+    expect(parseLinkFile("https://example.com/x\n")).toBe("https://example.com/x")
+    expect(parseLinkFile("[InternetShortcut]\nURL=https://example.com/")).toBe(
+      "https://example.com/",
+    )
+    expect(
+      parseLinkFile(
+        "<plist><dict><key>URL</key><string>https://a.b/c?d=1&amp;e=2</string></dict></plist>",
+      ),
+    ).toBe("https://a.b/c?d=1&e=2")
+    expect(parseLinkFile("javascript:alert(1)")).toBeUndefined()
+  })
+})
+
+describe("stylesheet injection", () => {
+  const link = '<link rel="stylesheet" href="/d/.atelier/styles.css?v=3">'
+  it("goes at the start of <head>, not into <header>", () => {
+    expect(
+      injectStylesheet(
+        "<!doctype html><html><head><title>x</title></head><body><header></header></body></html>",
+        3,
+      ),
+    ).toBe(
+      `<!doctype html><html><head>${link}<title>x</title></head><body><header></header></body></html>`,
+    )
+  })
+  it("creates a <head> when there is none", () => {
+    expect(injectStylesheet("<!doctype html><html><body></body></html>", 3)).toBe(
+      `<!doctype html><html><head>${link}</head><body></body></html>`,
+    )
+    expect(injectStylesheet("<!DOCTYPE html><p>x</p>", 3)).toBe(
+      `<!DOCTYPE html><head>${link}</head><p>x</p>`,
+    )
+    expect(injectStylesheet("<header>x</header>", 3)).toBe(`<head>${link}</head><header>x</header>`)
+  })
+})
+
+describe("markdown", () => {
+  it("renders with raw HTML disabled", () => {
+    const page = renderMarkdownPage(
+      "# Hi\n\n<script>alert(1)</script><img src=x onerror=alert(1)>",
+      "x.md",
+    )
+    expect(page).toContain("<h1>Hi</h1>")
+    expect(page).not.toContain("<script>alert")
+    expect(page).not.toContain("<img src=x")
+  })
+})
+
+describe("security checks", () => {
+  it("allows only 127.0.0.1 / localhost with the right port as Host", () => {
+    expect(hostAllowed("127.0.0.1:4719", 4719)).toBe(true)
+    expect(hostAllowed("localhost:4719", 4719)).toBe(true)
+    expect(hostAllowed("evil.com", 4719)).toBe(false)
+    expect(hostAllowed("127.0.0.1:4720", 4719)).toBe(false)
+    expect(hostAllowed(undefined, 4719)).toBe(false)
+  })
+  it("requires the server's own Origin", () => {
+    expect(originAllowed("http://127.0.0.1:4719", 4719)).toBe(true)
+    expect(originAllowed("http://evil.com", 4719)).toBe(false)
+    expect(originAllowed(undefined, 4719)).toBe(false)
+  })
+  it("checks the bearer token", () => {
+    expect(bearerAllowed("Bearer abc", "abc")).toBe(true)
+    expect(bearerAllowed("Bearer abd", "abc")).toBe(false)
+    expect(bearerAllowed(undefined, "abc")).toBe(false)
+  })
+})
