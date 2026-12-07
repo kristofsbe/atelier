@@ -1,7 +1,8 @@
-// Bridge ↔ server tool protocol: POST /_atelier/api/tool with a bearer token.
+// Bridge ↔ server tool protocol: POST /_atelier/api/tool with a bearer token. Body: ToolRequest.
 import { Schema } from "effect"
 
 export const GuideTopic = Schema.Literals(["start", "design-system"])
+export const CommentStatusFilter = Schema.Literals(["open", "resolved", "all"])
 
 export const ToolCall = Schema.Union([
   Schema.Struct({ tool: Schema.tag("guide"), topic: Schema.optional(GuideTopic) }),
@@ -12,8 +13,36 @@ export const ToolCall = Schema.Union([
     selector: Schema.optional(Schema.String),
     full: Schema.optional(Schema.Boolean),
   }),
+  Schema.Struct({
+    tool: Schema.tag("comments"),
+    status: Schema.optional(CommentStatusFilter),
+    path: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({
+    tool: Schema.tag("reply"),
+    agent: Schema.String,
+    id: Schema.String,
+    text: Schema.String,
+    resolve: Schema.optional(Schema.Boolean),
+  }),
 ])
 export type ToolCall = typeof ToolCall.Type
+
+/** Who is calling, for the session log. */
+export const ToolMeta = Schema.Struct({
+  client: Schema.optional(
+    Schema.Struct({ name: Schema.String, version: Schema.optional(Schema.String) }),
+  ),
+  protocol: Schema.optional(Schema.String),
+  bridgePid: Schema.optional(Schema.Number),
+  cwd: Schema.optional(Schema.String),
+  /** The project param as the agent passed it, if any. */
+  project: Schema.optional(Schema.String),
+})
+export type ToolMeta = typeof ToolMeta.Type
+
+export const ToolRequest = Schema.Struct({ call: ToolCall, meta: Schema.optional(ToolMeta) })
+export type ToolRequest = typeof ToolRequest.Type
 
 export const ToolResult = Schema.Struct({
   text: Schema.String,

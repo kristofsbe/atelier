@@ -13,10 +13,13 @@ import { ensureRuntimeDir, initProject } from "../project/init.ts"
 import { DESIGN_DIR } from "../project/paths.ts"
 import { Routes, ServerInfo } from "../shared/contract.ts"
 import { Capture } from "./Capture.ts"
+import { Comments } from "./Comments.ts"
 import { HttpLive } from "./Http.ts"
+import { LinkCaptures } from "./LinkCaptures.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { ProjectState } from "./ProjectState.ts"
 import { ServerConfig } from "./ServerConfig.ts"
+import { SessionLog } from "./SessionLog.ts"
 import { Styles } from "./Styles.ts"
 import { Tools } from "./Tools.ts"
 
@@ -90,9 +93,12 @@ export const startServer = Effect.fn("startServer")(function* (cwd: string) {
   const token = randomBytes(24).toString("hex")
 
   const Services = Layer.mergeAll(Tools.layer, Layer.empty).pipe(
-    Layer.provideMerge(Capture.layer),
     Layer.provideMerge(ProjectState.layer),
+    Layer.provideMerge(LinkCaptures.layer),
+    Layer.provideMerge(Comments.layer),
+    Layer.provideMerge(Capture.layer),
     Layer.provideMerge(Styles.layer),
+    Layer.provideMerge(SessionLog.layer),
     Layer.provideMerge(ProjectRoot.layer(root)),
     Layer.provideMerge(ServerConfig.layer({ port, token })),
     Layer.provideMerge(NodeServices.layer),
@@ -101,6 +107,9 @@ export const startServer = Effect.fn("startServer")(function* (cwd: string) {
   const Announce = Layer.effectDiscard(
     Effect.gen(function* () {
       yield* HttpServer.HttpServer
+      const log = yield* SessionLog
+      yield* log.event("server.start", { port, pid: process.pid, root, node: process.version })
+      yield* Effect.addFinalizer(() => log.event("server.stop", { pid: process.pid }))
       const file = serverJsonPath(root)
       const info: ServerInfo = {
         port,
@@ -120,7 +129,7 @@ export const startServer = Effect.fn("startServer")(function* (cwd: string) {
         ),
       )
       yield* Console.log(
-        `Atelier · ${path.basename(root)}\nhttp://127.0.0.1:${port}\n(Ctrl+C to stop)`,
+        `Atelier · ${path.basename(root)}\nhttp://127.0.0.1:${port}\nSession log: ${path.join(root, DESIGN_DIR, ".atelier", "log")}\n(Ctrl+C to stop)`,
       )
     }),
   )

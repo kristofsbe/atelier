@@ -141,8 +141,142 @@ describe("atelier end to end", () => {
     expect(missing?.isError).toBe(true)
     expect(missing?.content[0]?.text).toContain("Call overview")
 
+    // ---------- M2: selection, comments, drops, link capture, session log ----------
+    const base = `http://127.0.0.1:${info.port}`
+    const post = (route: string, body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${base}${route}`, {
+        method: "POST",
+        headers: { origin: base, "content-type": "application/json", ...headers },
+        body: typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body),
+      })
+    const anchor = {
+      kind: "element",
+      path: "boards/01-home/opus.html",
+      selector: '[data-name="hero"]',
+      dataName: "hero",
+      box: { x: 0, y: 0, width: 800, height: 600 },
+      html: '<section data-name="hero">…</section>',
+    }
+    expect(
+      (
+        await fetch(`${base}/_atelier/api/selection`, {
+          method: "POST",
+          body: JSON.stringify({ selection: anchor }),
+        })
+      ).status,
+    ).toBe(403)
+    expect((await post("/_atelier/api/selection", { selection: anchor })).status).toBe(204)
+    const created = await post("/_atelier/api/comments", { anchor, text: "Bigger heading" })
+    expect(created.status).toBe(200)
+    const thread = (await created.json()) as { id: string; number: number }
+    expect(thread.number).toBe(1)
+
+    const m2 = await mcpSession(project, [
+      { name: "comments", arguments: {} },
+      {
+        name: "reply",
+        arguments: { agent: "opus", id: "1", text: "Done: 6xl → 7xl.", resolve: true },
+      },
+      { name: "comments", arguments: { status: "all" } },
+      { name: "reply", arguments: { agent: "opus", id: "c-nope", text: "x" } },
+    ])
+    const [listed, replied, all, badReply] = m2.results
+    expect(listed?.content[0]?.text).toContain("## Current selection")
+    expect(listed?.content[0]?.text).toContain('[data-name="hero"]')
+    expect(listed?.content[0]?.text).toContain("Bigger heading")
+    expect(listed?.content.some((c) => c.type === "image")).toBe(true)
+    expect(replied?.content[0]?.text).toContain("resolved")
+    expect(all?.content[0]?.text).toContain("**opus**")
+    expect(badReply?.isError).toBe(true)
+    const commentsFile = JSON.parse(
+      readFileSync(path.join(project, "design", "comments.json"), "utf8"),
+    )
+    expect(commentsFile.threads[0].status).toBe("resolved")
+    expect(commentsFile.threads[0].messages).toHaveLength(2)
+
+    // Drops: a hostile name is made safe, a second copy gets -2, links become <host>-<slug>.url.
+    const png = new Uint8Array(readFileSync(path.join(repo, "spikes", "s1-mcp", "canary.png")))
+    const d1 = (await (
+      await post("/_atelier/api/drop/file", png, {
+        "x-file-name": encodeURIComponent("../.evil name.png"),
+      })
+    ).json()) as { path: string }
+    const d2 = (await (
+      await post("/_atelier/api/drop/file", png, {
+        "x-file-name": encodeURIComponent("evil name.png"),
+      })
+    ).json()) as { path: string }
+    expect(d1.path).toBe("references/evil name.png")
+    expect(d2.path).toBe("references/evil name-2.png")
+    const link = (await (
+      await post("/_atelier/api/drop/link", { url: "http://example.com/Some Page/" })
+    ).json()) as { path: string }
+    expect(link.path).toBe("references/example.com-some-20page.url")
+    expect((await post("/_atelier/api/drop/link", { url: "javascript:alert(1)" })).status).toBe(400)
+    // http links are saved but not captured (https only).
+    expect(
+      await waitFor(() => {
+        const json = path.join(
+          project,
+          "design",
+          ".atelier",
+          "captures",
+          "example.com-some-20page.url.json",
+        )
+        return existsSync(json) && readFileSync(json, "utf8").includes("only https")
+      }, 10000),
+    ).toBe(true)
+
+    // Canvas log batch.
+    expect(
+      (
+        await post("/_atelier/api/log", {
+          events: [{ type: "test", at: Date.now(), data: { ok: 1 } }],
+        })
+      ).status,
+    ).toBe(204)
+
     server.kill("SIGINT")
     expect(await waitFor(() => !existsSync(serverJson), 10000)).toBe(true)
     server = undefined
-  }, 60000)
+
+    // Session log: tool calls with caller details, file changes with snapshots, comments, drops, canvas events.
+    const log = readFileSync(
+      path.join(project, "design", ".atelier", "log", "events.ndjson"),
+      "utf8",
+    )
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as { type: string; src: string; [k: string]: unknown })
+    const types = new Set(log.map((e) => e.type))
+    for (const t of [
+      "server.start",
+      "styles.build",
+      "tool.call",
+      "comment.create",
+      "comment.reply",
+      "selection",
+      "drop.file",
+      "drop.link",
+      "capture.link",
+      "canvas.test",
+      "http",
+      "server.stop",
+    ]) {
+      expect(types.has(t), t).toBe(true)
+    }
+    const viewCall = log.find(
+      (e) => e.type === "tool.call" && (e.params as { tool: string }).tool === "view",
+    ) as unknown as { meta: { client: { name: string } }; png: { file: string } }
+    expect(viewCall.meta.client.name).toBe("e2e")
+    expect(existsSync(path.join(project, "design", viewCall.png.file))).toBe(true)
+  }, 90000)
+
+  it("the bridge logs calls it can't forward", () => {
+    const log = readFileSync(
+      path.join(project, "design", ".atelier", "log", "events.ndjson"),
+      "utf8",
+    )
+    expect(log).toContain('"type":"tool.notRunning"')
+  })
 })

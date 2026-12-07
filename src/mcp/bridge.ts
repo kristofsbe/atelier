@@ -6,13 +6,21 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { NodeServices, NodeStdio } from "@effect/platform-node"
 import { Effect, FileSystem, Layer, Logger, Option, Schema } from "effect"
-import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
+import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { findProjectRoot } from "../project/discover.ts"
 import { templatesDir } from "../root.ts"
 import { runningServer } from "../server/main.ts"
+import { eventsFile, logDir, logLine } from "../server/SessionLog.ts"
 import { Routes } from "../shared/contract.ts"
-import { GuideTopic, type ToolCall, ToolFailure, ToolResult } from "./protocol.ts"
+import {
+  CommentStatusFilter,
+  GuideTopic,
+  type ToolCall,
+  ToolFailure,
+  type ToolMeta,
+  ToolResult,
+} from "./protocol.ts"
 
 export class AtelierError extends Schema.TaggedError<AtelierError>()("AtelierError", {
   message: Schema.String,
@@ -29,6 +37,7 @@ export const GuideTool = Tool.make("guide", {
   parameters: Schema.Struct({ topic: Schema.optional(GuideTopic), project }),
   success: Schema.String,
   failure: AtelierError,
+  dependencies: [McpSchema.McpRequestContext],
 })
 
 export const OverviewTool = Tool.make("overview", {
@@ -37,6 +46,7 @@ export const OverviewTool = Tool.make("overview", {
   parameters: Schema.Struct({ project }),
   success: Schema.String,
   failure: AtelierError,
+  dependencies: [McpSchema.McpRequestContext],
 })
 
 export const ViewTool = Tool.make("view", {
@@ -56,11 +66,62 @@ export const ViewTool = Tool.make("view", {
   }),
   success: Schema.Struct({ text: Schema.String, png: Schema.Uint8Array }),
   failure: AtelierError,
+  dependencies: [McpSchema.McpRequestContext],
 })
 
-export const AtelierTools = Toolkit.make(GuideTool, OverviewTool, ViewTool)
+export const CommentsTool = Tool.make("comments", {
+  description:
+    "Start each turn with this. Returns the owner's current selection on the canvas first (path, selector, data-name, outerHTML and a cropped PNG), then the comment threads (id, anchor, the element's HTML when commented, messages). status: open (default), resolved or all. path: only threads on that file.",
+  parameters: Schema.Struct({
+    status: Schema.optional(CommentStatusFilter),
+    path: Schema.optional(Schema.String).annotate({
+      description: "Only threads on this path (relative to design/)",
+    }),
+    project,
+  }),
+  success: Schema.Struct({ text: Schema.String, png: Schema.optional(Schema.Uint8Array) }),
+  failure: AtelierError,
+  dependencies: [McpSchema.McpRequestContext],
+})
 
-const forward = Effect.fn("forward")(function* (projectParam: string | undefined, call: ToolCall) {
+export const ReplyTool = Tool.make("reply", {
+  description:
+    "Reply to a comment thread after you fixed what it asks, and resolve it in the same call with resolve: true. agent is your agent label (e.g. opus).",
+  parameters: Schema.Struct({
+    agent: Schema.String.annotate({ description: "Your agent label, e.g. opus" }),
+    id: Schema.String.annotate({ description: "Thread id (e.g. c-1a2b3c4d) or its pin number" }),
+    text: Schema.String,
+    resolve: Schema.optional(Schema.Boolean),
+    project,
+  }),
+  success: Schema.String,
+  failure: AtelierError,
+  dependencies: [McpSchema.McpRequestContext],
+})
+
+export const AtelierTools = Toolkit.make(GuideTool, OverviewTool, ViewTool, CommentsTool, ReplyTool)
+
+/** When no server answers, the bridge writes the failure to the session log itself (if it found the project). */
+const logDirect = (
+  fs: FileSystem.FileSystem,
+  root: string,
+  type: string,
+  data: Record<string, unknown>,
+) =>
+  fs.makeDirectory(logDir(root), { recursive: true }).pipe(
+    Effect.andThen(
+      fs.writeFile(eventsFile(root), new TextEncoder().encode(logLine("bridge", type, data)), {
+        flag: "a",
+      }),
+    ),
+    Effect.ignore,
+  )
+
+const forward = Effect.fn("forward")(function* (
+  projectParam: string | undefined,
+  call: ToolCall,
+  meta: ToolMeta,
+) {
   const start = projectParam ?? process.cwd()
   const root = yield* findProjectRoot(start)
   if (Option.isNone(root)) {
@@ -70,6 +131,10 @@ const forward = Effect.fn("forward")(function* (projectParam: string | undefined
   }
   const server = yield* runningServer(root.value)
   if (Option.isNone(server)) {
+    yield* logDirect(yield* FileSystem.FileSystem, root.value, "tool.notRunning", {
+      tool: call.tool,
+      meta,
+    })
     return yield* new AtelierError({
       message: `Atelier isn't running for ${root.value}. Ask the owner to run \`atelier\` in the project folder.`,
     })
@@ -79,7 +144,7 @@ const forward = Effect.fn("forward")(function* (projectParam: string | undefined
     `http://127.0.0.1:${server.value.port}${Routes.tool}`,
   ).pipe(
     HttpClientRequest.bearerToken(server.value.token),
-    HttpClientRequest.bodyJsonUnsafe(call),
+    HttpClientRequest.bodyJsonUnsafe({ call, meta }),
     client.execute,
     Effect.mapError(
       (e) =>
@@ -112,10 +177,29 @@ const Handlers = AtelierTools.toLayer(
     const fs = yield* FileSystem.FileSystem
     const client = yield* HttpClient.HttpClient
     const run = (projectParam: string | undefined, call: ToolCall) =>
-      forward(projectParam, call).pipe(
-        Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.provideService(HttpClient.HttpClient, client),
-      )
+      Effect.gen(function* () {
+        const ctx = yield* McpSchema.McpRequestContext
+        const meta: ToolMeta = {
+          ...(ctx.clientInfo
+            ? {
+                client: {
+                  name: ctx.clientInfo.name,
+                  ...(ctx.clientInfo.version ? { version: ctx.clientInfo.version } : {}),
+                },
+              }
+            : {}),
+          protocol: ctx.protocolVersion,
+          bridgePid: process.pid,
+          cwd: process.cwd(),
+          ...(projectParam === undefined ? {} : { project: projectParam }),
+        }
+        return yield* forward(projectParam, call, meta).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(HttpClient.HttpClient, client),
+        )
+      })
+    const png = (r: { png?: string | undefined }) =>
+      new Uint8Array(Buffer.from(r.png ?? "", "base64"))
     return {
       guide: ({ topic, project }) =>
         run(project, topic === undefined ? { tool: "guide" } : { tool: "guide", topic }).pipe(
@@ -128,12 +212,21 @@ const Handlers = AtelierTools.toLayer(
           path: p,
           ...(selector === undefined ? {} : { selector }),
           ...(full === undefined ? {} : { full }),
-        }).pipe(
-          Effect.map((r) => ({
-            text: r.text,
-            png: new Uint8Array(Buffer.from(r.png ?? "", "base64")),
-          })),
-        ),
+        }).pipe(Effect.map((r) => ({ text: r.text, png: png(r) }))),
+      comments: ({ status, path: p, project }) =>
+        run(project, {
+          tool: "comments",
+          ...(status === undefined ? {} : { status }),
+          ...(p === undefined ? {} : { path: p }),
+        }).pipe(Effect.map((r) => (r.png ? { text: r.text, png: png(r) } : { text: r.text }))),
+      reply: ({ agent, id, text, resolve, project }) =>
+        run(project, {
+          tool: "reply",
+          agent,
+          id,
+          text,
+          ...(resolve === undefined ? {} : { resolve }),
+        }).pipe(Effect.map((r) => r.text)),
     }
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(NodeServices.layer))
@@ -148,7 +241,7 @@ const startGuide = (() => {
 
 export const BridgeLive = McpServer.layerStdio({
   name: "atelier",
-  version: "0.1.0",
+  version: "0.2.0",
   instructions: startGuide,
   protocols: [
     McpProtocol.v2025_11_25,
@@ -163,6 +256,13 @@ export const BridgeLive = McpServer.layerStdio({
         { type: "text", text },
         { type: "image", data: png, mimeType: "image/png" },
       ],
+      comments: ({ text, png }) =>
+        png
+          ? [
+              { type: "text", text },
+              { type: "image", data: png, mimeType: "image/png" },
+            ]
+          : [{ type: "text", text }],
     },
   }).pipe(Layer.provide(Handlers)),
 }).pipe(Layer.provide(NodeStdio.layer))

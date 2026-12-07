@@ -58,6 +58,13 @@ Atelier is a minimal, local, MIT-licensed Paper-like canvas for one project fold
 - `pnpm atelier` runs the local CLI from `src/` (in a project folder: `node <repo>/src/cli.ts`)
 - `pnpm build` emits `dist/cli.js` (tsc) and `dist/canvas/` (Vite). The installed `atelier` is a symlink to `dist/cli.js`
 
+## Learning from real use
+- Every project keeps a session log in `<project>/design/.atelier/log/` (V-25):
+  - `events.ndjson`: tool calls with caller and full results, file changes, CSS builds, comments, drops, captures, HTTP and canvas events
+  - `snapshots/`: every saved design file version
+  - `views/`: every PNG an agent received
+- Read it before changing Atelier's behaviour, and cite what you found.
+
 ## Owner context
 - Kristof works on a MacBook Pro M1 in T3 Code with Claude, GPT and Gemini agents.
 - Atelier runs only on that Mac.

@@ -113,3 +113,34 @@ describe("security checks", () => {
     expect(bearerAllowed(undefined, "abc")).toBe(false)
   })
 })
+
+describe("M2 helpers", () => {
+  it("cleans comment anchors: path rules and the 4 KB snapshot cap", async () => {
+    const { cleanAnchor, MAX_HTML } = await import("../src/server/Comments.ts")
+    const big = cleanAnchor({
+      kind: "element",
+      path: "design/boards/a/b.html",
+      selector: "x",
+      dataName: null,
+      box: { x: 0, y: 0, width: 1, height: 1 },
+      html: "a".repeat(9000),
+    })
+    expect(big?.path).toBe("boards/a/b.html")
+    expect(big?.kind === "element" && big.html.length).toBe(MAX_HTML)
+    expect(cleanAnchor({ kind: "item", path: "../x", point: null })).toBeUndefined()
+  })
+  it("makes dropped names safe and links into <host>-<slug>.url", async () => {
+    const { safeFileName, linkFileName, parseHttpUrl } = await import("../src/server/Http.ts")
+    expect(safeFileName("../../.ssh/id_rsa")).toBe("id_rsa")
+    expect(safeFileName("..")).toBe("dropped")
+    expect(safeFileName("a:b?.png")).toBe("a_b_.png")
+    expect(linkFileName(new URL("https://www.paco.me/"))).toBe("paco.me-home.url")
+    expect(linkFileName(new URL("https://x.com/a/B_c"))).toBe("x.com-a-b-c.url")
+    expect(parseHttpUrl("file:///etc/passwd")).toBeUndefined()
+  })
+  it("writes log lines with t/at/src/type that data can't override", async () => {
+    const { logLine } = await import("../src/server/SessionLog.ts")
+    const line = JSON.parse(logLine("server", "x", { ms: 5, type: "evil", at: 1 }, 1000))
+    expect(line).toMatchObject({ type: "x", src: "server", at: 1000, ms: 5 })
+  })
+})

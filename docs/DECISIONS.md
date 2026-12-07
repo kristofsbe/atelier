@@ -14,7 +14,7 @@ Entries marked "(owner)" need the owner's approval to change. The earlier decisi
 | V-8 | One **foreground** server per project plus a thin stdio bridge that finds the project from `project` or cwd. The bridge never starts a server | One global T3 registration works for every project. No orphan servers or start races |
 | V-9 | Folders and file names are the model (board = folder, agent = file name) | No manifests to keep in sync |
 | V-10 | Same-origin, script-less sandboxed iframes, plus a CSP of `script-src 'none'` | Safe without JS, and the canvas reads frame DOMs directly (checked in Chrome on the Mac) |
-| V-11 | Comments anchor by selector + box + an outerHTML snapshot, with `data-name` by convention, and show "moved?" only when the selector no longer resolves. References anchor as whole items | Atelier adds no ids |
+| V-11 | Comments anchor by selector (from the nearest unique `data-name`/`id`) + box + an outerHTML snapshot, with `data-name` by convention, and show "moved?" only when the selector no longer resolves. References anchor as whole items | Atelier adds no ids |
 | V-12 | **Grow-to-fit frames** measured at the viewport size, plus a guide rule against `vh` heights and a "uses vh?" flag | The whole page is visible while agents work. This replaces v2.0's fixed frames (Fable review) |
 | V-13 | Double-buffered reload on change (`visibility: hidden` buffer, wait for fonts). CSS is rebuilt before the reload event, and theme changes only swap the stylesheet link | No flicker, no morph bugs, no unstyled flashes |
 | V-14 | `playwright-core` + system Chrome for screenshots | Least code. Both reviewers verified it on the Mac |
@@ -28,3 +28,4 @@ Entries marked "(owner)" need the owner's approval to change. The earlier decisi
 | V-22 | Link references (`.webloc`, `.url`) are captured with measured facts (fonts, sizes, colours) | Agents identify fonts poorly from screenshots |
 | V-23 | Markdown is rendered server-side with raw HTML off and shown in a script-less frame | References are untrusted |
 | V-24 | Agents are told to call `guide` first: in the `guide` tool description and in each delegate's brief. `start` is still sent as MCP `instructions` too | S1: only Claude received the server instructions; GPT and Gemini did not (owner approved 2026-12-07) |
+| V-25 (owner) | **Session log** in `design/.atelier/log/`: every tool call (with caller, timings, full result and PNG), file change (with a snapshot), CSS build, comment, drop, capture, HTTP request and canvas event | The owner asked for detailed logs of real use, to improve Atelier from them (2026-12-07). Local, git-ignored, append-only |

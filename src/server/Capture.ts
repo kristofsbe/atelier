@@ -1,6 +1,8 @@
 // Screenshots for `view` (SPEC §5): one headless system Chrome (playwright-core, channel "chrome"), launched on first use.
 import { Context, Effect, Layer, Schema } from "effect"
 import { type Browser, chromium } from "playwright-core"
+import type { LinkFacts } from "../shared/contract.ts"
+import { LINK_FACTS_SCRIPT } from "./linkFacts.ts"
 
 export class CaptureError extends Schema.TaggedError<CaptureError>()("CaptureError", {
   message: Schema.String,
@@ -25,9 +27,18 @@ export interface Shot {
 const message = (e: unknown) =>
   (e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "unknown error"
 
+export interface LinkShot {
+  readonly png: Uint8Array
+  readonly facts: LinkFacts
+}
+
 export class Capture extends Context.Service<
   Capture,
-  { readonly screenshot: (shot: Shot) => Effect.Effect<Uint8Array, CaptureError> }
+  {
+    readonly screenshot: (shot: Shot) => Effect.Effect<Uint8Array, CaptureError>
+    /** A web page for a link reference: https only, JS on, a fresh isolated context, full page (max 1440×6000) + measured facts. */
+    readonly link: (url: string) => Effect.Effect<LinkShot, CaptureError>
+  }
 >()("atelier/server/Capture") {
   static readonly layer = Layer.effect(
     Capture,
@@ -110,7 +121,43 @@ export class Capture extends Context.Service<
             }),
         })
 
-      return Capture.of({ screenshot })
+      const link = (url: string) =>
+        Effect.tryPromise({
+          try: async () => {
+            if (new URL(url).protocol !== "https:") throw new Error("only https links are captured")
+            const b = await getBrowser()
+            const context = await b.newContext({
+              viewport: { width: MAX_WIDTH, height: 900 },
+              javaScriptEnabled: true,
+            })
+            try {
+              const page = await context.newPage()
+              await page.goto(url, { waitUntil: "load", timeout: 30_000 })
+              await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined)
+              await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined)
+              await page.waitForTimeout(500)
+              const facts = (await page.evaluate(LINK_FACTS_SCRIPT)) as LinkFacts
+              const height = (await page.evaluate(
+                "document.documentElement.scrollHeight",
+              )) as number
+              const png = await page.screenshot({
+                fullPage: true,
+                clip: {
+                  x: 0,
+                  y: 0,
+                  width: MAX_WIDTH,
+                  height: Math.max(200, Math.min(height, MAX_HEIGHT)),
+                },
+              })
+              return { png: new Uint8Array(png), facts }
+            } finally {
+              await context.close()
+            }
+          },
+          catch: (e) => new CaptureError({ message: `Couldn't capture ${url}: ${message(e)}` }),
+        })
+
+      return Capture.of({ screenshot, link })
     }),
   )
 }

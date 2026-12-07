@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react"
 import { useState } from "react"
+import { log } from "./log.ts"
 import { nowAtom } from "./state.ts"
 
 const ago = (ms: number) => {
@@ -32,10 +33,14 @@ export const Label = ({ name, title, changedAt, path, pulse = 0, usesVh = false 
   const copy = () => {
     navigator.clipboard.writeText(path).then(
       () => {
+        log("copy.path", { path })
         setCopied(true)
         window.setTimeout(() => setCopied(false), 1200)
       },
-      (error: unknown) => console.warn("[atelier] copy failed", error),
+      (error: unknown) => {
+        console.warn("[atelier] copy failed", error)
+        log("copy.path", { path, error: String(error) })
+      },
     )
   }
   return (

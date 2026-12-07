@@ -5,15 +5,27 @@ import path from "node:path"
 import { Effect, FileSystem, type Layer, Schema, Stream } from "effect"
 import { Sse } from "effect/encoding"
 import { HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
-import { ToolCall } from "../mcp/protocol.ts"
+import { ToolRequest } from "../mcp/protocol.ts"
+import { writeAtomic } from "../project/atomic.ts"
 import { DESIGN_DIR, isInside, normalizeDesignPath } from "../project/paths.ts"
 import { canvasDistDir } from "../root.ts"
-import { FrameState, Routes } from "../shared/contract.ts"
+import {
+  DropLink,
+  FrameState,
+  LogBatch,
+  NewComment,
+  OwnerReply,
+  Routes,
+  SelectionBody,
+  ThreadStatus,
+} from "../shared/contract.ts"
+import { Comments } from "./Comments.ts"
 import { injectStylesheet } from "./inject.ts"
 import { renderMarkdownPage } from "./markdown.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { ProjectState } from "./ProjectState.ts"
 import { ServerConfig } from "./ServerConfig.ts"
+import { SessionLog } from "./SessionLog.ts"
 import { bearerAllowed, designHeaders, hostAllowed, originAllowed } from "./security.ts"
 import { Tools } from "./Tools.ts"
 
@@ -42,6 +54,40 @@ const MIME: Record<string, string> = {
 const mimeOf = (file: string) =>
   MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream"
 
+export const MAX_DROP_BYTES = 300_000_000
+
+/** A dropped file's name, made safe: no folders, no leading dots, no control characters. */
+export const safeFileName = (raw: string) => {
+  const base = raw.split(/[\\/]/).pop() ?? ""
+  const clean = base
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what we strip
+    .replace(/[\u0000-\u001f:*?"<>|]/g, "_")
+    .replace(/^\.+/, "")
+    .trim()
+    .slice(0, 120)
+  return clean || "dropped"
+}
+
+export const parseHttpUrl = (raw: string) => {
+  try {
+    const url = new URL(raw.trim())
+    return url.protocol === "http:" || url.protocol === "https:" ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** <host>-<slug>.url (SPEC §3 "Dropping references"). */
+export const linkFileName = (url: URL) => {
+  const host = url.hostname.replace(/^www\./, "")
+  const slug = url.pathname
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+  return `${host}-${slug || "home"}.url`
+}
+
 const textError = (status: number, message: string) =>
   HttpServerResponse.text(message, { status, headers: designHeaders })
 const jsonError = (status: number, error: string) =>
@@ -53,6 +99,8 @@ export const HttpLive = HttpRouter.use((router) =>
     const root = yield* ProjectRoot
     const state = yield* ProjectState
     const tools = yield* Tools
+    const comments = yield* Comments
+    const log = yield* SessionLog
     const { port, token } = yield* ServerConfig
     const design = yield* fs.realPath(path.join(root, DESIGN_DIR))
 
@@ -139,6 +187,40 @@ export const HttpLive = HttpRouter.use((router) =>
       Stream.tick("15 seconds").pipe(Stream.map(() => ": keep-alive\n\n")),
     ).pipe(Stream.encodeText)
 
+    const decodeJson = <A, I>(
+      request: HttpServerRequest.HttpServerRequest,
+      schema: Schema.Codec<A, I>,
+    ) => request.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(schema)), Effect.option)
+
+    /** A free name in references/ ("x.png", then "x-2.png", "x-3.png", …). */
+    const freeReferencePath = (name: string) =>
+      Effect.gen(function* () {
+        const ext = path.extname(name)
+        const stem = name.slice(0, name.length - ext.length)
+        for (let n = 1; ; n++) {
+          const candidate = `references/${n === 1 ? name : `${stem}-${n}${ext}`}`
+          if (!(yield* fs.exists(path.join(design, candidate)))) return candidate
+        }
+      })
+
+    const saveReference = (name: string, bytes: Uint8Array) =>
+      Effect.gen(function* () {
+        yield* fs.makeDirectory(path.join(design, "references"), { recursive: true })
+        const rel = yield* freeReferencePath(name)
+        yield* writeAtomic(path.join(design, rel), bytes).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+        )
+        yield* state.refresh
+        return rel
+      })
+
+    const commentResult = <E extends { message: string }>(effect: Effect.Effect<unknown, E>) =>
+      effect.pipe(
+        Effect.tap(() => state.republish),
+        Effect.map((thread) => HttpServerResponse.jsonUnsafe(thread)),
+        Effect.catch((e) => Effect.succeed(jsonError(422, e.message))),
+      )
+
     const handle = (request: HttpServerRequest.HttpServerRequest) =>
       Effect.gen(function* () {
         const headers = request.headers as Record<string, string | undefined>
@@ -157,6 +239,7 @@ export const HttpLive = HttpRouter.use((router) =>
             headers: { "cache-control": "no-store" },
           })
         if (method === "GET" && p === Routes.events) {
+          yield* log.event("sse.connect", { userAgent: headers["user-agent"] })
           return HttpServerResponse.stream(events, {
             contentType: "text/event-stream",
             headers: {
@@ -176,6 +259,67 @@ export const HttpLive = HttpRouter.use((router) =>
           yield* state.setFrameState(body.value)
           return HttpServerResponse.empty({ status: 204 })
         }
+        if (
+          method === "POST" &&
+          p.startsWith("/_atelier/api/") &&
+          !originAllowed(headers.origin, port) &&
+          p !== Routes.tool
+        ) {
+          return jsonError(403, "Origin not allowed")
+        }
+        if (method === "POST" && p === Routes.selection) {
+          const body = yield* decodeJson(request, SelectionBody)
+          if (body._tag === "None") return jsonError(400, "Expected {selection: Anchor | null}")
+          yield* comments.select(body.value.selection)
+          return HttpServerResponse.empty({ status: 204 })
+        }
+        if (method === "POST" && p === Routes.comments) {
+          const body = yield* decodeJson(request, NewComment)
+          if (body._tag === "None") return jsonError(400, "Expected {anchor, text}")
+          return yield* commentResult(comments.create(body.value.anchor, body.value.text, "owner"))
+        }
+        if (method === "POST" && p === Routes.commentReply) {
+          const body = yield* decodeJson(request, OwnerReply)
+          if (body._tag === "None") return jsonError(400, "Expected {id, text, resolve?}")
+          return yield* commentResult(
+            comments.reply(body.value.id, "owner", body.value.text, body.value.resolve),
+          )
+        }
+        if (method === "POST" && p === Routes.commentStatus) {
+          const body = yield* decodeJson(request, ThreadStatus)
+          if (body._tag === "None") return jsonError(400, "Expected {id, status}")
+          return yield* commentResult(comments.setStatus(body.value.id, body.value.status, "owner"))
+        }
+        if (method === "POST" && p === Routes.dropFile) {
+          const name = safeFileName(decodeURIComponent(headers["x-file-name"] ?? ""))
+          const length = Number(headers["content-length"] ?? 0)
+          if (length > MAX_DROP_BYTES)
+            return jsonError(413, `Files over ${MAX_DROP_BYTES / 1e6} MB aren't accepted.`)
+          const bytes = new Uint8Array(yield* request.arrayBuffer)
+          if (bytes.length > MAX_DROP_BYTES)
+            return jsonError(413, `Files over ${MAX_DROP_BYTES / 1e6} MB aren't accepted.`)
+          const rel = yield* saveReference(name, bytes)
+          yield* log.event("drop.file", { name, path: rel, bytes: bytes.length })
+          return HttpServerResponse.jsonUnsafe({ path: rel })
+        }
+        if (method === "POST" && p === Routes.dropLink) {
+          const body = yield* decodeJson(request, DropLink)
+          const url = body._tag === "Some" ? parseHttpUrl(body.value.url) : undefined
+          if (!url) return jsonError(400, "Only http(s) links can be dropped.")
+          const rel = yield* saveReference(
+            linkFileName(url),
+            new TextEncoder().encode(`${url.href}\n`),
+          )
+          yield* log.event("drop.link", { url: url.href, path: rel })
+          return HttpServerResponse.jsonUnsafe({ path: rel })
+        }
+        if (method === "POST" && p === Routes.log) {
+          const body = yield* decodeJson(request, LogBatch)
+          if (body._tag === "None") return jsonError(400, "Expected {events: [{type, at, data?}]}")
+          for (const e of body.value.events.slice(0, 1000))
+            yield* log.event(`canvas.${e.type}`, e.data ?? {}, "canvas", e.at)
+          return HttpServerResponse.empty({ status: 204 })
+        }
         if (p === Routes.health || p === Routes.tool) {
           if (!bearerAllowed(headers.authorization, token))
             return jsonError(401, "Missing or wrong bearer token")
@@ -189,12 +333,9 @@ export const HttpLive = HttpRouter.use((router) =>
             })
           }
           if (method === "POST" && p === Routes.tool) {
-            const call = yield* request.json.pipe(
-              Effect.flatMap(Schema.decodeUnknownEffect(ToolCall)),
-              Effect.option,
-            )
-            if (call._tag === "None") return jsonError(400, "Unknown tool or invalid parameters.")
-            return yield* tools.call(call.value).pipe(
+            const body = yield* decodeJson(request, ToolRequest)
+            if (body._tag === "None") return jsonError(400, "Unknown tool or invalid parameters.")
+            return yield* tools.call(body.value.call, body.value.meta).pipe(
               Effect.map((result) => HttpServerResponse.jsonUnsafe(result)),
               Effect.catch((e) => Effect.succeed(jsonError(422, e.message))),
             )
@@ -211,8 +352,30 @@ export const HttpLive = HttpRouter.use((router) =>
         ),
       )
 
-    yield* router.add("*", "/*", handle)
-    yield* router.add("*", "/", handle)
+    /** Log every request except static canvas assets, the event stream and the log route itself. */
+    const logged = (request: HttpServerRequest.HttpServerRequest) =>
+      Effect.gen(function* () {
+        const started = Date.now()
+        const response = yield* handle(request)
+        const p = new URL(request.url, `http://127.0.0.1:${port}`).pathname
+        if (!p.startsWith("/assets/") && p !== Routes.log && p !== Routes.events) {
+          yield* log.event("http", {
+            method: request.method,
+            url: request.url,
+            status: response.status,
+            ms: Date.now() - started,
+            from: (request.headers as Record<string, string | undefined>)["user-agent"]?.includes(
+              "HeadlessChrome",
+            )
+              ? "capture"
+              : undefined,
+          })
+        }
+        return response
+      })
+
+    yield* router.add("*", "/*", logged)
+    yield* router.add("*", "/", logged)
   }),
 )
 

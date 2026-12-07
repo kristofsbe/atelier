@@ -1,0 +1,208 @@
+// Comment UI on one item (a frame, a reference or DESIGN.md), in the item's own CSS px: the
+// item's selection outline, numbered pins, the open thread and the comment box. Pins and
+// popovers keep a constant screen size (scaled by --s).
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import type { Anchor, Box, ElementAnchor, Thread } from "../shared/contract.ts"
+import * as Comments from "./comments.ts"
+import {
+  composingAtom,
+  openThreadAtom,
+  projectAtom,
+  selectionAtom,
+  showResolvedAtom,
+} from "./state.ts"
+
+export interface OverlayProps {
+  readonly path: string
+  /** Frames: the element's current box, or null if its selector no longer resolves. */
+  readonly place?: (anchor: ElementAnchor) => Box | null
+  /** Bumps when the frame document changes, so element anchors resolve again. */
+  readonly tick?: number
+}
+
+interface Spot {
+  readonly x: number
+  readonly y: number
+  readonly moved: boolean
+}
+
+const spotOf = (anchor: Anchor, place: OverlayProps["place"]): Spot => {
+  if (anchor.kind === "item")
+    return { x: anchor.point?.x ?? 0, y: anchor.point?.y ?? 0, moved: false }
+  const box = place?.(anchor)
+  return box
+    ? { x: box.x, y: box.y, moved: false }
+    : { x: anchor.box.x, y: anchor.box.y, moved: true }
+}
+
+/** A zero-size point in item px; its children keep their screen size. */
+const At = ({ spot, front, children }: { spot: Spot; front?: boolean; children: ReactNode }) => (
+  <div className={front ? "at front" : "at"} style={{ left: spot.x, top: spot.y }}>
+    <div className="at-ui">{children}</div>
+  </div>
+)
+
+const time = (at: number) => {
+  const d = new Date(at)
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  return d.toDateString() === new Date().toDateString()
+    ? hm
+    : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${hm}`
+}
+
+/** A text box: Enter sends, Shift+Enter makes a newline, Esc closes. */
+const TextBox = ({
+  placeholder,
+  onSend,
+  onClose,
+  autoFocus,
+}: {
+  placeholder: string
+  onSend: (text: string) => Promise<boolean>
+  onClose: () => void
+  autoFocus: boolean
+}) => {
+  const [text, setText] = useState("")
+  const [busy, setBusy] = useState(false)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (autoFocus) ref.current?.focus({ preventScroll: true })
+  }, [autoFocus])
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    e.stopPropagation()
+    if (e.key === "Escape") {
+      e.preventDefault()
+      onClose()
+    } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      const value = text.trim()
+      if (!value || busy) return
+      setBusy(true)
+      onSend(value).then((ok) => {
+        setBusy(false)
+        if (ok) setText("")
+      })
+    }
+  }
+  return (
+    <textarea
+      ref={ref}
+      className="text"
+      rows={1}
+      placeholder={placeholder}
+      value={text}
+      disabled={busy}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={onKeyDown}
+      onKeyUp={(e) => e.stopPropagation()}
+    />
+  )
+}
+
+const ThreadCard = ({ thread, moved }: { thread: Thread; moved: boolean }) => {
+  const setOpen = useAtomSet(openThreadAtom)
+  const resolved = thread.status === "resolved"
+  const toggle = () => {
+    void Comments.setStatus(thread.id, resolved ? "open" : "resolved").then((t) => {
+      if (t?.status === "resolved") setOpen(null)
+    })
+  }
+  return (
+    <div className="pop">
+      <div className="pop-head">
+        <span className="pop-title">
+          #{thread.number}
+          {moved ? <span className="moved"> moved?</span> : null}
+        </span>
+        <button
+          type="button"
+          className="pop-button"
+          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggle}
+        >
+          {resolved ? "Reopen" : "Resolve"}
+        </button>
+      </div>
+      {thread.messages.map((m, i) => (
+        // Messages are append-only, so the index is a stable key.
+        // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
+        <div key={i} className="msg">
+          <div className="msg-meta">
+            <span className="msg-author">{m.author === "owner" ? "you" : m.author}</span>
+            <span className="msg-time">{time(m.at)}</span>
+          </div>
+          <div className="msg-text">{m.text}</div>
+        </div>
+      ))}
+      <TextBox
+        placeholder="Reply"
+        autoFocus={false}
+        onClose={() => setOpen(null)}
+        onSend={(text) => Comments.reply(thread.id, text).then((t) => t !== null)}
+      />
+    </div>
+  )
+}
+
+const Composer = () => {
+  const setComposing = useAtomSet(composingAtom)
+  return (
+    <div className="pop">
+      <TextBox
+        placeholder="Comment"
+        autoFocus
+        onClose={() => setComposing(false)}
+        onSend={(text) =>
+          Comments.create(text).then((t) => {
+            if (t) setComposing(false)
+            return t !== null
+          })
+        }
+      />
+    </div>
+  )
+}
+
+export const Overlay = ({ path, place }: OverlayProps) => {
+  const project = useAtomValue(projectAtom)
+  const selection = useAtomValue(selectionAtom)
+  const composing = useAtomValue(composingAtom)
+  const showResolved = useAtomValue(showResolvedAtom)
+  const [open, setOpen] = useAtom(openThreadAtom)
+  const threads = (project?.comments ?? []).filter(
+    (t) => t.anchor.path === path && (t.status === "open" || showResolved),
+  )
+  const selected = selection?.anchor.path === path ? selection.anchor : null
+  return (
+    <>
+      {selected?.kind === "item" ? <div className="item-selected" /> : null}
+      {threads.map((thread) => {
+        const spot = spotOf(thread.anchor, place)
+        const isOpen = open === thread.id
+        return (
+          <At key={thread.id} spot={spot} front={isOpen}>
+            <button
+              type="button"
+              className={thread.status === "resolved" ? "pin resolved" : "pin"}
+              tabIndex={-1}
+              title={spot.moved ? "moved?" : `#${thread.number}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setOpen(isOpen ? null : thread.id)}
+            >
+              {thread.number}
+            </button>
+            {spot.moved ? <span className="pin-moved">moved?</span> : null}
+            {isOpen ? <ThreadCard thread={thread} moved={spot.moved} /> : null}
+          </At>
+        )
+      })}
+      {selected && composing ? (
+        <At spot={spotOf(selected, place)} front>
+          <Composer />
+        </At>
+      ) : null}
+    </>
+  )
+}

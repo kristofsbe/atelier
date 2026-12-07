@@ -197,6 +197,7 @@ body {
   column-gap: 24px;
 }
 .ref {
+  position: relative;
   display: block;
   width: 100%;
   margin: 0 0 24px;
@@ -206,8 +207,10 @@ body {
     0 1px 2px #0000000d,
     0 4px 16px #00000012;
 }
-img.ref,
-video.ref {
+.ref > img,
+.ref > video {
+  display: block;
+  width: 100%;
   height: auto;
 }
 .card {
@@ -223,6 +226,233 @@ video.ref {
   margin-top: 4px;
   font-size: 14px;
   color: #888;
+}
+
+/* Link cards: the capture screenshot, cropped to the card, and the host. */
+.shot {
+  display: block;
+  width: 100%;
+  height: 220px;
+  object-fit: cover;
+  object-position: top;
+  background: #f3f2ef;
+}
+.shot.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 16px;
+  font-size: 14px;
+  color: #999;
+}
+.capture-error {
+  font-size: 11px;
+  color: #c0392b;
+  overflow-wrap: anywhere;
+}
+.link-host {
+  padding: 10px 14px;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Hover and selection outlines (world px; line and label keep their screen size). */
+.outline {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: calc(1px * var(--s, 1)) solid #2f80ed;
+  pointer-events: none;
+}
+.outline.selected {
+  border-width: calc(2px * var(--s, 1));
+}
+.outline > span {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  transform: scale(var(--s, 1));
+  transform-origin: 0 100%;
+  padding: 0 5px;
+  border-radius: 3px 3px 0 0;
+  background: #2f80ed;
+  color: #fff;
+  font-size: 11px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+.item-selected {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  box-shadow: 0 0 0 calc(2px * var(--s, 1)) #2f80ed;
+  pointer-events: none;
+}
+
+/* Pins and popovers: a zero-size point in item px, its content at screen size. */
+.at {
+  position: absolute;
+  z-index: 5;
+  width: 0;
+  height: 0;
+}
+.at.front {
+  z-index: 6;
+}
+.at-ui {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: scale(var(--s, 1));
+  transform-origin: 0 0;
+}
+.pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1.5px solid #fff;
+  border-radius: 11px;
+  background: #1f1f1f;
+  color: #fff;
+  font:
+    600 11px / 19px ui-sans-serif,
+    system-ui,
+    sans-serif;
+  box-shadow: 0 1px 4px #0004;
+  cursor: pointer;
+}
+.pin.resolved {
+  opacity: 0.4;
+}
+.pin-moved {
+  position: absolute;
+  left: 26px;
+  top: 3px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: #fff;
+  color: #c0392b;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pop {
+  position: absolute;
+  left: 28px;
+  top: 0;
+  box-sizing: border-box;
+  width: 280px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fff;
+  color: #222;
+  box-shadow:
+    0 1px 2px #0000001a,
+    0 6px 24px #00000024;
+  cursor: auto;
+  user-select: text;
+}
+.pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 4px;
+}
+.pop-title {
+  font-weight: 600;
+  color: #666;
+}
+.pop-title .moved {
+  color: #c0392b;
+}
+.pop-button {
+  padding: 2px 8px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  color: #333;
+  cursor: pointer;
+}
+.pop-button:hover {
+  background: #f4f4f2;
+}
+.msg {
+  padding: 6px 0;
+  border-bottom: 1px solid #f0f0ee;
+}
+.msg-meta {
+  display: flex;
+  gap: 6px;
+  color: #8a8a8a;
+}
+.msg-author {
+  font-weight: 600;
+  color: #333;
+}
+.msg-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pop .text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  max-height: 160px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  font: inherit;
+  color: inherit;
+}
+.msg + .text {
+  margin-top: 8px;
+}
+.pop .text:focus {
+  border-color: #999;
+}
+
+/* Drop highlight while dragging files or links over the canvas. */
+.viewport.dropping::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid #2f80ed;
+  background: #2f80ed0d;
+  pointer-events: none;
+}
+
+/* Toasts: the saved path of a drop, a failed request. */
+.toasts {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.toast {
+  max-width: 60vw;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #222;
+  color: #fff;
+  overflow-wrap: anywhere;
 }
 
 /* Tailwind compile error. */

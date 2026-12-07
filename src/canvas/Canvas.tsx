@@ -4,11 +4,42 @@ import { Boards } from "./Boards.tsx"
 import * as Camera from "./camera.ts"
 import * as Input from "./input.ts"
 import { allShown, setStylesVersion } from "./liveFrame.ts"
+import { log } from "./log.ts"
 import { References } from "./References.tsx"
 import { SystemZone } from "./SystemZone.tsx"
+import * as Selection from "./selection.ts"
+import {
+  composingAtom,
+  openThreadAtom,
+  projectEventAt,
+  registry,
+  selectionAtom,
+  showResolvedAtom,
+} from "./state.ts"
 
 /** Screen space above a zone for its title, board names and frame labels. */
 const ZONE_LABELS = 80
+
+const actions = {
+  escape: () => {
+    if (registry.get(openThreadAtom) !== null) registry.set(openThreadAtom, null)
+    else Selection.clear()
+  },
+  comment: () => {
+    if (registry.get(selectionAtom) === null) return
+    registry.set(openThreadAtom, null)
+    registry.set(composingAtom, true)
+  },
+  toggleResolved: () => {
+    const show = !registry.get(showResolvedAtom)
+    registry.set(showResolvedAtom, show)
+    log("comments.showResolved", { show })
+  },
+  clickBlank: () => {
+    registry.set(openThreadAtom, null)
+    Selection.clear()
+  },
+}
 
 const imagesLoaded = (root: HTMLElement) =>
   Promise.all([...root.querySelectorAll("img")].map((img) => img.decode().catch(() => {})))
@@ -32,6 +63,7 @@ export const Canvas = ({ project }: { project: Project }) => {
       if (all) Camera.fit(all, 60, ZONE_LABELS)
     }
     const uninstall = Input.install(vp, {
+      ...actions,
       fitAll,
       zone: (n) => {
         const zone = Camera.union(rectOf(zones.current[n - 1] ?? null))
@@ -56,7 +88,13 @@ export const Canvas = ({ project }: { project: Project }) => {
     }
   }, [])
 
-  useEffect(() => setStylesVersion(project.styles.version), [project.styles.version])
+  useEffect(() => {
+    const version = project.styles.version
+    const since = projectEventAt()
+    void setStylesVersion(version).then((frames) => {
+      if (frames > 0) log("styles.swap", { version, frames, ms: Date.now() - since })
+    })
+  }, [project.styles.version])
 
   const zone = (n: 0 | 1 | 2) => (el: HTMLElement | null) => {
     zones.current[n] = el

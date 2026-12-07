@@ -1,4 +1,6 @@
 // The camera: a translate + scale on the world element. Plain TS, outside React state.
+import { log } from "./log.ts"
+
 export interface Rect {
   readonly x: number
   readonly y: number
@@ -16,6 +18,8 @@ let world: HTMLElement | null = null
 let storageKey = ""
 let saveTimer: number | undefined
 let moved = false
+let settleTimer: number | undefined
+const gestures = new Set<string>()
 const cam = { x: 80, y: 120, z: 0.25 }
 
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
@@ -44,6 +48,23 @@ const readSaved = (): typeof cam | null => {
   }
 }
 
+/** Names the gesture moving the camera, for the "camera settled" log event. */
+export const gesture = (kind: string) => {
+  gestures.add(kind)
+}
+
+const SETTLE_MS = 1000
+
+const settled = () => {
+  log("camera", {
+    gestures: gestures.size > 0 ? [...gestures] : ["auto"],
+    zoom: Math.round(cam.z * 1000) / 1000,
+    x: Math.round(cam.x),
+    y: Math.round(cam.y),
+  })
+  gestures.clear()
+}
+
 const apply = (persist: boolean) => {
   if (!world) return
   world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`
@@ -51,6 +72,8 @@ const apply = (persist: boolean) => {
   if (persist) {
     moved = true
     save()
+    window.clearTimeout(settleTimer)
+    settleTimer = window.setTimeout(settled, SETTLE_MS)
   }
 }
 

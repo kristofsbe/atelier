@@ -1,6 +1,10 @@
+import type { MouseEvent } from "react"
 import type { Reference, ReferenceGroup } from "../shared/contract.ts"
+import * as Camera from "./camera.ts"
 import { DocView } from "./DocView.tsx"
+import { Overlay } from "./Overlay.tsx"
 import { designUrl, markdownUrl } from "./paths.ts"
+import * as Selection from "./selection.ts"
 
 const COLUMN = 320
 
@@ -10,39 +14,69 @@ const playMuted = (video: HTMLVideoElement | null) => {
   video.play().catch(() => {})
 }
 
-const Item = ({ item }: { item: Reference }) => {
+/** A link: its capture screenshot (cropped to the card) and the host. */
+const LinkCard = ({ item }: { item: Reference }) => {
+  const capture = item.capture
+  const host = item.host ?? item.url ?? item.name
+  return (
+    <div className="link">
+      {capture?.status === "ok" && capture.png ? (
+        <img
+          className="shot"
+          src={designUrl(capture.png, item.version)}
+          alt={host}
+          draggable={false}
+        />
+      ) : (
+        <div className="shot empty">
+          {capture?.status === "failed" ? (
+            <span className="capture-error">{capture.error ?? "capture failed"}</span>
+          ) : capture?.status === "pending" ? (
+            "capturing…"
+          ) : null}
+        </div>
+      )}
+      <div className="link-host">{host}</div>
+    </div>
+  )
+}
+
+const Content = ({ item }: { item: Reference }) => {
   const src = designUrl(item.path, item.version)
   switch (item.kind) {
     case "image":
-      return <img className="ref" src={src} alt={item.name} draggable={false} />
+      return <img src={src} alt={item.name} draggable={false} />
     case "video":
-      return <video className="ref" src={src} ref={playMuted} muted loop autoPlay playsInline />
+      return <video src={src} ref={playMuted} muted loop autoPlay playsInline />
     case "note":
       return (
-        <div className="ref">
-          <DocView
-            src={
-              item.path.toLowerCase().endsWith(".md") ? markdownUrl(item.path, item.version) : src
-            }
-            width={COLUMN}
-            maxHeight={480}
-          />
-        </div>
+        <DocView
+          path={item.path}
+          src={item.path.toLowerCase().endsWith(".md") ? markdownUrl(item.path, item.version) : src}
+          width={COLUMN}
+          maxHeight={480}
+        />
       )
     case "link":
-      return (
-        <div className="ref card">
-          <div className="card-main">{item.host ?? item.url ?? item.name}</div>
-          <div className="card-sub">{item.name}</div>
-        </div>
-      )
+      return <LinkCard item={item} />
     case "file":
       return (
-        <div className="ref card">
+        <div className="card">
           <div className="card-main">{item.name}</div>
         </div>
       )
   }
+}
+
+/** A click selects the whole reference, at the clicked point in its own px. */
+const select = (path: string) => (e: MouseEvent<HTMLDivElement>) => {
+  if ((e.target as Element).closest(".at")) return
+  const r = e.currentTarget.getBoundingClientRect()
+  const z = Camera.zoom()
+  Selection.selectItem(path, {
+    x: Math.round((e.clientX - r.left) / z),
+    y: Math.round((e.clientY - r.top) / z),
+  })
 }
 
 /** One group per references/ subfolder (plus "Loose"), items as masonry. */
@@ -53,7 +87,11 @@ export const References = ({ groups }: { groups: ReadonlyArray<ReferenceGroup> }
         <div className="group-name tag">{group.name}</div>
         <div className="masonry">
           {group.items.map((item) => (
-            <Item key={item.path} item={item} />
+            // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: keys are handled canvas-wide
+            <div key={item.path} className="ref" onClick={select(item.path)}>
+              <Content item={item} />
+              <Overlay path={item.path} />
+            </div>
           ))}
         </div>
       </div>

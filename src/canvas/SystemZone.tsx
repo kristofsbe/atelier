@@ -2,6 +2,7 @@ import type { Frame, Reference } from "../shared/contract.ts"
 import { DocView } from "./DocView.tsx"
 import { FrameView } from "./FrameView.tsx"
 import { Label } from "./Label.tsx"
+import { Overlay } from "./Overlay.tsx"
 import { fileName, markdownUrl } from "./paths.ts"
 
 const LEADING = new Set(["specimen.html", "components.html"])
@@ -24,7 +25,12 @@ export const SystemZone = ({ system, designMd }: SystemZoneProps) => {
       {designMd ? (
         <div className="item">
           <Label name={designMd.name} changedAt={designMd.changedAt} path={designMd.path} />
-          <DocView src={markdownUrl(designMd.path, designMd.version)} width={960} />
+          <DocView
+            path={designMd.path}
+            src={markdownUrl(designMd.path, designMd.version)}
+            width={960}
+          />
+          <Overlay path={designMd.path} />
         </div>
       ) : null}
       {system.slice(lead).map(page)}

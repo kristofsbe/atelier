@@ -31,15 +31,45 @@ export type Board = typeof Board.Type
 export const ReferenceKind = Schema.Literals(["image", "video", "link", "note", "file"])
 export type ReferenceKind = typeof ReferenceKind.Type
 
+/** Measured facts of a captured link page (V-22): agents name fonts poorly from screenshots. */
+export const LinkFacts = Schema.Struct({
+  title: Schema.String,
+  /** Computed background colour of the page body. */
+  background: Schema.String,
+  /** Main colours (text + backgrounds) with their share of the visible area/text, largest first. */
+  colors: Schema.Array(Schema.Struct({ color: Schema.String, share: Schema.Number })),
+  /** Font families in use with sizes and weights, by share of visible text, largest first. */
+  fonts: Schema.Array(
+    Schema.Struct({
+      family: Schema.String,
+      share: Schema.Number,
+      sizes: Schema.Array(Schema.String),
+      weights: Schema.Array(Schema.String),
+    }),
+  ),
+})
+export type LinkFacts = typeof LinkFacts.Type
+
+export const LinkCapture = Schema.Struct({
+  status: Schema.Literals(["pending", "ok", "failed"]),
+  /** Design-relative path of the screenshot (full page, max 1440×6000). Show it via /d/<png>?v=<reference version>. */
+  png: Schema.optional(Schema.String),
+  facts: Schema.optional(LinkFacts),
+  error: Schema.optional(Schema.String),
+})
+export type LinkCapture = typeof LinkCapture.Type
+
 export const Reference = Schema.Struct({
   path: Schema.String,
   name: Schema.String,
   kind: ReferenceKind,
   version: Schema.Number,
   changedAt: Schema.Number,
-  /** For kind "link": the URL and host. Captures arrive in M2. */
+  /** For kind "link": the URL and host. */
   url: Schema.optional(Schema.String),
   host: Schema.optional(Schema.String),
+  /** For kind "link": the background capture (screenshot + measured facts). */
+  capture: Schema.optional(LinkCapture),
 })
 export type Reference = typeof Reference.Type
 
@@ -55,6 +85,67 @@ export const Styles = Schema.Struct({
 })
 export type Styles = typeof Styles.Type
 
+// ---------- Comments (design/comments.json, written only by the server) ----------
+
+/** CSS px relative to the frame's page (document), as measured at the frame's viewport width. */
+export const Box = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+})
+export type Box = typeof Box.Type
+
+/** An element in a frame or system page (V-11). */
+export const ElementAnchor = Schema.Struct({
+  kind: Schema.tag("element"),
+  path: Schema.String,
+  /** Nearest data-name or id, then nth-of-type steps, e.g. [data-name="hero"] > h1:nth-of-type(1). */
+  selector: Schema.String,
+  /** data-name of the element itself, if any. */
+  dataName: Schema.NullOr(Schema.String),
+  box: Box,
+  /** outerHTML snapshot taken at selection/comment time, at most 4 KB (truncated with "…"). */
+  html: Schema.String,
+})
+export type ElementAnchor = typeof ElementAnchor.Type
+
+/** A whole item: a reference or DESIGN.md. `point` is where it was clicked, in the item's own CSS px. */
+export const ItemAnchor = Schema.Struct({
+  kind: Schema.tag("item"),
+  path: Schema.String,
+  point: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
+})
+export type ItemAnchor = typeof ItemAnchor.Type
+
+export const Anchor = Schema.Union([ElementAnchor, ItemAnchor])
+export type Anchor = typeof Anchor.Type
+
+export const Message = Schema.Struct({
+  /** "owner", or the agent label that replied. */
+  author: Schema.String,
+  text: Schema.String,
+  at: Schema.Number,
+})
+export type Message = typeof Message.Type
+
+export const Thread = Schema.Struct({
+  id: Schema.String,
+  /** Pin number shown on the canvas (1, 2, 3, … in creation order). */
+  number: Schema.Number,
+  anchor: Anchor,
+  status: Schema.Literals(["open", "resolved"]),
+  createdAt: Schema.Number,
+  messages: Schema.Array(Message),
+})
+export type Thread = typeof Thread.Type
+
+export const CommentsFile = Schema.Struct({
+  version: Schema.Literal(1),
+  threads: Schema.Array(Thread),
+})
+export type CommentsFile = typeof CommentsFile.Type
+
 export const Project = Schema.Struct({
   name: Schema.String,
   /** Absolute, realpath'd project folder (the folder that contains design/). */
@@ -66,6 +157,8 @@ export const Project = Schema.Struct({
   designMd: Schema.NullOr(Reference),
   references: Schema.Array(ReferenceGroup),
   styles: Styles,
+  /** All comment threads (open and resolved). */
+  comments: Schema.Array(Thread),
 })
 export type Project = typeof Project.Type
 
@@ -94,6 +187,42 @@ export const FrameState = Schema.Struct({
 })
 export type FrameState = typeof FrameState.Type
 
+/** POST /_atelier/api/selection (same-origin). The canvas reports the current selection, or null. */
+export const SelectionBody = Schema.Struct({ selection: Schema.NullOr(Anchor) })
+export type SelectionBody = typeof SelectionBody.Type
+
+/** POST /_atelier/api/comments (same-origin): the owner starts a thread. Returns the Thread. */
+export const NewComment = Schema.Struct({ anchor: Anchor, text: Schema.String })
+/** POST /_atelier/api/comments/reply (same-origin): the owner replies (author "owner"). Returns the Thread. */
+export const OwnerReply = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  resolve: Schema.optional(Schema.Boolean),
+})
+/** POST /_atelier/api/comments/status (same-origin): resolve or reopen. Returns the Thread. */
+export const ThreadStatus = Schema.Struct({
+  id: Schema.String,
+  status: Schema.Literals(["open", "resolved"]),
+})
+
+/** POST /_atelier/api/drop/link (same-origin): a dropped URL → references/<host>-<slug>.url. Returns DropResult. */
+export const DropLink = Schema.Struct({ url: Schema.String })
+/** POST /_atelier/api/drop/file (same-origin): raw file bytes as the body, header `x-file-name` (encodeURIComponent'd). */
+export const DropResult = Schema.Struct({ path: Schema.String })
+
+/** POST /_atelier/api/log (same-origin): canvas events for the session log. Batch them (e.g. every 2 s). */
+export const LogBatch = Schema.Struct({
+  events: Schema.Array(
+    Schema.Struct({
+      /** e.g. "frame.load", "frame.swap", "select", "comment.create", "drop", "error". */
+      type: Schema.String,
+      at: Schema.Number,
+      data: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    }),
+  ),
+})
+export type LogBatch = typeof LogBatch.Type
+
 // ---------- Routes ----------
 export const Routes = {
   /** Canvas app (index.html + /assets/*). */
@@ -101,6 +230,13 @@ export const Routes = {
   project: "/_atelier/api/project",
   events: "/_atelier/api/events",
   frameState: "/_atelier/api/frame-state",
+  selection: "/_atelier/api/selection",
+  comments: "/_atelier/api/comments",
+  commentReply: "/_atelier/api/comments/reply",
+  commentStatus: "/_atelier/api/comments/status",
+  dropFile: "/_atelier/api/drop/file",
+  dropLink: "/_atelier/api/drop/link",
+  log: "/_atelier/api/log",
   /** Bearer token. */
   health: "/_atelier/api/health",
   /** Bearer token. Body: ToolCall. */

@@ -95,12 +95,14 @@ const hashOf = (data: Uint8Array) => createHash("sha1").update(data).digest("hex
 // ---------- Scan ----------
 
 export interface ScanResult {
-  readonly project: Omit<Project, "styles">
+  readonly project: Omit<Project, "styles" | "comments">
   readonly versions: Versions
   /** Paths whose content changed (or appeared/disappeared) since the previous versions. */
   readonly changed: ReadonlyArray<string>
   /** Every .html file (for the Tailwind scanner). */
   readonly htmlFiles: ReadonlyArray<string>
+  /** Contents of the changed files that still exist (for the session log snapshots). */
+  readonly changedContents: ReadonlyMap<string, Uint8Array>
 }
 
 const byName = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true })
@@ -199,6 +201,8 @@ export const scanProject = Effect.fn("scanProject")(function* (
       const list = groups.get(group) ?? []
       list.push(ref)
       groups.set(group, list)
+    } else if (rel === "comments.json") {
+      yield* track(rel) // written by the server; an outside edit triggers a reload
     } else if (rel.startsWith("system/") && rel.endsWith(".css")) {
       yield* track(rel) // theme.css and its relative imports: tracked for the styles rebuild
     }
@@ -223,5 +227,8 @@ export const scanProject = Effect.fn("scanProject")(function* (
     versions,
     changed,
     htmlFiles,
+    changedContents: new Map(
+      changed.filter((p) => contents.has(p)).map((p) => [p, contents.get(p) ?? new Uint8Array()]),
+    ),
   } satisfies ScanResult
 })

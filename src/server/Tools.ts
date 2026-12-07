@@ -1,14 +1,18 @@
-// Tool implementations behind POST /_atelier/api/tool (SPEC §5). M1: guide, overview, view.
+// Tool implementations behind POST /_atelier/api/tool (SPEC §5): guide, overview, view, comments, reply.
+// Every call is written to the session log with who called, timings, the full text result and the PNG.
 
 import path from "node:path"
 import { Context, Effect, FileSystem, Layer, Schema } from "effect"
-import type { ToolCall, ToolResult } from "../mcp/protocol.ts"
-import { normalizeDesignPath } from "../project/paths.ts"
+import type { ToolCall, ToolMeta, ToolResult } from "../mcp/protocol.ts"
+import { DESIGN_DIR, normalizeDesignPath } from "../project/paths.ts"
 import { templatesDir } from "../root.ts"
-import type { Frame, Project, Reference } from "../shared/contract.ts"
+import type { Anchor, Frame, LinkFacts, Project, Reference, Thread } from "../shared/contract.ts"
 import { Capture } from "./Capture.ts"
+import { Comments } from "./Comments.ts"
+import { ProjectRoot } from "./ProjectRoot.ts"
 import { ProjectState } from "./ProjectState.ts"
 import { ServerConfig } from "./ServerConfig.ts"
+import { SessionLog } from "./SessionLog.ts"
 
 export class ToolError extends Schema.TaggedError<ToolError>()("ToolError", {
   message: Schema.String,
@@ -21,6 +25,15 @@ const ago = (ms: number) => {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`
   return `${Math.round(s / 86400)} d ago`
 }
+
+const pct = (n: number) => `${Math.round(n * 100)}%`
+
+export const renderFacts = (f: LinkFacts): string =>
+  [
+    `title "${f.title}", background ${f.background}`,
+    `fonts: ${f.fonts.map((x) => `${x.family} ${pct(x.share)} (sizes ${x.sizes.join(", ")}; weights ${x.weights.join(", ")})`).join(" · ") || "none measured"}`,
+    `colours: ${f.colors.map((c) => `${c.color} ${pct(c.share)}`).join(", ") || "none measured"}`,
+  ].join("\n")
 
 export const renderOverview = (project: Project, vh: ReadonlySet<string>): string => {
   const lines: Array<string> = [
@@ -35,7 +48,8 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
       "The last good CSS is still in use.",
       "",
     )
-  lines.push("## Boards")
+  const open = project.comments.filter((t) => t.status === "open").length
+  lines.push(`Open comments: ${open}${open > 0 ? " (call comments)" : ""}`, "", "## Boards")
   if (project.boards.length === 0)
     lines.push("No boards yet. Create design/boards/01-home/<your-agent-label>.html.")
   for (const board of project.boards) {
@@ -47,10 +61,11 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
     }
   }
   lines.push("", "## Design system")
-  for (const f of project.system)
+  for (const f of project.system) {
     lines.push(
       `- ${f.path} · "${f.title}" · changed ${ago(f.changedAt)}${vh.has(f.path) ? " · **uses vh?**" : ""}`,
     )
+  }
   if (project.designMd)
     lines.push(`- ${project.designMd.path} · changed ${ago(project.designMd.changedAt)}`)
   lines.push("", "## References")
@@ -58,15 +73,38 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
     lines.push("None yet. The owner adds them to design/references/.")
   for (const g of project.references) {
     lines.push(`- **${g.name}**`)
-    for (const r of g.items) lines.push(`  - ${r.path} · ${r.kind}${r.url ? ` · ${r.url}` : ""}`)
+    for (const r of g.items) {
+      lines.push(
+        `  - ${r.path} · ${r.kind}${r.url ? ` · ${r.url}` : ""}${r.capture ? ` · capture ${r.capture.status}` : ""}`,
+      )
+      if (r.capture?.facts)
+        for (const l of renderFacts(r.capture.facts).split("\n")) lines.push(`    ${l}`)
+      if (r.capture?.error) lines.push(`    ${r.capture.error}`)
+    }
   }
-  if (vh.size > 0)
+  if (vh.size > 0) {
     lines.push(
       "",
       "Frames marked **uses vh?** grew after display: replace vh/dvh/svh heights with pixel minimums like min-h-[900px].",
     )
+  }
   return lines.join("\n")
 }
+
+const describeAnchor = (a: Anchor) =>
+  a.kind === "element"
+    ? `${a.path} · element ${a.selector}${a.dataName ? ` (data-name "${a.dataName}")` : ""} · box ${Math.round(a.box.x)},${Math.round(a.box.y)} ${Math.round(a.box.width)}×${Math.round(a.box.height)}`
+    : `${a.path} · whole item${a.point ? ` (clicked at ${Math.round(a.point.x)},${Math.round(a.point.y)})` : ""}`
+
+export const renderThread = (t: Thread) =>
+  [
+    `### #${t.number} · id ${t.id} · ${t.status}`,
+    describeAnchor(t.anchor),
+    ...(t.anchor.kind === "element"
+      ? ["Element when the comment was made:", "```html", t.anchor.html, "```"]
+      : []),
+    ...t.messages.map((m) => `- **${m.author}** (${ago(m.at)}): ${m.text}`),
+  ].join("\n")
 
 const findFrame = (project: Project, p: string): Frame | undefined =>
   [...project.boards.flatMap((b) => b.frames), ...project.system].find((f) => f.path === p)
@@ -75,9 +113,11 @@ const findReference = (project: Project, p: string): Reference | undefined =>
     ? project.designMd
     : project.references.flatMap((g) => g.items).find((r) => r.path === p)
 
+const summarize = (c: ToolCall): Record<string, unknown> => ({ ...c })
+
 export class Tools extends Context.Service<
   Tools,
-  { readonly call: (call: ToolCall) => Effect.Effect<ToolResult, ToolError> }
+  { readonly call: (call: ToolCall, meta?: ToolMeta) => Effect.Effect<ToolResult, ToolError> }
 >()("atelier/server/Tools") {
   static readonly layer = Layer.effect(
     Tools,
@@ -85,12 +125,15 @@ export class Tools extends Context.Service<
       const fs = yield* FileSystem.FileSystem
       const state = yield* ProjectState
       const capture = yield* Capture
+      const comments = yield* Comments
+      const log = yield* SessionLog
+      const root = yield* ProjectRoot
       const { port } = yield* ServerConfig
       const base = `http://127.0.0.1:${port}`
 
       const guide = (topic: "start" | "design-system") =>
         fs.readFileString(path.join(templatesDir, "guide", `${topic}.md`)).pipe(
-          Effect.map((text) => ({ text })),
+          Effect.map((text): ToolResult => ({ text })),
           Effect.mapError(
             () =>
               new ToolError({
@@ -104,8 +147,93 @@ export class Tools extends Context.Service<
         const vh = new Set(
           [...(yield* state.frameStates).values()].filter((s) => s.usesVh).map((s) => s.path),
         )
-        return { text: renderOverview(project, vh) }
+        return { text: renderOverview(project, vh) } satisfies ToolResult
       })
+
+      /** Render a frame/system page/reference to PNG. Shared by view and the comments selection crop. */
+      const shoot = Effect.fn("Tools.shoot")(
+        function* (p: string, selector: string | undefined, full: boolean) {
+          const project = yield* state.current
+          const frame = findFrame(project, p)
+          if (frame) {
+            const png = yield* capture.screenshot({
+              url: `${base}/d/${encodeURI(p)}?v=${frame.version}`,
+              width: frame.size.width,
+              height: frame.size.height,
+              selector,
+              full: selector ? false : full,
+            })
+            return {
+              png,
+              what: `${frame.size.width}x${frame.size.height}${selector ? ` · ${selector}` : full ? " · full page (max 6000 px)" : " · first viewport"}`,
+            }
+          }
+          const ref = findReference(project, p)
+          if (!ref) {
+            return yield* new ToolError({
+              message: `Nothing at ${p}. Paths are relative to design/, e.g. boards/01-home/opus.html. Call overview to list frames and references.`,
+            })
+          }
+          switch (ref.kind) {
+            case "note": {
+              const png = yield* capture.screenshot({
+                url: `${base}/_atelier/md/${encodeURI(p)}`,
+                width: 900,
+                height: 900,
+                full: true,
+              })
+              return { png, what: "note" }
+            }
+            case "image":
+            case "video": {
+              const media = ref.kind === "image" ? ("img" as const) : ("video" as const)
+              const png = yield* capture.screenshot({
+                url: `${base}/d/${encodeURI(p)}`,
+                width: 1440,
+                height: 900,
+                full: true,
+                media,
+              })
+              return { png, what: ref.kind === "image" ? "image" : "video (first frame)" }
+            }
+            case "link": {
+              const c = ref.capture
+              if (!c || c.status === "pending") {
+                return yield* new ToolError({
+                  message: `${p} (${ref.url ?? "link"}) is still being captured. Try again in a few seconds.`,
+                })
+              }
+              if (c.status === "failed" || !c.png) {
+                return yield* new ToolError({
+                  message: `${p}: the capture of ${ref.url ?? "this link"} failed (${c.error ?? "unknown"}). Ask the owner for a screenshot instead.`,
+                })
+              }
+              const png = yield* fs.readFile(path.join(root, DESIGN_DIR, c.png)).pipe(
+                Effect.mapError(
+                  () =>
+                    new ToolError({
+                      message: `${p}: the capture file is missing. Ask the owner to re-add the link.`,
+                    }),
+                ),
+              )
+              return {
+                png,
+                what: `link ${ref.url ?? ""} (full page capture, max 1440×6000)${c.facts ? `\nMeasured: ${renderFacts(c.facts)}` : ""}`,
+              }
+            }
+            default:
+              return yield* new ToolError({
+                message: `${p} is a file Atelier can't render (only frames, system pages, images, video, notes and links).`,
+              })
+          }
+        },
+        (e) =>
+          e.pipe(
+            Effect.mapError((err) =>
+              err instanceof ToolError ? err : new ToolError({ message: err.message }),
+            ),
+          ),
+      )
 
       const view = Effect.fn("Tools.view")(function* (
         input: string,
@@ -118,70 +246,17 @@ export class Tools extends Context.Service<
             message: `"${input}" isn't a path inside design/. Use a path relative to design/, e.g. boards/01-home/opus.html.`,
           })
         const project = yield* state.current
-        const frame = findFrame(project, p)
-        const shotFor = () => {
-          if (frame)
-            return {
-              url: `${base}/d/${encodeURI(p)}?v=${frame.version}`,
-              width: frame.size.width,
-              height: frame.size.height,
-              what: `${frame.size.width}x${frame.size.height}`,
-            }
-          const ref = findReference(project, p)
-          if (!ref) return undefined
-          switch (ref.kind) {
-            case "note":
-              return {
-                url: `${base}/_atelier/md/${encodeURI(p)}`,
-                width: 900,
-                height: 900,
-                what: "note",
-              }
-            case "image":
-              return {
-                url: `${base}/d/${encodeURI(p)}`,
-                width: 1440,
-                height: 900,
-                what: "image",
-                media: "img" as const,
-              }
-            case "video":
-              return {
-                url: `${base}/d/${encodeURI(p)}`,
-                width: 1440,
-                height: 900,
-                what: "video (first frame)",
-                media: "video" as const,
-              }
-            default:
-              return {
-                error:
-                  ref.kind === "link"
-                    ? `${p} is a link (${ref.url ?? "no URL"}). Link screenshots arrive with link captures; for now ask the owner or open the URL yourself.`
-                    : `${p} is a file Atelier can't render (only frames, system pages, images, video and notes).`,
-              }
-          }
-        }
-        const shot = shotFor()
-        if (!shot)
-          return yield* new ToolError({
-            message: `Nothing at ${p}. Paths are relative to design/, e.g. boards/01-home/opus.html. Call overview to list frames and references.`,
-          })
-        if ("error" in shot) return yield* new ToolError({ message: shot.error ?? "" })
-        const media = "media" in shot ? shot.media : undefined
-        const png = yield* capture
-          .screenshot({
-            url: shot.url,
-            width: shot.width,
-            height: shot.height,
-            selector: media ? undefined : selector,
-            full: selector ? false : full,
-            media,
-          })
-          .pipe(Effect.mapError((e) => new ToolError({ message: `${p}: ${e.message}` })))
+        const { png, what } = yield* shoot(p, selector, full).pipe(
+          Effect.mapError(
+            (e) =>
+              new ToolError({
+                message: e.message.startsWith(p) ? e.message : `${p}: ${e.message}`,
+              }),
+          ),
+        )
         const vh = (yield* state.frameStates).get(p)?.usesVh
         const notes = [
-          `${p} · ${shot.what}${selector ? ` · ${selector}` : full ? " · full page (max 6000 px)" : " · first viewport"}`,
+          `${p} · ${what}`,
           vh
             ? "Note: this frame grew after display (uses vh?). Replace vh/dvh/svh heights with pixel minimums."
             : undefined,
@@ -189,10 +264,73 @@ export class Tools extends Context.Service<
             ? `Note: Tailwind has a compile error, so this shows the last good CSS: ${project.styles.error}`
             : undefined,
         ].filter(Boolean)
-        return { text: notes.join("\n"), png: Buffer.from(png).toString("base64") }
+        return {
+          text: notes.join("\n"),
+          png: Buffer.from(png).toString("base64"),
+        } satisfies ToolResult
       })
 
-      const call = (c: ToolCall): Effect.Effect<ToolResult, ToolError> => {
+      const listComments = Effect.fn("Tools.comments")(function* (
+        status: "open" | "resolved" | "all",
+        pathFilter: string | undefined,
+      ) {
+        const filter = pathFilter === undefined ? undefined : normalizeDesignPath(pathFilter)
+        if (pathFilter !== undefined && !filter)
+          return yield* new ToolError({ message: `"${pathFilter}" isn't a path inside design/.` })
+        const selection = yield* comments.selection
+        const lines: Array<string> = ["## Current selection"]
+        let png: Uint8Array | undefined
+        if (!selection) {
+          lines.push(
+            "Nothing selected. (The owner selects an element or a reference on the canvas.)",
+          )
+        } else {
+          lines.push(describeAnchor(selection))
+          if (selection.kind === "element") lines.push("```html", selection.html, "```")
+          const shot = yield* shoot(
+            selection.path,
+            selection.kind === "element" ? selection.selector : undefined,
+            selection.kind === "item",
+          ).pipe(Effect.result)
+          if (shot._tag === "Success") png = shot.success.png
+          else lines.push(`(No image: ${shot.failure.message})`)
+        }
+        const threads = (yield* comments.threads).filter(
+          (t) => (status === "all" || t.status === status) && (!filter || t.anchor.path === filter),
+        )
+        lines.push("", `## Comments (${status}${filter ? `, ${filter}` : ""}): ${threads.length}`)
+        if (threads.length === 0) lines.push("None.")
+        for (const t of threads) lines.push("", renderThread(t))
+        if (threads.some((t) => t.status === "open")) {
+          lines.push(
+            "",
+            'Fix what was asked, then reply with reply {agent: "<your label>", id, text, resolve: true}.',
+          )
+        }
+        return png
+          ? { text: lines.join("\n"), png: Buffer.from(png).toString("base64") }
+          : { text: lines.join("\n") }
+      })
+
+      const reply = Effect.fn("Tools.reply")(function* (
+        agent: string,
+        id: string,
+        text: string,
+        resolve: boolean | undefined,
+      ) {
+        if (!agent.trim())
+          return yield* new ToolError({
+            message: "reply needs your agent label in agent (e.g. opus).",
+          })
+        const t = yield* comments
+          .reply(id, agent.trim(), text, resolve)
+          .pipe(Effect.mapError((e) => new ToolError({ message: e.message })))
+        return {
+          text: `Replied to #${t.number} (${t.id}); the thread is ${t.status}.`,
+        } satisfies ToolResult
+      })
+
+      const run = (c: ToolCall): Effect.Effect<ToolResult, ToolError> => {
         switch (c.tool) {
           case "guide":
             return guide(c.topic ?? "start")
@@ -200,8 +338,45 @@ export class Tools extends Context.Service<
             return overview
           case "view":
             return view(c.path, c.selector, c.full ?? true)
+          case "comments":
+            return listComments(c.status ?? "open", c.path)
+          case "reply":
+            return reply(c.agent, c.id, c.text, c.resolve)
         }
       }
+
+      const call = (c: ToolCall, meta?: ToolMeta) =>
+        Effect.gen(function* () {
+          const started = Date.now()
+          const result = yield* run(c).pipe(Effect.result)
+          const ms = Date.now() - started
+          if (result._tag === "Failure") {
+            yield* log.event("tool.call", {
+              tool: c.tool,
+              params: summarize(c),
+              meta,
+              ms,
+              ok: false,
+              error: result.failure.message,
+            })
+            return yield* result.failure
+          }
+          const png = result.success.png ? Buffer.from(result.success.png, "base64") : undefined
+          const pngFile = png
+            ? yield* log.view(`${c.tool}-${"path" in c && c.path ? c.path : "selection"}`, png)
+            : undefined
+          yield* log.event("tool.call", {
+            tool: c.tool,
+            params: summarize(c),
+            meta,
+            ms,
+            ok: true,
+            text: result.success.text,
+            png: png ? { bytes: png.length, file: pngFile } : undefined,
+          })
+          return result.success
+        })
+
       return Tools.of({ call })
     }),
   )

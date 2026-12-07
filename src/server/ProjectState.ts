@@ -1,14 +1,19 @@
 // Watcher → project model → live updates (SPEC §3 "Updates", §9 FileSystem.watch traps).
 // Every debounced batch rescans design/ and reconciles by content hash, so event order doesn't matter.
-// The CSS is rebuilt BEFORE the new project is published.
+// The CSS is rebuilt BEFORE the new project is published. Comments and link captures are merged in.
 
 import path from "node:path"
 import { Context, Duration, Effect, FileSystem, Layer, Ref, Stream, SubscriptionRef } from "effect"
-import { type FileVersion, scanProject } from "../project/model.ts"
+import { type FileVersion, type ScanResult, scanProject } from "../project/model.ts"
 import { DESIGN_DIR, isRuntimePath, isTempFile } from "../project/paths.ts"
-import type { FrameState, Project } from "../shared/contract.ts"
+import type { FrameState, Project, Styles as StylesState } from "../shared/contract.ts"
+import { Comments } from "./Comments.ts"
+import { LinkCaptures } from "./LinkCaptures.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
+import { SessionLog } from "./SessionLog.ts"
 import { Styles } from "./Styles.ts"
+
+const SNAPSHOT = /^(boards|system)\/.*\.(html|css|md)$/
 
 export class ProjectState extends Context.Service<
   ProjectState,
@@ -18,8 +23,10 @@ export class ProjectState extends Context.Service<
     readonly changes: Stream.Stream<Project>
     readonly setFrameState: (state: FrameState) => Effect.Effect<void>
     readonly frameStates: Effect.Effect<ReadonlyMap<string, FrameState>>
-    /** Rescan now (also used by tests). */
+    /** Rescan now (after the server changes files itself, and in tests). */
     readonly refresh: Effect.Effect<void>
+    /** Re-publish without rescanning (comments or captures changed in memory). */
+    readonly republish: Effect.Effect<void>
   }
 >()("atelier/server/ProjectState") {
   static readonly layer = Layer.effect(
@@ -28,6 +35,9 @@ export class ProjectState extends Context.Service<
       const fs = yield* FileSystem.FileSystem
       const root = yield* ProjectRoot
       const styles = yield* Styles
+      const comments = yield* Comments
+      const captures = yield* LinkCaptures
+      const log = yield* SessionLog
       const design = path.join(root, DESIGN_DIR)
       const name = yield* fs.readFileString(path.join(design, "atelier.json")).pipe(
         Effect.map((s) => {
@@ -41,36 +51,102 @@ export class ProjectState extends Context.Service<
         Effect.orElseSucceed(() => path.basename(root)),
       )
 
+      const timedStyles = (
+        mode: "full" | "incremental",
+        run: Effect.Effect<StylesState>,
+        files?: number,
+      ) =>
+        Effect.gen(function* () {
+          const started = Date.now()
+          const result = yield* run
+          yield* log.event("styles.build", {
+            mode,
+            ms: Date.now() - started,
+            version: result.version,
+            error: result.error,
+            files,
+          })
+          return result
+        })
+
+      const linksOf = (scan: ScanResult) =>
+        scan.project.references.flatMap((g) =>
+          g.items.flatMap((r) =>
+            r.kind === "link" && r.url ? [{ path: r.path, url: r.url }] : [],
+          ),
+        )
+
+      const compose = (scan: ScanResult, s: StylesState) =>
+        Effect.gen(function* () {
+          const threads = yield* comments.threads
+          const caps = yield* captures.get
+          const references = scan.project.references.map((g) => ({
+            ...g,
+            items: g.items.map((r) => {
+              const c = caps.get(r.path)
+              return c ? { ...r, capture: c } : r
+            }),
+          }))
+          return { ...scan.project, references, styles: s, comments: threads } satisfies Project
+        })
+
       let versions: ReadonlyMap<string, FileVersion> = new Map()
-      const first = yield* scanProject(root, name, versions).pipe(Effect.orDie)
-      versions = first.versions
-      const firstStyles = yield* styles.full
-      const ref = yield* SubscriptionRef.make<Project>({ ...first.project, styles: firstStyles })
+      let lastScan = yield* scanProject(root, name, versions).pipe(Effect.orDie)
+      versions = lastScan.versions
+      yield* captures.sync(linksOf(lastScan))
+      const ref = yield* SubscriptionRef.make<Project>(
+        yield* compose(lastScan, yield* timedStyles("full", styles.full)),
+      )
       const frameStates = yield* Ref.make<ReadonlyMap<string, FrameState>>(new Map())
+
+      const republish = Effect.gen(function* () {
+        const before = yield* SubscriptionRef.get(ref)
+        yield* SubscriptionRef.set(ref, yield* compose(lastScan, before.styles))
+      })
 
       const refresh = Effect.gen(function* () {
         const scan = yield* scanProject(root, name, versions)
         versions = scan.versions
+        lastScan = scan
+        for (const p of scan.changed) {
+          const data = scan.changedContents.get(p)
+          const version = versions.get(p)?.version ?? 0
+          const snapshot =
+            data && SNAPSHOT.test(p) ? yield* log.snapshot(p, version, data) : undefined
+          yield* log.event(
+            "fs.change",
+            data ? { path: p, version, bytes: data.length, snapshot } : { path: p, removed: true },
+          )
+        }
+        if (scan.changed.includes("comments.json")) yield* comments.reload
+        yield* captures.sync(linksOf(scan))
         const cssChanged = scan.changed.some((p) => p.startsWith("system/") && p.endsWith(".css"))
         const htmlChanged = scan.changed
           .filter((p) => p.endsWith(".html"))
           .map((p) => path.join(design, p))
         const before = yield* SubscriptionRef.get(ref)
         const nextStyles = cssChanged
-          ? yield* styles.full
+          ? yield* timedStyles("full", styles.full)
           : htmlChanged.length > 0
-            ? yield* styles.incremental(htmlChanged)
+            ? yield* timedStyles("incremental", styles.incremental(htmlChanged), htmlChanged.length)
             : yield* styles.state
         if (
           scan.changed.length === 0 &&
           nextStyles.version === before.styles.version &&
           nextStyles.error === before.styles.error
-        )
+        ) {
           return
-        yield* SubscriptionRef.set(ref, { ...scan.project, styles: nextStyles })
+        }
+        yield* SubscriptionRef.set(ref, yield* compose(scan, nextStyles))
       }).pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("Rescan failed; will retry on the next change", cause),
+          log
+            .event("rescan.failed", { cause: String(cause) })
+            .pipe(
+              Effect.andThen(
+                Effect.logWarning("Rescan failed; will retry on the next change", cause),
+              ),
+            ),
         ),
         Effect.provideService(FileSystem.FileSystem, fs),
       )
@@ -83,16 +159,33 @@ export class ProjectState extends Context.Service<
         }),
         Stream.debounce(Duration.millis(100)),
         Stream.runForEach(() => refresh),
-        Effect.catchCause((cause) => Effect.logError("The design/ watcher stopped", cause)),
+        Effect.catchCause((cause) =>
+          log
+            .event("watcher.stopped", { cause: String(cause) })
+            .pipe(Effect.andThen(Effect.logError("The design/ watcher stopped", cause))),
+        ),
+        Effect.forkScoped,
+      )
+      // Finished link captures are merged in without a rescan.
+      yield* captures.updates.pipe(
+        Stream.runForEach(() => republish),
         Effect.forkScoped,
       )
 
       return ProjectState.of({
         current: SubscriptionRef.get(ref),
         changes: SubscriptionRef.changes(ref),
-        setFrameState: (s) => Ref.update(frameStates, (m) => new Map(m).set(s.path, s)),
+        setFrameState: (s) =>
+          Ref.modify(frameStates, (m) => [m.get(s.path), new Map(m).set(s.path, s)] as const).pipe(
+            Effect.flatMap((prev) =>
+              prev && prev.height === s.height && prev.usesVh === s.usesVh
+                ? Effect.void
+                : log.event("frame.state", { ...s }),
+            ),
+          ),
         frameStates: Ref.get(frameStates),
         refresh,
+        republish,
       })
     }),
   )

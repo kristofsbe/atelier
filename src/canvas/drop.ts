@@ -1,0 +1,124 @@
+// Dropping files and links into references/. Plain TS: listeners on the canvas and (forwarded)
+// on every frame document. Text-only drops are ignored.
+import { Schema } from "effect"
+import { DropResult, Routes } from "../shared/contract.ts"
+import { log } from "./log.ts"
+import { toast } from "./state.ts"
+
+const decodeResult = Schema.decodeUnknownSync(DropResult)
+
+let viewport: HTMLElement | null = null
+let highlightTimer: number | undefined
+
+const accepts = (dt: DataTransfer | null) =>
+  !!dt && (dt.types.includes("Files") || dt.types.includes("text/uri-list"))
+
+// dragleave is unreliable across iframes: the highlight goes away when dragover stops coming.
+const highlight = () => {
+  viewport?.classList.add("dropping")
+  window.clearTimeout(highlightTimer)
+  highlightTimer = window.setTimeout(unhighlight, 200)
+}
+
+const unhighlight = () => {
+  window.clearTimeout(highlightTimer)
+  viewport?.classList.remove("dropping")
+}
+
+const readResult = async (res: Response) => {
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
+  return decodeResult(await res.json())
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+const sendFile = (file: File) =>
+  fetch(Routes.dropFile, {
+    method: "POST",
+    headers: { "x-file-name": encodeURIComponent(file.name) },
+    body: file,
+  }).then(readResult)
+
+const sendLink = (url: string) =>
+  fetch(Routes.dropLink, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url }),
+  }).then(readResult)
+
+const firstUri = (dt: DataTransfer) =>
+  dt
+    .getData("text/uri-list")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== "" && !line.startsWith("#")) ?? null
+
+const settle = async <A>(work: Promise<A>) => {
+  try {
+    return { ok: true as const, value: await work }
+  } catch (error) {
+    return { ok: false as const, error: message(error) }
+  }
+}
+
+const handleDrop = async (dt: DataTransfer, target: string) => {
+  unhighlight()
+  const files = [...dt.files]
+  if (files.length > 0) {
+    const results = await Promise.all(files.map((file) => settle(sendFile(file))))
+    results.forEach((r, i) => {
+      toast(r.ok ? `Saved ${r.value.path}` : `Drop failed: ${files[i]?.name}: ${r.error}`)
+    })
+    log("drop", {
+      target,
+      files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })),
+      results: results.map((r) => (r.ok ? { path: r.value.path } : { error: r.error })),
+    })
+    return
+  }
+  const url = firstUri(dt)
+  if (!url) {
+    log("drop.ignored", { target, types: [...dt.types] })
+    return
+  }
+  const r = await settle(sendLink(url))
+  toast(r.ok ? `Saved ${r.value.path}` : `Drop failed: ${r.error}`)
+  log("drop", { target, link: url, result: r.ok ? { path: r.value.path } : { error: r.error } })
+}
+
+/** Listens for drags on a document or element; `target` names it in the log. */
+export const listen = (el: Document | HTMLElement, target: string, capture = false) => {
+  const opts = { capture, passive: false } as const
+  const over = (e: Event) => {
+    const dt = (e as DragEvent).dataTransfer
+    // Always prevent: an unhandled file drop would make the browser open the file.
+    e.preventDefault()
+    if (accepts(dt)) highlight()
+    else if (dt) dt.dropEffect = "none"
+  }
+  const drop = (e: Event) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const dt = (e as DragEvent).dataTransfer
+    if (dt) void handleDrop(dt, target)
+  }
+  el.addEventListener("dragenter", over, opts)
+  el.addEventListener("dragover", over, opts)
+  el.addEventListener("drop", drop, opts)
+  return () => {
+    el.removeEventListener("dragenter", over, opts)
+    el.removeEventListener("dragover", over, opts)
+    el.removeEventListener("drop", drop, opts)
+  }
+}
+
+/** Installs drop handling on the canvas. Returns a cleanup function. */
+export const install = (viewportEl: HTMLElement) => {
+  viewport = viewportEl
+  const stop = listen(viewportEl, "canvas")
+  return () => {
+    stop()
+    unhighlight()
+    viewport = null
+  }
+}
