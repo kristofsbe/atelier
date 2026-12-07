@@ -4,6 +4,10 @@
   "private": true,
   "description": "A minimal, local, Paper-like canvas where agents design in HTML + CSS.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kristofsbe/atelier.git"
+  },
   "author": "Kristof",
   "type": "module",
   "engines": {

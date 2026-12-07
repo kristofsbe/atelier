@@ -1,6 +1,6 @@
 # Atelier: spec v2.1 (minimal)
 
-*2026-12-07. v2.0 was reviewed by Fable 5.2 (7/10 → 8.5) and Gemini 4 Neon (6/10 → 9). v2.1 applies their fixes and cuts (`docs/research/spec-v2-review-synthesis.md`). v1.1, the bigger design, is archived in `docs/archive/v1.1/`. §11 lists what was dropped and why.*
+*2026-12-07. v2.1 is the minimal design, after two rounds of reviews of an earlier, bigger design. §11 lists what was dropped and why.*
 
 ## 1. What it is
 Atelier is a Paper-like infinite canvas for **one project folder**, running on the owner's Mac.
@@ -268,7 +268,7 @@ The camera position is saved in `localStorage`. T3's panel can be maximized for 
   - Its JavaScript parts don't run, so open states are shown statically.
   - Basecoat also defines `.dark`. To support dark mode, `theme.css` defines its own `.dark` block too (otherwise `:root` wins).
 
-**From references to a system** (`guide("design-system")`, lessons from ibelick's extract-taste and create-design-md, `docs/research/04-ibelick-skills.md`):
+**From references to a system** (`guide("design-system")`, lessons from ibelick's extract-taste and create-design-md skills):
 1. **Look.** `overview` lists the references with their measured facts, and `view` shows each one.
 2. **Directions (default first step).** Each agent writes `boards/00-directions/<agent>.html`. It holds a palette shown as proportional bands (e.g. 85% ground, 12% ink, 3% accent), the fonts, a type scale with real copy, and one signature piece such as the headshot treatment. The owner comments or picks one.
 3. **Write the system.** One agent (the main thread, unless the brief says otherwise) writes `theme.css`, `DESIGN.md`, `specimen.html` and `components.html`. The components cover nav, links, buttons, footer, the hero lockup, the headshot treatment and the logo, each with states.
@@ -357,7 +357,7 @@ src/
   canvas/                Vite app: camera, zones, frame view + event forwarding, selection, comments, drop
   templates/             starter design/ files, guide markdown
 test/fixtures/           sample design/ folders (copied to a temp dir for tests)
-docs/                    SPEC, PLAN, DECISIONS, spikes/, research/, archive/
+docs/                    SPEC, PLAN, DECISIONS, spikes/, images/
 ```
 
 ## 11. What changed, and why

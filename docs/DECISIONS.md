@@ -1,6 +1,6 @@
 # Decisions (v2.1)
 
-Entries marked "(owner)" need the owner's approval to change. The earlier decisions D-1 to D-33 are in `docs/archive/v1.1/DECISIONS.md`. SPEC §11 maps what was kept and what was cut.
+Entries marked "(owner)" need the owner's approval to change. The earlier design's decisions (D-1 to D-33) are not kept in the repo; SPEC §11 maps what was kept and what was cut.
 
 | # | Decision | Why |
 |---|---|---|

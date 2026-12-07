@@ -5,7 +5,7 @@ Atelier is a minimal, local, MIT-licensed Paper-like canvas for one project fold
 - `docs/PLAN.md`: spikes and milestones
 - `docs/DECISIONS.md`: why
 
-`docs/archive/v1.1/` is the older, larger design. Use it only for background facts (e.g. `RESEARCH.md` §4a, the Effect traps). Don't bring its features back.
+An older, larger design was cut down to this one (SPEC §11). Don't bring its features back.
 
 ## Ground rules
 1. **Minimal first (V-1).**
