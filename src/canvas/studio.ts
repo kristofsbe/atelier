@@ -1,5 +1,6 @@
 import {
   type Anchor,
+  type ItemAnchor,
   type Round,
   Routes,
   type StudioAction,
@@ -38,19 +39,23 @@ Pass project: ${JSON.stringify(root)} to every Atelier tool. Use your model name
 
 export const itemFor = (path: string) =>
   document.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)
-export const focusPaths = (paths: readonly string[], compare = false) => {
+export const focusPaths = (
+  paths: readonly string[],
+  compare = false,
+  point: ItemAnchor["point"] = null,
+) => {
   // Keep the specimen and components readable. The rules card remains immediately to their right.
   const artwork = compare ? paths.filter((p) => p.endsWith(".html") && itemFor(p)) : paths
-  const rect = Camera.union(
-    (artwork.length ? artwork : paths).flatMap((path) => {
-      const item = itemFor(path)
-      return item ? [Camera.rectOf(item)] : []
-    }),
-  )
+  const items = (artwork.length ? artwork : paths).map(itemFor).filter((item) => item !== null)
+  const rect = Camera.union(items.map(Camera.rectOf))
   if (!rect) return false
   window.dispatchEvent(new Event("atelier:show"))
   if (compare && rect.h < rect.w * 1.4) Camera.fit(rect, 44, 106)
-  else Camera.focus(rect, compare ? 44 : 32, compare ? 86 : 56)
+  else
+    Camera.focus(rect, compare ? 44 : 32, compare ? 86 : 56, {
+      magnify: items.length === 1 && !!items[0]?.querySelector("img.shot"),
+      point,
+    })
   return true
 }
 export const visit = (a: Anchor, thread?: Thread) => {
@@ -84,7 +89,7 @@ export const visit = (a: Anchor, thread?: Thread) => {
       toast("The element moved. Showing its original position.")
     }
   } else {
-    focusPaths([a.path])
+    focusPaths([a.path], false, a.point)
     selectItem(a.path, a.point)
   }
   if (thread) {

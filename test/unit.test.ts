@@ -11,6 +11,50 @@ import { agentLabel, isInside, normalizeDesignPath } from "../src/project/paths.
 import { injectStylesheet } from "../src/server/inject.ts"
 import { renderMarkdownPage } from "../src/server/markdown.ts"
 import { bearerAllowed, hostAllowed, originAllowed } from "../src/server/security.ts"
+import type { Reference } from "../src/shared/contract.ts"
+import { referenceGroups, referenceLabel } from "../src/shared/paths.ts"
+
+it("groups only loose website pages by hostname and keeps folder and media paths", () => {
+  const link = (name: string, page: string): Reference => ({
+    path: `references/${name}`,
+    name,
+    kind: "link",
+    url: `https://example.org${page}`,
+    changedAt: 1,
+    version: 1,
+  })
+  const home = link("start.webloc", "/")
+  const about = link("info.url", "/about")
+  const article = link("article.url", "/writing/taking-away")
+  const filed = link("example.org/other.url", "/other")
+  const gif = {
+    ...link("animation.url", "/media"),
+    capture: { status: "ok", original: ".atelier/captures/animation.url.source.gif" },
+  } as const
+  const note: Reference = {
+    kind: "note",
+    path: "references/a.md",
+    name: "a.md",
+    version: 1,
+    changedAt: 1,
+  }
+  const groups = referenceGroups([
+    { name: "example.org", items: [filed] },
+    { name: "Loose", items: [about, article, gif, home, note] },
+  ])
+  expect(groups.map((g) => [g.name, g.items])).toEqual([
+    ["example.org", [filed]],
+    ["example.org", [home, about, article]],
+    ["Loose", [gif, note]],
+  ])
+  expect(new Set(groups.map((g) => g.key)).size).toBe(3)
+  expect(groups[1]?.items.map((r) => referenceLabel(r, true))).toEqual([
+    "Home",
+    "/about",
+    "/writing/taking-away",
+  ])
+  expect(referenceLabel(filed)).toBe("example.org · /other")
+})
 
 describe("paths", () => {
   it("normalises design-relative paths and strips a leading design/", () => {

@@ -37,6 +37,12 @@ In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools*
 5. **Next round** — specify what to change. Every worker receives the saved choices, earlier briefs, all threads and paths to earlier work. Use the round selector to revisit any version.
 6. **Create system** — after picking at least one frame or element, queue the system and paste its single instruction into T3. The worker produces semantic tokens, type, spacing, reusable components and states, a specimen and written usage and source notes. Annotate the resulting pages, then **Revise system** for another edition.
 
+### Annotate website references
+
+Capture each page you want to discuss. In **Brief**, pages from the same hostname appear together as **Home**, **/about** or their article path. Folders you create under `design/references/` stay together. **Loose** holds other unfiled references, including direct image links.
+
+Click a page in the sidebar or its label on the canvas to read it at canvas width. Scroll to pan, click the detail you want to discuss, press **C** and enter your note. **Review** takes you back to that spot. The canvas shows the entire saved screenshot. Chrome captures up to 1,440 × 6,000 px, so upload a full-page screenshot yourself if the footer falls beyond that limit.
+
 ### Follow a design through four rounds
 
 [Brief](docs/images/rounds/brief.png) → [Two directions](docs/images/rounds/compare.png) → [Mixed picks](docs/images/rounds/review.png) → [Combined design](docs/images/rounds/combined.png) → [System](docs/images/rounds/system.png) → [Revised accent](docs/images/rounds/revision.png)

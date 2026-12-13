@@ -4,6 +4,7 @@ import { type ChildProcess, spawn } from "node:child_process"
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -12,7 +13,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { chromium } from "playwright-core"
+import { chromium, type Page } from "playwright-core"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 const repo = path.resolve(import.meta.dirname, "..")
@@ -21,6 +22,85 @@ let project = ""
 let server: ChildProcess | undefined
 
 import { mcpSession, waitFor } from "./client.ts"
+
+const checkReferenceReview = async (page: Page, base: string) => {
+  // Seed the real capture cache before adding the shortcut. No public site is needed.
+  const design = path.join(project, "design")
+  const cache = path.join(design, ".atelier/captures")
+  mkdirSync(cache, { recursive: true })
+  await page.goto("about:blank")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.setContent(
+    '<body style="margin:0;height:5400px;background:linear-gradient(white,teal)">',
+  )
+  const png = await page.screenshot({ fullPage: true })
+  for (const [file, slug] of [
+    ["home.url", "/"],
+    ["story.url", "/writing/story"],
+  ] as const) {
+    const url = `https://journal.test${slug}`
+    writeFileSync(path.join(cache, `${file}.png`), png)
+    writeFileSync(path.join(cache, `${file}.json`), JSON.stringify({ url, status: "ok" }))
+    writeFileSync(path.join(design, "references", file), url)
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(base)
+  const site = page.locator("aside section").filter({ hasText: "journal.test" })
+  const story = page.locator('[data-path="references/story.url"]')
+  const image = story.locator("img")
+  await image.waitFor()
+  expect(await site.locator("b").allTextContents()).toEqual(["Home", "/writing/story"])
+  const label = page.getByText("journal.test · /writing/story", { exact: true })
+  await label.waitFor()
+  await site.getByRole("button", { name: /writing/ }).click()
+  const start = await image.boundingBox()
+  if (!start) throw new Error("Missing screenshot")
+  expect(start.width).toBeGreaterThan(800)
+  expect(start.height / start.width).toBeCloseTo(5400 / 1440)
+  const tools = await page.locator(".tools").boundingBox()
+  if (!tools) throw new Error("Missing zoom controls")
+  expect((await label.boundingBox())?.y).toBeGreaterThan(tools.y + tools.height)
+  await page.getByRole("button", { name: "Zoom out" }).click()
+  const zoomed = await image.boundingBox()
+  if (!zoomed) throw new Error("Missing zoomed screenshot")
+  expect(zoomed.width).toBeLessThan(start.width)
+  await page.mouse.move(700, 400)
+  await page.mouse.wheel(0, zoomed.y + zoomed.height - 600)
+  await expect.poll(async () => (await image.boundingBox())?.y).toBeLessThan(-2000)
+  await page.mouse.click(zoomed.x + zoomed.width / 2, 580)
+  await page.getByRole("button", { name: "Like", exact: true }).click()
+  await story.locator(".liked").waitFor()
+  await page.keyboard.press("c")
+  const draft = page.getByPlaceholder("Comment", { exact: true })
+  await draft.fill("Keep the footer")
+  await draft.press("Enter")
+  await story.locator(".pin").waitFor()
+  const saved = JSON.parse(readFileSync(path.join(design, "comments.json"), "utf8"))
+  const anchor = saved.threads.at(-1).anchor
+  expect(anchor.path).toBe("references/story.url")
+  expect(anchor.point.x).toBe(160)
+  expect(anchor.point.y).toBeCloseTo(1200 - (20 * 320) / zoomed.width, 0)
+
+  await page.reload()
+  await story.locator(".pin").waitFor()
+  await page.getByRole("button", { name: "Review" }).click()
+  for (const entry of [
+    page.locator(".choice .entry"),
+    page.locator(".entry").filter({ hasText: "Keep the footer" }),
+  ]) {
+    await page.keyboard.press("1")
+    await entry.click()
+    const pin = await story.locator(".pin").boundingBox()
+    const shot = await image.boundingBox()
+    if (!pin || !shot) throw new Error("Missing footer pin")
+    expect(shot.width).toBeCloseTo(start.width)
+    expect(pin.y).toBeGreaterThan(100)
+    expect(pin.y).toBeLessThan(690)
+    expect(pin.y + pin.height + 2).toBeCloseTo(shot.y + (shot.height * anchor.point.y) / 1200, 0)
+    expect(pin.x + pin.width + 2).toBeCloseTo(shot.x + shot.width / 2, 0)
+  }
+  await story.locator(".msg-text").filter({ hasText: "Keep the footer" }).waitFor()
+}
 
 const checkCanvasReview = async (base: string, file: string, html: string) => {
   const browser = await chromium.launch({ channel: "chrome" })
@@ -59,6 +139,7 @@ const checkCanvasReview = async (base: string, file: string, html: string) => {
     expect((await page.locator(".pop").boundingBox())?.x).toBeGreaterThanOrEqual(0)
     const saved = JSON.parse(readFileSync(path.join(project, "design", "comments.json"), "utf8"))
     expect(saved.threads.at(-1).anchor.html).toContain(">Revised<")
+    await checkReferenceReview(page, base)
   } finally {
     await browser.close()
   }

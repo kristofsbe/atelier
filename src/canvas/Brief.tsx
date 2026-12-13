@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
-import type { Reference } from "../shared/contract.ts"
-import { designUrl } from "../shared/paths.ts"
+import type { Reference, ReferenceGroup } from "../shared/contract.ts"
+import { designUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
 import { addFiles, addLink } from "./drop.ts"
 import { toast } from "./state.ts"
 import { focusPaths, save } from "./studio.ts"
@@ -8,12 +8,12 @@ import { focusPaths, save } from "./studio.ts"
 export const Brief = ({
   brief,
   edit,
-  items,
+  groups,
   dirty,
 }: {
   brief: string
   edit: (v: string) => void
-  items: readonly Reference[]
+  groups: readonly ReferenceGroup[]
   dirty: boolean
 }) => {
   const [link, setLink] = useState("")
@@ -42,7 +42,7 @@ export const Brief = ({
           Save brief
         </button>
       </div>
-      <h3>References · {items.length}</h3>
+      <h3>References · {groups.reduce((n, group) => n + group.items.length, 0)}</h3>
       <input
         type="file"
         multiple
@@ -76,24 +76,32 @@ export const Brief = ({
           Capture
         </button>
       </form>
-      {items.map((item) => {
-        const thumb =
-          item.kind === "image" ? item.path : (item.capture?.original ?? item.capture?.png)
-        return (
-          <button
-            type="button"
-            key={item.path}
-            className="reference-entry"
-            onClick={() => focusPaths([item.path])}
-          >
-            {thumb ? <img alt="" src={designUrl(thumb, item.version)} /> : null}
-            <span>
-              <b>{item.host ?? item.name}</b>
-              <small>{item.capture?.error ?? item.capture?.status ?? item.kind}</small>
-            </span>
-          </button>
-        )
-      })}
+      {referenceGroups(groups).map((group) => (
+        <section key={group.key}>
+          <h4>{group.name}</h4>
+          {group.items.map((item) => (
+            <ReferenceEntry key={item.path} item={item} site={group.site} />
+          ))}
+        </section>
+      ))}
     </>
+  )
+}
+
+const ReferenceEntry = ({ item, site }: { item: Reference; site: boolean }) => {
+  const thumb = item.kind === "image" ? item.path : (item.capture?.original ?? item.capture?.png)
+  return (
+    <button
+      type="button"
+      className="reference-entry"
+      title={item.url ?? item.path}
+      onClick={() => focusPaths([item.path])}
+    >
+      {thumb ? <img alt="" src={designUrl(thumb, item.version)} /> : null}
+      <span>
+        <b>{referenceLabel(item, site)}</b>
+        <small>{item.capture?.error ?? item.capture?.status ?? item.kind}</small>
+      </span>
+    </button>
   )
 }

@@ -77,13 +77,18 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
     tutorial && (waiting || (!visible && empty && panel !== "System" && panel !== "Review"))
   const title = visible ? roundTitle(visible) : panel
   const wasEmpty = useRef(!project.boards.length)
+  const pendingFit = useRef<number | undefined>(undefined)
   const zoom = (factor: number) => {
     const rect = document.querySelector(".viewport")?.getBoundingClientRect()
     if (rect) Camera.zoomAt(rect.x + rect.width / 2, rect.y + rect.height / 2, factor)
   }
   useEffect(() => {
     document.title = `${project.name} · Atelier`
-    const dismiss = () => setTutorial(false)
+    const dismiss = () => {
+      // An explicit camera move takes precedence over a delayed layout fit.
+      window.clearTimeout(pendingFit.current)
+      setTutorial(false)
+    }
     const key = (e: KeyboardEvent) => {
       if (
         !e.ctrlKey &&
@@ -156,8 +161,8 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
   // biome-ignore lint/correctness/useExhaustiveDependencies: layout identifies the active comparison
   useEffect(() => {
     if (panel === "Review") return
-    const id = window.setTimeout(() => latestFit.current(), 90)
-    return () => window.clearTimeout(id)
+    pendingFit.current = window.setTimeout(() => latestFit.current(), 90)
+    return () => window.clearTimeout(pendingFit.current)
   }, [layout, panel])
   return (
     <main className={collapsed ? "workspace collapsed" : "workspace"}>
@@ -191,7 +196,12 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
         <aside className="ui">
           <div className="rail" key={title}>
             {panel === "Brief" ? (
-              <Brief brief={brief} edit={edit} items={refs} dirty={brief.trim() !== studio.brief} />
+              <Brief
+                brief={brief}
+                edit={edit}
+                groups={project.references}
+                dirty={brief.trim() !== studio.brief}
+              />
             ) : null}
             {panel === "plan" || panel === "synthesize" ? (
               <Plan

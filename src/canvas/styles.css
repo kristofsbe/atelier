@@ -189,7 +189,7 @@ body {
   }
 }
 
-/* References: one group per folder, items as masonry. */
+/* Keep the image origin and 320px column width stable for existing points. */
 .groups {
   display: flex;
   flex-direction: column;
@@ -211,19 +211,26 @@ body {
   column-count: 3;
   column-gap: 24px;
 }
+.pages {
+  display: grid;
+  grid-template-columns: repeat(3, 320px);
+  gap: 24px;
+}
+.reference {
+  display: flow-root;
+  break-inside: avoid;
+}
+.masonry .reference {
+  margin-bottom: 24px;
+}
 .ref {
   position: relative;
-  display: block;
-  width: 100%;
-  margin: 0 0 24px;
-  break-inside: avoid;
   background: #fff;
   box-shadow:
     0 1px 2px #0000000d,
     0 4px 16px #00000012;
 }
 .ref > img,
-.link > .original,
 .ref > video {
   display: block;
   width: 100%;
@@ -244,16 +251,29 @@ body {
   color: #888;
 }
 
-/* Link cards: the capture screenshot, cropped to the card, and the host. */
-.shot {
+.page-label {
+  /* Keep the same space in the grid and the text close to the image at reading zoom. */
+  --height: min(36px, 30px * var(--s, 1));
   display: block;
-  width: 100%;
-  height: 220px;
-  object-fit: cover;
-  object-position: top;
-  background: #f3f2ef;
+  width: 320px;
+  height: var(--height);
+  margin-top: calc(36px - var(--height));
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  font-size: min(18px, 13px * var(--s, 1));
+  font-weight: 600;
+  color: #555;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
-.shot.empty {
+.capture-placeholder {
+  height: 220px;
+  background: #f3f2ef;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -265,12 +285,6 @@ body {
 .capture-error {
   font-size: 11px;
   color: #c0392b;
-  overflow-wrap: anywhere;
-}
-.link-host {
-  padding: 10px 14px;
-  font-size: 15px;
-  font-weight: 600;
   overflow-wrap: anywhere;
 }
 

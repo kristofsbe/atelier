@@ -136,19 +136,25 @@ export const fit = (r: Rect, pad = 60, top = 0) => {
 }
 
 /**
- * Zooms to a frame for reading: fits its width (never past 100%) and, if it is taller than the
- * viewport, shows its top instead of shrinking it to fit the height.
+ * Fit the width for reading. A screenshot is scaled down to a card, so allow magnification.
+ * For a tall page, show the top or bring the saved point into view.
  */
-export const focus = (r: Rect, pad = 40, top = 0) => {
+export const focus = (
+  r: Rect,
+  pad = 40,
+  top = 0,
+  options: { magnify?: boolean; point?: { y: number } | null } = {},
+) => {
   if (!viewport || r.w <= 0 || r.h <= 0) return
   const vw = viewport.clientWidth
   const vh = viewport.clientHeight - top
-  cam.z = clampZoom(Math.min(1, (vw - pad * 2) / r.w))
+  cam.z = clampZoom(Math.min(options.magnify ? MAX_ZOOM : 1, (vw - pad * 2) / r.w))
   cam.x = (vw - r.w * cam.z) / 2 - r.x * cam.z
-  cam.y =
-    r.h * cam.z <= vh - pad * 2
-      ? top + (vh - r.h * cam.z) / 2 - r.y * cam.z
-      : top + pad - r.y * cam.z
+  const space = vh - r.h * cam.z
+  let offset = Math.max(pad, space / 2)
+  // Keep the target above the review bar, even for a point on the very last line.
+  if (options.point) offset = Math.min(offset, vh / 2 - options.point.y * cam.z)
+  cam.y = top + offset - r.y * cam.z
   apply(true)
 }
 

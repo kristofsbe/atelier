@@ -20,11 +20,13 @@ const page = (
 
 const heading = '<h1 data-name="masthead">Fieldwork<span>.</span></h1>'
 const art = `<div data-name="lake">${alpine}</div>`
+// Chrome varies the antialiasing of the 189px Georgia heading across identical captures.
+// Keep the fixture at 160px so the round test can compare the full PNG byte for byte.
 export const editorial = page(
   "The trail journal",
   `<nav><b>● &nbsp; WALKING JOURNAL</b><span>INDEX &nbsp; &nbsp; ABOUT &nbsp; &nbsp; ☰</span></nav>${heading}<section>${art}<footer><h2>Into the Dolomites</h2><i>01 / 06 &nbsp; ↗</i></footer><p>Three days on foot, from forest to ridge.</p></section>`,
   `
-body{background:#fffaed;color:#173c30;padding:36px 44px}nav{font:bold 17px monospace;letter-spacing:1px;border-bottom:2px solid;padding-bottom:24px}h1{font:normal 189px/1.1 Georgia,serif;letter-spacing:-12px;margin:6px -6px 26px}h1 span{color:#dc593e}footer{margin:27px 0 8px}h2{font:normal 48px Georgia,serif;letter-spacing:-2px}p{font-size:23px}`,
+body{background:#fffaed;color:#173c30;padding:36px 44px}nav{font:bold 17px monospace;letter-spacing:1px;border-bottom:2px solid;padding-bottom:24px}h1{font:normal 160px/1.1 Georgia,serif;letter-spacing:-12px;margin:6px -6px 26px}h1 span{color:#dc593e}footer{margin:27px 0 8px}h2{font:normal 48px Georgia,serif;letter-spacing:-2px}p{font-size:23px}`,
 )
 const map = `<svg viewBox="0 0 810 400" xmlns="http://www.w3.org/2000/svg">
 <rect width="810" height="400" fill="#c3e8fa"/><circle cx="600" cy="128" r="96" fill="#ff753f"/>

@@ -241,6 +241,11 @@
 .ui form input[type="url"] {
   padding: 7px 10px;
 }
+.rail h4 {
+  margin: 16px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .ui button.reference-entry {
   display: flex;
   width: 100%;
@@ -251,6 +256,7 @@
   overflow-wrap: anywhere;
 }
 .reference-entry img {
+  flex: none;
   width: 44px;
   height: 44px;
   border-radius: 7px;
