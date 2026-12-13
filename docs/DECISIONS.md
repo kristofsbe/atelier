@@ -4,6 +4,10 @@ The owner's corrected brief supersedes the v2 scope limits in V-1, V-4, V-7 and 
 
 | Decision | Reason |
 |---|---|
+| Caption the exact source and freeze selected owner notes separately from focus. | In the portfolio project's `design/.atelier/log/events.ndjson`, events 1267 and 1410 identify different light Benji clips at 105,048 ms and 5,000 ms. Events 1346 and 1551 include a Stripe point and a wave range. A page name alone loses these distinctions. Storing the wording and complete anchor keeps later replies from changing the assignment. |
+| Show explanations with picks and default to one combined draft. Preserve a broad option in the assignment. | The owner wants to keep decisions about particular elements while testing a remaining question. Likes and unrelated notes on the same page carry less weight. |
+| Flip existing frames by translating the camera and keep the overview. | Comparing footers or a revised specimen needs a stable reading scale and offset. Reusing the frames keeps pins and selection available. |
+| Link System to an account of frozen picks in the existing DESIGN.md and reuse the specimen example. | Source and destination checks help the owner judge what survived synthesis without another document or automated quality score. |
 | Direct the design process from a small sidebar over the live canvas. | The owner needs to start from a brief and references, critique alternatives and synthesize a system. A blank board and filename convention hid those steps. |
 | Keep the queue, choices and round snapshots in versioned `rounds.json`. Keep existing threads in `comments.json`. | Old projects require no migration. Every worker sees earlier decisions and resolved discussion. The existing session log is private runtime evidence and may be deleted. |
 | Provide a coordinator instruction and one MCP work operation with claim and finish. | Workers can use different providers concurrently in one checkout. Only a client can claim a job. No provider credentials or command execution enter the canvas. A label coordinates collaborators without authenticating individual workers. |

@@ -6,7 +6,7 @@ import { Brief } from "./Brief.tsx"
 import { Canvas } from "./Canvas.tsx"
 import * as Camera from "./camera.ts"
 import { Review, ReviewBar } from "./Review.tsx"
-import { Jobs, Plan } from "./RoundPanel.tsx"
+import { Jobs, Plan, type PlanDraft } from "./RoundPanel.tsx"
 import { clear } from "./selection.ts"
 import { openThreadAtom, projectAtom, registry, toast, toastsAtom } from "./state.ts"
 import { focusPaths } from "./studio.ts"
@@ -58,6 +58,7 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
   )
   const [number, select] = useState<number | undefined>()
   const [draft, edit] = useState<string | undefined>()
+  const [plans, setPlans] = useState<Partial<Record<"plan" | "synthesize", PlanDraft>>>({})
   const [collapsed, toggle] = useState(false)
   const [tutorial, setTutorial] = useState(true)
   const brief = draft ?? studio.brief
@@ -140,6 +141,7 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
   }
   const created = () => {
     edit(undefined)
+    setPlans((previous) => ({ ...previous, [panel]: undefined }))
     visitPanel(panel === "synthesize" ? "System" : "Rounds")
   }
   const fit = () => {
@@ -212,12 +214,15 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
               <Brief
                 brief={brief}
                 edit={edit}
-                groups={project.references}
+                project={project}
                 dirty={brief.trim() !== studio.brief}
               />
             ) : null}
             {panel === "plan" || panel === "synthesize" ? (
               <Plan
+                project={project}
+                draft={plans[panel] ?? {}}
+                update={(draft) => setPlans((previous) => ({ ...previous, [panel]: draft }))}
                 studio={studio}
                 brief={brief}
                 system={panel === "synthesize"}

@@ -2,8 +2,9 @@ import { useAtom, useAtomValue } from "@effect/atom-react"
 import type { Project, Studio } from "../shared/contract.ts"
 import { sameTarget } from "../shared/contract.ts"
 import { designUrl } from "../shared/paths.ts"
-import { labelOf } from "../shared/rounds.ts"
+import { labelOf, ownerNotes } from "../shared/rounds.ts"
 import { DetailPreview } from "./Detail.tsx"
+import { Picks } from "./Notes.tsx"
 import { anchorNow, clear, selectItem, selectionParent, selectParent } from "./selection.ts"
 import {
   composingAtom,
@@ -96,6 +97,7 @@ export const ReviewBar = ({ studio, project }: { studio: Studio; project: Projec
 }
 
 export const Review = ({ project, studio }: { project: Project; studio: Studio }) => {
+  const reactions = studio.feedback.filter((f) => !f.picked)
   const [resolved, setResolved] = useAtom(showResolvedAtom)
   return (
     <>
@@ -103,19 +105,18 @@ export const Review = ({ project, studio }: { project: Project; studio: Studio }
       <p>
         Select any element or click a frame label. Pick the parts to combine, then add notes with C.
       </p>
-      <h3>Choices · {studio.feedback.length}</h3>
+      <Picks
+        feedback={studio.feedback}
+        notes={ownerNotes(project.comments).reverse()}
+        project={project}
+        review
+      />
+      {reactions.length ? <h3>Likes and dislikes · {reactions.length}</h3> : null}
       {!studio.feedback.length ? <p>No choices yet.</p> : null}
-      {studio.feedback.map((f) => (
+      {reactions.map((f) => (
         <div className="choice" key={JSON.stringify(f.anchor)}>
           <button type="button" className="entry" onClick={() => visit(f.anchor)}>
-            <span className={f.picked ? "chosen" : ""}>
-              {[
-                f.picked ? "★ Picked" : "",
-                f.verdict === "like" ? "Like" : f.verdict === "dislike" ? "Dislike" : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
+            <span>{f.verdict === "like" ? "Like" : "Dislike"}</span>
             <b>{labelOf(f.anchor, project)}</b>
             <small>{f.anchor.path}</small>
           </button>

@@ -348,6 +348,15 @@ export const Assignment = Schema.Struct({
   finished: Schema.NullOr(Schema.Number),
 })
 export type Assignment = typeof Assignment.Type
+// Only owner wording is frozen. The full conversation continues in comments.json.
+export const RoundNote = Schema.Struct({
+  id: Schema.String,
+  number: Schema.Number,
+  anchor: Anchor,
+  text: Schema.String,
+  priority: Schema.Boolean,
+})
+export type RoundNote = typeof RoundNote.Type
 const RoundKind = Schema.Literals(["mockups", "system"])
 export const Round = Schema.Struct({
   number: Schema.Int,
@@ -356,6 +365,8 @@ export const Round = Schema.Struct({
   brief: Schema.String,
   focus: Schema.String,
   references: Schema.Array(Schema.String),
+  notes: Schema.optional(Schema.Array(RoundNote)),
+  broad: Schema.optional(Schema.Boolean),
   feedback: Schema.Array(Feedback),
   jobs: Schema.Array(Assignment),
 })
@@ -376,6 +387,8 @@ export const StudioAction = Schema.Union([
     brief: Schema.String,
     focus: Schema.String,
     directions: Schema.Array(Schema.String),
+    noteIds: Schema.optional(Schema.Array(Schema.String)),
+    broad: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ action: Schema.tag("feedback"), feedback: Feedback }),
   Schema.Struct({ action: Schema.tag("release"), job: Schema.String, agent: Schema.String }),

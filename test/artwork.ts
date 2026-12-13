@@ -57,7 +57,7 @@ export const edition = (revised: boolean) => ({
   section{display:flex;align-items:center;justify-content:space-between;padding:24px 0;border-bottom:1px solid #143d3440}article{display:flex;gap:12px}article div{flex:1;padding:145px 22px 20px;border:1px solid #143d3440;border-radius:15px}`,
   "specimen.html": page(
     "Visual foundations",
-    `<nav><b>FIELDWORK</b><span>01 / FOUNDATIONS</span></nav><h1 data-name="type">Walk slowly.</h1><article><div style="background:var(--ink);color:var(--paper)">Pine</div><div>Canvas</div><div data-name="accent" style="background:var(--accent)">${revised ? "Apricot" : "Meadow"}</div></article><h2>Type scale</h2><section>Georgia · Display, heading <b>100 / 50</b></section><section>Arial · Body, controls <b>22</b></section><h2>Spacing</h2><p>8 px base &nbsp; / &nbsp; 16 &nbsp; / &nbsp; 24 &nbsp; / &nbsp; 40 &nbsp; / &nbsp; 56</p>`,
+    `<nav><b>FIELDWORK</b><span>01 / FOUNDATIONS</span></nav><h1 data-name="type">Alta Via 1</h1><section data-name="trail">Dolomites · 32 km · 3 days ${button}</section><article><div style="background:var(--ink);color:var(--paper)">Pine</div><div>Canvas</div><div data-name="accent" style="background:var(--accent)">${revised ? "Apricot" : "Meadow"}</div></article><h2>Type scale</h2><section>Georgia · Display, heading <b>100 / 50</b></section><section>Arial · Body, controls <b>22</b></section><h2>Spacing</h2><p>8 px base &nbsp; / &nbsp; 16 &nbsp; / &nbsp; 24 &nbsp; / &nbsp; 40 &nbsp; / &nbsp; 56</p>`,
     "",
     true,
   ),
@@ -67,5 +67,5 @@ export const edition = (revised: boolean) => ({
     "",
     true,
   ),
-  "DESIGN.md": `# Fieldwork\n\n## Sources\nKeep the masthead of boards/round-01/1A.html and the route action from 1B.\n\n## Usage\nUse pine ink, canvas ground and ${revised ? "apricot" : "meadow"} for the primary action. Use Georgia 100/50 for headings and Arial 22 for reading. Space on an 8 px grid. Keep the focus outline visible and disable unavailable routes.`,
+  "DESIGN.md": `# Fieldwork\n\n## How the picks shaped this system\n- boards/round-01/1A.html · masthead · Adapted. Keep the serif voice with --display at 100px to leave room for longer routes.\n- boards/round-01/1B.html · route · Kept. The prominent pill in components.html [data-name="Default"] makes the next step clear.\n- boards/round-02/2A.html · whole frame · Adapted. The trail summary in specimen.html [data-name="trail"] pairs distance with the action in less space.\n\n## Usage\nUse pine ink, canvas ground and ${revised ? "apricot" : "meadow"} for the primary action. Use Georgia 100/50 for headings and Arial 22 for reading. Space on an 8 px grid. Keep the focus outline visible and disable unavailable routes.`,
 })

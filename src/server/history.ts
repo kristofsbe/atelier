@@ -3,10 +3,12 @@ import {
   type Feedback,
   motionPath,
   type Project,
+  type Round,
+  type RoundNote,
   sourcePath,
   tracePath,
 } from "../shared/contract.ts"
-import { anchorTheme, roundTitle } from "../shared/rounds.ts"
+import { anchorTheme, forTarget, roundTitle } from "../shared/rounds.ts"
 import { momentLabel, recordingNotice } from "../shared/timeline.ts"
 import { invalidStudio } from "./Studio.ts"
 
@@ -37,6 +39,67 @@ const reviews = (p: Project, feedback: readonly Feedback[]) =>
       `- ${picked ? (verdict ? "PICK " : "PICK") : ""}${verdict ?? ""} · ${anchor.path} · ${anchor.kind === "element" ? anchor.selector : (anchorTheme(anchor, p) ?? "whole item")}${describeDetail(anchor)}`,
   )
 
+const source = (anchor: Anchor, p: Project) => {
+  const { path } = anchor
+  if (anchor.kind === "element")
+    return `view(${JSON.stringify({ path, selector: anchor.selector })})`
+  const { detail, point } = anchor
+  const m = detail?.moment
+  const query = {
+    path,
+    theme: anchorTheme(anchor, p),
+    detail: detail?.id,
+    motion: detail?.motion && !m ? true : undefined,
+    startMs: m?.startMs,
+    endMs: m?.endMs,
+    targetId: m?.targetId,
+    region: m?.region,
+  }
+  return `view(${JSON.stringify(query)})${point && !detail ? ` · pin at ${point.x},${point.y}` : ""}`
+}
+
+const wording = (note: RoundNote) => `#${note.number} (${note.id}) · ${JSON.stringify(note.text)}`
+
+export const handoff = (p: Project, r: Round) => {
+  const lines = [`## ${roundTitle(r)} · frozen instructions`, r.brief]
+  if (r.focus) lines.push(`Focus: ${r.focus}`)
+  const notes = r.notes ?? []
+  const picks = r.feedback.filter((f) => f.picked)
+  if (picks.length) {
+    lines.push("### Keep these picks and their owner explanations")
+    for (const { anchor } of picks) {
+      lines.push(`- PICK · ${source(anchor, p)}`)
+      for (const note of forTarget(notes, anchor)) lines.push(`  - ${wording(note)}`)
+    }
+    if (r.kind === "mockups" && r.broad)
+      lines.push(
+        "Explore broadly around these picks. Follow your assigned direction for the remaining design decisions.",
+      )
+    else if (r.kind === "mockups" && r.broad === false && r.jobs.length > 1)
+      lines.push(
+        "Keep the picks and shared content consistent. Vary only the undecided difference in the focus and your assigned direction.",
+      )
+  }
+  const priority = notes.filter((n) => n.priority)
+  if (priority.length) {
+    lines.push("### Owner notes selected for this round · prioritize over general feedback")
+    for (const note of priority) lines.push(`- ${wording(note)} · ${source(note.anchor, p)}`)
+  }
+  if (r.kind === "system") {
+    const previous = p.studio?.rounds.findLast(
+      (other) => other.kind === "system" && other.number < r.number,
+    )
+    lines.push(
+      'At the top of DESIGN.md, under "How the picks shaped this system", account for every frozen pick. Mark each kept, adapted or omitted with a reason and a destination token, component or specimen selector where applicable. Compare each source and result with view.',
+    )
+    if (previous)
+      lines.push(
+        `Reuse the same realistic composed example from the previous edition for comparison: ${previous.jobs[0]?.outputs.join(", ")}`,
+      )
+  }
+  return lines.join("\n")
+}
+
 export const history = (p: Project) => {
   const s = p.studio
   if (!s) return invalidStudio
@@ -51,8 +114,13 @@ export const history = (p: Project) => {
       `## ${roundTitle(r)} · ${r.kind}`,
       r.brief,
       r.focus,
+      ...(r.broad ? ["Explore broadly around the picks."] : []),
       `References at dispatch: ${r.references.join(", ")}`,
       ...reviews(p, r.feedback),
+      ...(r.notes ?? []).map(
+        (n) =>
+          `- ${n.priority ? "Priority note" : "Pick note"} ${wording(n)} · ${source(n.anchor, p)}`,
+      ),
     )
     for (const j of r.jobs)
       lines.push(

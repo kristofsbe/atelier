@@ -141,8 +141,18 @@ const checkReferenceReview = async (page: Page, base: string) => {
     expect(result?.content[0]?.text).toContain("story.url · light")
     expect(result?.content[0]?.text).toContain("story.url · dark")
   }
+  const captions = site.locator(".note-link")
+  expect(await captions.locator("span").allTextContents()).toEqual([
+    "Dark footer",
+    "Keep the footer",
+  ])
   await toggle("Dark")
   expect((await image.boundingBox())?.width).toBeCloseTo(zoomed.width)
+  expect(await captions.locator("span").allTextContents()).toEqual(["Dark footer"])
+  await captions.click()
+  await darkSide.locator(".msg-text").filter({ hasText: "Dark footer" }).waitFor()
+  await toggle("Light")
+  expect(await captions.locator("span").allTextContents()).toEqual(["Keep the footer"])
   await page.reload()
   await lightSide.locator(".pin").waitFor()
   await page.getByRole("button", { name: "Review" }).click()

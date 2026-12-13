@@ -11,7 +11,7 @@ import {
   sameTarget,
   type WorkAction,
 } from "../shared/contract.ts"
-import { systemDirection, targets } from "../shared/rounds.ts"
+import { ownerNotes, systemDirection, targets } from "../shared/rounds.ts"
 import { cleanAnchor } from "./Comments.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
@@ -36,6 +36,7 @@ const validDestinations = (studio: Studio) =>
     if (
       round.number !== index + 1 ||
       round.feedback.some((f) => normalizeDesignPath(f.anchor.path) !== f.anchor.path) ||
+      round.notes?.some((n) => normalizeDesignPath(n.anchor.path) !== n.anchor.path) ||
       round.references.some((p) => normalizeDesignPath(p) !== p || !p.startsWith("references/")) ||
       round.jobs.length < 1 ||
       round.jobs.length > (round.kind === "system" ? 1 : 4)
@@ -126,6 +127,16 @@ export class StudioStore extends Context.Service<
                   return yield* error("Pick at least one frame or element for the system.")
                 if (picks.some((f) => !targets(project).some((t) => t.path === f.anchor.path)))
                   return yield* error("Restore missing picks or remove them from Review first.")
+                const ids = new Set(a.noteIds)
+                const notes = ownerNotes(project.comments).flatMap((note) => {
+                  const priority = ids.delete(note.id)
+                  if (!priority && !picks.some((f) => sameTarget(f.anchor, note.anchor))) return []
+                  return [{ ...note, priority }]
+                })
+                if (ids.size || notes.some((n) => cleanAnchor(n.anchor)?.path !== n.anchor.path))
+                  return yield* error(
+                    "A note is no longer available. Check the notes in your plan.",
+                  )
                 const directions = system ? [systemDirection] : a.directions.map((d) => d.trim())
                 if (
                   !directions.length ||
@@ -155,6 +166,8 @@ export class StudioStore extends Context.Service<
                   focus: a.focus.trim(),
                   references: project.references.flatMap((g) => g.items.map((r) => r.path)),
                   feedback: previous.feedback,
+                  notes,
+                  ...(!system && picks.length ? { broad: a.broad ?? false } : {}),
                   jobs,
                 }
                 next = { ...previous, brief, rounds: [...previous.rounds, round] }

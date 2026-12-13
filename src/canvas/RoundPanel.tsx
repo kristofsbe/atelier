@@ -1,25 +1,54 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type { Project, Round, Studio } from "../shared/contract.ts"
-import { anchorTheme, directions, previews, roundTitle, targets } from "../shared/rounds.ts"
+import {
+  anchorTheme,
+  directions,
+  frames,
+  ownerNotes,
+  previews,
+  refinements,
+  roundTitle,
+  targets,
+} from "../shared/rounds.ts"
+import { NoteLink, Picks } from "./Notes.tsx"
 import { toast } from "./state.ts"
-import { dispatch, focusPaths, save, visit } from "./studio.ts"
+import { dispatch, flipFrame, focusPaths, save, visit } from "./studio.ts"
+
+export interface PlanDraft {
+  focus?: string
+  count?: number
+  broad?: boolean
+  explore?: string[]
+  refine?: string[]
+  noteIds?: string[]
+}
 
 export const Plan = ({
+  project,
+  draft,
+  update,
   system,
   brief,
   created,
   studio,
 }: {
+  project: Project
+  draft: PlanDraft
+  update: (draft: PlanDraft) => void
   system: boolean
   brief: string
   created: () => void
   studio: Studio
 }) => {
-  const [count, setCount] = useState(2)
-  const [ideas, setIdeas] = useState(directions)
-  const [focus, setFocus] = useState("")
   const [busy, setBusy] = useState(false)
   const picks = studio.feedback.filter((f) => f.picked)
+  const broad = !picks.length || !!draft.broad
+  const ideas = broad ? (draft.explore ?? directions) : (draft.refine ?? refinements)
+  const { focus = "", count = broad ? 2 : 1, noteIds = [] } = draft
+  const notes = ownerNotes(project.comments).reverse()
+  const selected = notes.filter((n) => noteIds.includes(n.id))
+  const available = notes.filter((n) => !noteIds.includes(n.id))
+  const remove = (id: string) => update({ ...draft, noteIds: noteIds.filter((n) => n !== id) })
   const create = async () => {
     setBusy(true)
     const ok = await save({
@@ -28,6 +57,8 @@ export const Plan = ({
       brief,
       focus,
       directions: ideas.slice(0, count),
+      noteIds,
+      broad,
     })
     setBusy(false)
     if (ok) created()
@@ -36,14 +67,61 @@ export const Plan = ({
     <>
       <h2>{system ? "Design system" : `Round ${studio.rounds.length + 1}`}</h2>
       <p className="brief-copy">{brief}</p>
+      <Picks feedback={studio.feedback} notes={notes} project={project} />
+      {notes.length || noteIds.length ? (
+        <section className="priorities">
+          {noteIds.length ? <h3>Priority notes · {noteIds.length}</h3> : null}
+          {selected.map((n) => (
+            <div className="line" key={n.id}>
+              <NoteLink note={n} project={project} />
+              <button
+                type="button"
+                aria-label={`Remove note #${n.number}`}
+                onClick={() => remove(n.id)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          {noteIds
+            .filter((id) => !notes.some((n) => n.id === id))
+            .map((id) => (
+              <button type="button" key={id} onClick={() => remove(id)}>
+                Remove unavailable note · {id}
+              </button>
+            ))}
+          {available.length ? (
+            <details>
+              <summary>Use a note in this round · {available.length}</summary>
+              {available.map((n) => (
+                <div className="line" key={n.id}>
+                  <NoteLink note={n} project={project} />
+                  <button
+                    type="button"
+                    className="soft"
+                    aria-label={`Use note #${n.number} in round`}
+                    onClick={() => update({ ...draft, noteIds: [...noteIds, n.id] })}
+                  >
+                    Use
+                  </button>
+                </div>
+              ))}
+            </details>
+          ) : null}
+        </section>
+      ) : null}
       <label>
         What should change?
         <textarea
           rows={3}
           value={focus}
-          onChange={(e) => setFocus(e.target.value)}
+          onChange={(e) => update({ ...draft, focus: e.target.value })}
           placeholder={
-            system ? "Priorities for this edition…" : "Optional constraints or ideas to explore…"
+            system
+              ? "Priorities for this edition…"
+              : !broad && count > 1
+                ? "Which one difference should the drafts test?"
+                : "Optional constraints or ideas to explore…"
           }
         />
       </label>
@@ -55,9 +133,30 @@ export const Plan = ({
       ) : (
         <>
           <h3>Agents</h3>
+          {picks.length ? (
+            <label className="line">
+              <input
+                type="checkbox"
+                checked={broad}
+                onChange={(e) => update({ ...draft, broad: e.target.checked })}
+              />
+              Explore broadly around the picks
+            </label>
+          ) : null}
+          {!broad && count > 1 ? (
+            <p>
+              Keep the picks and content the same. Describe the one difference to test in each
+              direction.
+            </p>
+          ) : null}
           <div className="numbers">
             {[1, 2, 3, 4].map((n) => (
-              <button type="button" key={n} aria-pressed={count === n} onClick={() => setCount(n)}>
+              <button
+                type="button"
+                key={n}
+                aria-pressed={count === n}
+                onClick={() => update({ ...draft, count: n })}
+              >
                 {n}
               </button>
             ))}
@@ -69,7 +168,14 @@ export const Plan = ({
               <textarea
                 rows={3}
                 value={idea}
-                onChange={(e) => setIdeas(ideas.map((v, k) => (k === i ? e.target.value : v)))}
+                onChange={(e) =>
+                  update({
+                    ...draft,
+                    [broad ? "explore" : "refine"]: ideas.map((v, k) =>
+                      k === i ? e.target.value : v,
+                    ),
+                  })
+                }
               />
             </label>
           ))}
@@ -82,7 +188,7 @@ export const Plan = ({
         <button
           className="primary full"
           type="button"
-          disabled={busy}
+          disabled={busy || selected.length !== noteIds.length || (system && !picks.length)}
           onClick={() => void create()}
         >
           {system ? "Queue system" : "Queue round"}
@@ -90,6 +196,54 @@ export const Plan = ({
         <p>Next, copy a ready-to-send instruction for T3.</p>
       </div>
     </>
+  )
+}
+
+const Flip = ({ project, round }: { project: Project; round: Round }) => {
+  const [active, setActive] = useState<string>()
+  useEffect(() => {
+    const reset = () => setActive(undefined)
+    window.addEventListener("atelier:show", reset)
+    return () => window.removeEventListener("atelier:show", reset)
+  }, [])
+  const system = round.kind === "system"
+  const present = new Set(frames(project).map((f) => f.path))
+  const previous = project.studio?.rounds.findLast(
+    (r) => r.kind === "mockups" && r.number < round.number,
+  )
+  const drafts =
+    round.jobs.length === 1 && previous ? [...previous.jobs, ...round.jobs] : round.jobs
+  const options = system
+    ? (project.studio?.rounds ?? [])
+        .filter((r) => r.kind === "system" && r.number <= round.number)
+        .map((r) => ({
+          name: `Round ${r.number}`,
+          path: previews(r).find((p) => p.endsWith("/specimen.html")),
+        }))
+    : drafts.map((j) => ({ name: j.id, path: j.outputs[0] }))
+  const ready = options.flatMap(({ name, path }) =>
+    path && present.has(path) ? [{ name, path }] : [],
+  )
+  if (ready.length < 2 || !ready.some((o) => previews(round).includes(o.path))) return null
+  return (
+    <div className="flip">
+      <small>{system ? "Flip specimens" : "Flip drafts"} · same zoom and position</small>
+      <div className="numbers">
+        {(system ? ready.slice(-2) : ready).map(({ name, path }) => (
+          <button
+            key={path}
+            type="button"
+            aria-pressed={active === path}
+            onClick={() => {
+              flipFrame(active, path)
+              setActive(path)
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -106,6 +260,8 @@ export const Jobs = ({ project, round }: { project: Project; round: Round }) => 
   }
   const available = round.jobs.filter((j) => !j.agent).length
   const files = targets(project).map((f) => f.path)
+  const rules = previews(round).find((path) => path.endsWith("/DESIGN.md"))
+  const notes = round.notes?.toReversed() ?? []
   return (
     <>
       <div className="line spread">
@@ -119,26 +275,41 @@ export const Jobs = ({ project, round }: { project: Project; round: Round }) => 
         </button>
       </div>
       <p className="brief-copy">{round.focus || round.brief}</p>
+      <Flip project={project} round={round} />
+      {rules && files.includes(rules) ? (
+        <button type="button" className="path" onClick={() => focusPaths([rules])}>
+          ↗ How picks shaped this system · DESIGN.md
+        </button>
+      ) : null}
       <details>
         <summary>Brief &amp; sources</summary>
         <p>{round.brief}</p>
+        {round.broad ? <p>Explore broadly around the picks.</p> : null}
+        <Picks feedback={round.feedback} project={project} notes={notes} />
+        {notes.some((n) => n.priority) ? <h3>Priority notes</h3> : null}
+        {notes
+          .filter((n) => n.priority)
+          .map((n) => (
+            <NoteLink project={project} key={n.id} note={n} />
+          ))}
         {round.references.map((p) => (
           <button className="path" type="button" key={p} onClick={() => focusPaths([p])}>
             {p}
           </button>
         ))}
-        {round.feedback.map((f) => (
-          <button
-            className="path"
-            type="button"
-            key={JSON.stringify(f.anchor)}
-            onClick={() => visit(f.anchor)}
-          >
-            {f.picked ? "★ " : ""}
-            {f.verdict} {f.anchor.path}{" "}
-            {f.anchor.kind === "element" ? f.anchor.selector : anchorTheme(f.anchor, project)}
-          </button>
-        ))}
+        {round.feedback
+          .filter((f) => !f.picked)
+          .map((f) => (
+            <button
+              className="path"
+              type="button"
+              key={JSON.stringify(f.anchor)}
+              onClick={() => visit(f.anchor)}
+            >
+              {f.verdict} {f.anchor.path}{" "}
+              {f.anchor.kind === "element" ? f.anchor.selector : anchorTheme(f.anchor, project)}
+            </button>
+          ))}
       </details>
       {available ? (
         <div className="handoff">

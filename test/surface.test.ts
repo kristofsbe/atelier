@@ -247,6 +247,48 @@ it("keeps a fixed region on a zoomed and panned area recording through Review an
       expect(frame.readUInt32BE(16)).toBe(region.width * index)
       expect(frame.readUInt32BE(20)).toBe(region.height * index)
     }
+    const close = () => owner.getByRole("button", { name: "Close", exact: true }).click()
+    await close()
+    await owner.getByRole("button", { name: "Brief", exact: true }).click()
+    const caption = owner.locator(".clip-row .note-link")
+    expect(await caption.textContent()).toContain("Follow the bands")
+    await caption.click()
+    await outline.waitFor()
+    await owner.waitForFunction("document.querySelector('.film video')?.currentTime===.5")
+    await close()
+    await owner.getByLabel("Project brief").fill("A quiet reading list")
+    await owner.getByRole("button", { name: /Plan first round/ }).click()
+    const addPriority = async () => {
+      await owner.locator(".priorities summary").click()
+      await owner.getByRole("button", { name: "Use note #1 in round" }).click()
+    }
+    await addPriority()
+    await owner.getByRole("button", { name: "Remove note #1" }).click()
+    await addPriority()
+    const focus = owner.getByLabel("What should change?")
+    await focus.fill("Explore a wave")
+    await owner.locator(".priorities .note-link").click()
+    await outline.waitFor()
+    await close()
+    expect(await focus.inputValue()).toBe("Explore a wave")
+    await owner.getByRole("button", { name: "Queue round" }).click()
+    await owner.getByRole("button", { name: "Copy job 1A" }).waitFor()
+    const { rounds } = JSON.parse(readFileSync(path.join(design, "rounds.json"), "utf8"))
+    expect(rounds[0].notes).toMatchObject([{ anchor, priority: true, text: "Follow the bands" }])
+    const claim = await mcpSession(root, [
+      { name: "work", arguments: { action: "claim", round: 1, job: "1A", agent: "Wave" } },
+    ])
+    const instructions = claim.results[0]?.content[0]?.text?.split("## Background")[0]
+    expect(instructions).toContain("Follow the bands")
+    expect(instructions).toContain("prioritize over general feedback")
+    expect(instructions).toContain(
+      `view(${JSON.stringify({ path: ref, theme: "light", detail: detail.id, startMs: 500, endMs: 1500, targetId, region })})`,
+    )
+    await owner.reload()
+    await owner.getByText("Brief & sources").click()
+    await owner.locator(".rail .note-link").click()
+    await outline.waitFor()
+    await owner.waitForFunction("document.querySelector('.film video')?.currentTime===.5")
   } finally {
     await browser.close()
     if (server) await Effect.runPromise(Fiber.interrupt(server))

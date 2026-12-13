@@ -10,11 +10,70 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { Schema } from "effect"
 import { chromium } from "playwright-core"
 import { expect, it } from "vitest"
-import type { Studio } from "../src/shared/contract.ts"
+import { Round, type Studio, type Thread } from "../src/shared/contract.ts"
+import { forTarget, ownerNotes } from "../src/shared/rounds.ts"
 import { combined, edition, editorial, graphic, reference } from "./artwork.ts"
 import { connect, waitFor } from "./client.ts"
+
+it("matches only the picked element and owner wording, and reads older rounds", () => {
+  const anchor = {
+    kind: "element" as const,
+    path: "boards/a.html",
+    selector: "#title",
+    dataName: null,
+    box: { x: 1, y: 2, width: 3, height: 4 },
+    html: "<h1>One</h1>",
+  }
+  const thread: Thread = {
+    id: "c-one",
+    number: 1,
+    anchor,
+    status: "resolved",
+    createdAt: 1,
+    messages: [
+      { author: "owner", text: "Keep the serif", at: 1 },
+      { author: "Agent", text: "Done", at: 2 },
+      { author: "owner", text: "Reduce size", at: 3 },
+    ],
+  }
+  const notes = ownerNotes([
+    thread,
+    { ...thread, id: "c-two", number: 2, anchor: { ...anchor, path: "boards/b.html" } },
+    {
+      ...thread,
+      id: "c-three",
+      number: 3,
+      anchor: { kind: "item", path: anchor.path, point: null },
+    },
+  ])
+  expect(forTarget(notes, { ...anchor, html: "<h1>Two</h1>" })).toEqual([
+    { id: "c-one", number: 1, anchor, text: "Keep the serif\n\nReduce size", priority: false },
+  ])
+  expect(forTarget(notes, { ...anchor, selector: "#other" })).toEqual([])
+  expect(
+    Schema.is(Round)({
+      number: 1,
+      kind: "mockups",
+      created: 1,
+      brief: "Hello",
+      focus: "",
+      references: [],
+      feedback: [],
+      jobs: [
+        {
+          id: "1A",
+          direction: "Editorial",
+          outputs: ["boards/round-01/1A.html"],
+          agent: null,
+          finished: null,
+        },
+      ],
+    }),
+  ).toBe(true)
+})
 
 it("directs concurrent MCP workers, mixes picks, then critiques and revises a system", async () => {
   const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-rounds-")))
@@ -185,6 +244,34 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     await Promise.all([job(a, "finish", "1A", "Fern"), job(b, "finish", "1B", "Ridge")])
     await page.locator(".done").nth(1).waitFor()
     await click("Compare")
+    const flip = async (left: string, right: string, from: string, to: string) => {
+      const switchTo = (name: string) =>
+        page.locator(".flip").getByRole("button", { name, exact: true }).click()
+      const box = async (file: string) => {
+        const rect = await page.locator(`.item[data-path="${file}"]`).boundingBox()
+        if (!rect) throw Error("Missing frame")
+        return rect
+      }
+      await switchTo(left)
+      await click("Zoom in")
+      await page.mouse.move(800, 500)
+      await page.mouse.wheel(250, 460)
+      await expect.poll(async () => (await box(from)).y).toBeLessThan(-250)
+      const before = await box(from)
+      expect(before.y + before.height).toBeLessThan(940)
+      for (const [name, file] of [
+        [right, to],
+        [left, from],
+      ] as const) {
+        await switchTo(name)
+        const after = await box(file)
+        for (const key of ["x", "y", "width"] as const)
+          expect(after[key]).toBeCloseTo(before[key], 0)
+      }
+      await click("Compare")
+      expect((await box(from)).width).toBeLessThan(before.width)
+    }
+    await flip("1A", "1B", first, second)
     await shot("compare")
     await frame(first).locator("h1 span").click()
     await click("↑ Parent")
@@ -212,8 +299,14 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     await note.press("Enter")
     await page.locator(".pin").waitFor()
     await click(/^Review/)
-    await page.getByText(/Choices · 3/).waitFor()
-    await page.locator(".choice").last().locator(".entry").click()
+    await page.getByText(/Picked · 2/).waitFor()
+    await page.getByText(/Likes and dislikes · 1/).waitFor()
+    const picks = page.locator(".picks")
+    expect(await picks.locator(".note-link span").allTextContents()).toEqual([
+      "Keep the serif masthead.",
+      "Use this route action with the first masthead.",
+    ])
+    await picks.locator(".choice .entry").last().click()
     await button("★ Picked").waitFor()
     await click("Fit")
     await shot("review")
@@ -223,10 +316,45 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     await page.keyboard.press("Escape")
     await click(/Next round/)
     await page.getByLabel("What should change?").fill("Pair the masthead with the route action.")
+    expect(await page.locator(".numbers [aria-pressed=true]").textContent()).toBe("1")
+    const direction = page.getByLabel("Direction A")
+    expect(await direction.inputValue()).toContain("Combine the picks")
+    await page.locator(".numbers").getByRole("button", { name: "2" }).click()
+    await page.getByText(/Describe the one difference/).waitFor()
+    await direction.fill("Combine both picks in the hiking journal.")
+    const broad = page.getByLabel("Explore broadly around the picks")
+    await broad.check()
+    expect(await direction.inputValue()).toContain("Editorial")
+    await broad.uncheck()
+    await picks.locator(".note-link").first().click()
+    await page.getByPlaceholder("Reply").waitFor()
+    await click(/^Review/)
+    await click(/Next round/)
+    expect(await page.getByLabel("What should change?").inputValue()).toContain("Pair the masthead")
+    expect(await direction.inputValue()).toContain("Combine both picks")
     await page.locator(".numbers").getByRole("button", { name: "1" }).click()
     await click("Queue round")
     await button("Copy job 2A").waitFor()
+    expect(state().rounds[1]?.notes?.map((n) => n.text)).toEqual([
+      "Keep the serif masthead.",
+      "Use this route action with the first masthead.",
+    ])
+    expect((await a.call("reply", { id: "1", agent: "owner", text: "Spoof" }))?.isError).toBe(true)
+    expect(
+      (
+        await page.request.post(`${base()}/_atelier/api/comments/reply`, {
+          headers: { origin: base() },
+          data: { id: "1", text: "Later context" },
+        })
+      ).ok(),
+    ).toBe(true)
     const next = await job(b, "claim", "2A", "Ridge")
+    const frozen = next.split("## Background")[0]
+    expect(frozen).toContain("Keep the serif masthead.")
+    expect(frozen).toContain("Use this route action")
+    expect(frozen).toContain(`view({"path":"${first}","selector":`)
+    expect(frozen).not.toMatch(/Carried forward|Later context/)
+    expect(next).toContain("Later context")
     for (const text of [
       "resolved",
       "Keep the serif",
@@ -254,6 +382,7 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     await button("Copy job 3A").waitFor()
     const synth = await job(a, "claim", "3A", "Fern")
     expect(synth).toContain("components.html")
+    expect(synth).toContain("kept, adapted or omitted")
     expect(synth).toContain(`PICK · ${third}`)
     const system = "system/round-03/"
     for (const [name, source] of Object.entries(edition(false))) write(system + name, source)
@@ -275,13 +404,20 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     await button("Copy job 4A").waitFor()
     const revision = await job(b, "claim", "4A", "Ridge")
     expect(revision).toContain("Use apricot")
+    expect(revision).toContain("Reuse the same realistic composed example")
+    expect(revision.split("## Background")[0]).toContain(`${system}specimen.html`)
     for (const [name, source] of Object.entries(edition(true)))
       write(`system/round-04/${name}`, source)
     await frame("system/round-04/specimen.html").getByText("Apricot").waitFor()
     await view(b, "system/round-04/specimen.html")
     await job(b, "finish", "4A", "Ridge")
     await click("Compare")
+    await flip("Round 3", "Round 4", `${system}specimen.html`, "system/round-04/specimen.html")
     await shot("revision")
+    await click(/How picks shaped this system/)
+    const rules = "system/round-04/DESIGN.md"
+    await frame(rules).getByText("How the picks shaped this system").waitFor()
+    expect((await page.locator(`[data-path="${rules}"]`).boundingBox())?.y).toBeGreaterThan(0)
     write("system/theme.css", "body{background:magenta!important}")
     expect(
       await waitFor(
@@ -296,6 +432,51 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     expect(state().rounds.map((r) => r.jobs.length)).toEqual([2, 1, 1, 1])
     expect(state().rounds[1]?.feedback.filter((f) => f.picked)).toHaveLength(2)
     expect(state().rounds[2]?.feedback.filter((f) => f.picked)).toHaveLength(3)
+    await page.setViewportSize({ width: 1180, height: 840 })
+    await click(/Next round/)
+    const fits = async () => {
+      const rail = await page.evaluate(
+        "document.querySelector('.rail').scrollWidth - document.querySelector('.rail').clientWidth",
+      )
+      expect(rail).toBe(0)
+    }
+    const list = page.locator(".priorities summary")
+    await list.click()
+    await fits()
+    await click("Use note #3 in round")
+    await fits()
+    await list.click()
+    await fits()
+    await broad.check()
+    await direction.fill("Try a route-led journal")
+    await click("Queue round")
+    await button("Copy job 5A").waitFor()
+    const explore = await job(a, "claim", "5A", "Fern")
+    expect(state().rounds[4]?.broad).toBe(true)
+    expect(state().rounds[4]?.jobs).toHaveLength(2)
+    expect(explore).toContain("Explore broadly around these picks")
+    expect(explore).toContain("Try a route-led journal")
+    expect(explore).not.toContain("Vary only the undecided")
+    const refine = {
+      action: "round",
+      kind: "mockups",
+      brief: "Keep the route action",
+      focus: "CTA size",
+      directions: ["Large", "Small"],
+    }
+    expect((await post({ ...refine, noteIds: ["missing"] })).status).toBe(422)
+    expect((await post(refine)).ok).toBe(true)
+    const narrow = await job(b, "claim", "6A", "Ridge")
+    expect(narrow.split("## Background")[0]).toContain("Vary only the undecided")
+    await click(/^Review/)
+    await picks.getByRole("button", { name: "Remove pick" }).first().click()
+    await page.getByText("Likes and dislikes · 2").waitFor()
+    await page
+      .locator(".choice .entry")
+      .filter({ hasText: "Like" })
+      .filter({ hasText: "masthead" })
+      .waitFor()
+    expect(state().rounds[5]?.feedback.filter((f) => f.picked)).toHaveLength(3)
     await page.evaluate(`(() => {
       const data = new DataTransfer()
       data.setData("text/plain", "https://127.0.0.1:1/trail")

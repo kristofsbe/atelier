@@ -1,8 +1,16 @@
 import { useAtomValue } from "@effect/atom-react"
 import { useLayoutEffect, useRef, useState } from "react"
-import { detailAnchor, type Reference, type ReferenceGroup } from "../shared/contract.ts"
+import {
+  detailAnchor,
+  detailPath,
+  type Project,
+  type Reference,
+  type RoundNote,
+} from "../shared/contract.ts"
 import { designUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
+import { ownerNotes } from "../shared/rounds.ts"
 import { addFiles, addLink } from "./drop.ts"
+import { NoteGroup } from "./Notes.tsx"
 import { activeReferenceAtom, pageMode, pageModesAtom, toast } from "./state.ts"
 import { focusReference, save, visit } from "./studio.ts"
 import { Themes } from "./Themes.tsx"
@@ -10,14 +18,16 @@ import { Themes } from "./Themes.tsx"
 export const Brief = ({
   brief,
   edit,
-  groups,
+  project,
   dirty,
 }: {
   brief: string
   edit: (v: string) => void
-  groups: readonly ReferenceGroup[]
+  project: Project
   dirty: boolean
 }) => {
+  const groups = project.references
+  const notes = ownerNotes(project.comments).reverse()
   const [link, setLink] = useState("")
   const input = useRef<HTMLInputElement>(null)
   return (
@@ -82,7 +92,13 @@ export const Brief = ({
         <section key={group.key}>
           <h4>{group.name}</h4>
           {group.items.map((item) => (
-            <ReferenceEntry key={item.path} item={item} site={group.site} />
+            <ReferenceEntry
+              key={item.path}
+              item={item}
+              site={group.site}
+              project={project}
+              notes={notes.filter((n) => n.anchor.path === item.path)}
+            />
           ))}
         </section>
       ))}
@@ -90,7 +106,17 @@ export const Brief = ({
   )
 }
 
-const ReferenceEntry = ({ item, site }: { item: Reference; site: boolean }) => {
+const ReferenceEntry = ({
+  item,
+  site,
+  project,
+  notes,
+}: {
+  item: Reference
+  site: boolean
+  project: Project
+  notes: RoundNote[]
+}) => {
   const mode = pageMode(item, useAtomValue(pageModesAtom))
   const light = item.capture
   const active = useAtomValue(activeReferenceAtom)
@@ -99,7 +125,7 @@ const ReferenceEntry = ({ item, site }: { item: Reference; site: boolean }) => {
     const rail = row.current?.closest(".rail")
     if (!rail || !row.current || active?.path !== item.path) return
     const bounds = rail.getBoundingClientRect()
-    const r = row.current.getBoundingClientRect()
+    const r = (row.current.querySelector(".reference-entry") ?? row.current).getBoundingClientRect()
     rail.scrollTop +=
       Math.min(0, r.top - bounds.top - 8) + Math.max(0, r.bottom - bounds.bottom + 8)
   }, [active, item.path])
@@ -123,24 +149,46 @@ const ReferenceEntry = ({ item, site }: { item: Reference; site: boolean }) => {
         </span>
       </button>
       <Themes item={item} />
+      <NoteGroup
+        project={project}
+        notes={notes.filter(
+          ({ anchor: a }) =>
+            a.kind === "item" &&
+            !a.detail?.motion &&
+            (!dark || mode === "compare" || (a.theme ?? "light") === mode),
+        )}
+      />
       {item.recordings?.map((recording) => (
-        <button
-          type="button"
-          className="recording"
-          key={recording.detail.id}
-          title={new Date(recording.created).toLocaleString()}
-          onClick={() => visit(detailAnchor(recording))}
-        >
-          <b>
-            ▶ {recording.theme === "dark" ? "Dark" : "Light"} ·{" "}
-            {Math.round((recording.detail.motion?.ms ?? 0) / 100) / 10}s
-          </b>
-          <small>
-            {recording.detail.element ||
-              (recording.detail.motion?.fromStart ? "First visit" : "Recording")}{" "}
-            · {new Date(recording.created).toLocaleTimeString()}
-          </small>
-        </button>
+        <div className="clip-row" key={recording.detail.id}>
+          <button
+            type="button"
+            className="recording"
+            title={new Date(recording.created).toLocaleString()}
+            onClick={() => visit(detailAnchor(recording))}
+          >
+            <img alt="" src={designUrl(detailPath(recording.detail), 1)} />
+            <span>
+              <b>
+                ▶ {recording.theme === "dark" ? "Dark" : "Light"} ·{" "}
+                {Math.round((recording.detail.motion?.ms ?? 0) / 100) / 10}s
+              </b>
+              <small>
+                {recording.detail.element ||
+                  (recording.detail.motion?.fromStart ? "First visit" : "Recording")}{" "}
+                · {new Date(recording.created).toLocaleTimeString()}
+              </small>
+            </span>
+          </button>
+          <NoteGroup
+            project={project}
+            notes={notes.filter(
+              ({ anchor: a }) =>
+                a.kind === "item" &&
+                a.detail?.id === recording.detail.id &&
+                (a.theme ?? "light") === recording.theme,
+            )}
+          />
+        </div>
       ))}
     </div>
   )

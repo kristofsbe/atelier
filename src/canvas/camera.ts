@@ -225,3 +225,23 @@ export const union = (rects: ReadonlyArray<Rect>): Rect | null => {
   const y2 = Math.max(...real.map((r) => r.y + r.h))
   return { x, y, w: x2 - x, h: y2 - y }
 }
+
+export const flip = (from: Rect, to: Rect) => {
+  if (!viewport) return
+  const x = cam.x + from.x * cam.z
+  const y = cam.y + from.y * cam.z
+  // Pan back into the destination if the previous frame was much longer or wider.
+  if (
+    x >= viewport.clientWidth ||
+    y >= viewport.clientHeight ||
+    x + from.w * cam.z <= 0 ||
+    y + from.h * cam.z <= 0
+  ) {
+    focus(to, 32, 56)
+    return
+  }
+  moveTo(
+    (x + to.w * cam.z <= 0 ? Math.min(0, viewport.clientWidth - to.w * cam.z) : x) - to.x * cam.z,
+    (y + to.h * cam.z <= 0 ? Math.min(0, viewport.clientHeight - to.h * cam.z) : y) - to.y * cam.z,
+  )
+}

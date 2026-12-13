@@ -356,6 +356,19 @@ it("saves a recording before feedback and reopens it after server restart via Br
     await owner.getByText("Save note", { exact: true }).click()
     await owner.locator(".time-note").filter({ hasText: "Before the turn" }).waitFor()
     await owner.reload()
+    const clips = owner.locator(".clip-row")
+    await clips.nth(1).waitFor()
+    const firstClip = clips.filter({ hasText: "Follow this motion" })
+    expect(await firstClip.locator(".note-link").count()).toBe(1)
+    const secondClip = clips.filter({ hasText: "Before the turn" })
+    expect(await secondClip.locator(".note-link span").allTextContents()).toEqual([
+      "Before the turn",
+      "Walk across",
+    ])
+    await secondClip.locator("summary").click()
+    await secondClip.locator(".note-link").filter({ hasText: "Walk across" }).click()
+    await owner.waitForFunction("document.querySelector('.film video')?.currentTime===.4")
+    await owner.getByRole("button", { name: "Close", exact: true }).click()
     await owner.getByRole("button", { name: "Review" }).click()
     const range = owner.locator(".entry").filter({ hasText: "Walk across" })
     expect(await range.textContent()).toContain("0:00.400–0:00.900")

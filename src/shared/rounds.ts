@@ -1,4 +1,11 @@
-import type { Anchor, Project, Round } from "./contract.ts"
+import {
+  type Anchor,
+  type Project,
+  type Round,
+  type RoundNote,
+  sameTarget,
+  type Thread,
+} from "./contract.ts"
 import { momentLabel } from "./timeline.ts"
 
 export const directions = [
@@ -7,8 +14,27 @@ export const directions = [
   "Modular — use a compact grid, repeatable units and precise navigation.",
   "Immersive — let one full-width visual set the mood with minimal controls.",
 ]
+export const refinements = [
+  "Combine the picks in one draft. Keep the chosen details and refine what is still open.",
+  "Try a second treatment of the open question. Keep the picks and surrounding content the same.",
+  "Test a more understated answer to the same question. Preserve the picks and content.",
+  "Try a more prominent treatment of the same detail. Preserve the picks and content.",
+]
+
+export const ownerNotes = (threads: readonly Thread[]): RoundNote[] =>
+  threads.flatMap(({ id, number, anchor, messages }) => {
+    const text = messages
+      .filter((m) => m.author === "owner")
+      .map((m) => m.text)
+      .join("\n\n")
+    return text.trim() ? [{ id, number, anchor, text, priority: false }] : []
+  })
+
+export const forTarget = (notes: readonly RoundNote[], anchor: Anchor) =>
+  notes.filter((n) => sameTarget(n.anchor, anchor))
+
 export const systemDirection =
-  "Combine the picks into a coherent system. Include tokens, typography, spacing, components, states, usage, sources and a working specimen. Address earlier feedback."
+  "Combine the picks into a coherent system. Include tokens, typography, spacing, components, states, usage, sources and a working specimen. Explain each pick in DESIGN.md. Reuse a realistic example across revisions and address earlier feedback."
 export const roundTitle = (r: Round) =>
   r.kind === "mockups" ? `Round ${r.number}` : `System · Round ${r.number}`
 export const outputs = (r: Round) => r.jobs.flatMap((j) => j.outputs)
