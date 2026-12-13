@@ -85,6 +85,7 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
       lines.push(
         `  - ${r.path} · ${r.kind}${r.url ? ` · ${r.url}` : ""}${r.capture ? ` · capture ${r.capture.status}` : ""}`,
       )
+      if (r.capture?.original) lines.push(`    Original image: ${r.capture.original}`)
       if (r.capture?.facts)
         for (const l of renderFacts(r.capture.facts).split("\n")) lines.push(`    ${l}`)
       if (r.capture?.error) lines.push(`    ${r.capture.error}`)
@@ -184,6 +185,23 @@ export class Tools extends Context.Service<
               message: `Nothing at ${p}. Paths are relative to design/, e.g. boards/01-home/opus.html. Call overview to list frames and references.`,
             })
           }
+          const image = ref.kind === "image" ? ref.path : ref.capture?.original
+          if (image) {
+            const gif = image.toLowerCase().endsWith(".gif")
+            const png = yield* capture.screenshot({
+              url: base + designUrl(image, ref.version),
+              width: 1440,
+              height: 900,
+              full: true,
+              media: gif ? "gif" : "img",
+            })
+            return {
+              png,
+              what: gif
+                ? `GIF · up to four frames, left to right then top to bottom. Original: ${image}`
+                : `image · ${image}`,
+            }
+          }
           switch (ref.kind) {
             case "note": {
               const png = yield* capture.screenshot({
@@ -194,17 +212,15 @@ export class Tools extends Context.Service<
               })
               return { png, what: "note" }
             }
-            case "image":
             case "video": {
-              const media = ref.kind === "image" ? ("img" as const) : ("video" as const)
               const png = yield* capture.screenshot({
                 url: base + designUrl(p, ref.version),
                 width: 1440,
                 height: 900,
                 full: true,
-                media,
+                media: "video",
               })
-              return { png, what: ref.kind === "image" ? "image" : "video (first frame)" }
+              return { png, what: "video (first frame)" }
             }
             case "link": {
               const c = ref.capture

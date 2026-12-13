@@ -184,6 +184,17 @@ export const selectElement = (path: string, container: HTMLElement, el: Element)
   set({ anchor: elementAnchor(path, el), name: nameOf(el), container, el })
 }
 
+// A click on a letter, icon or SVG path can land several levels inside the intended pick.
+export const selectionParent = () => {
+  const parent = current?.el?.parentElement
+  return parent && parent.localName !== "body" && parent.localName !== "html" ? parent : null
+}
+
+export const selectParent = () => {
+  const parent = selectionParent()
+  if (current?.container && parent) selectElement(current.anchor.path, current.container, parent)
+}
+
 export const selectItem = (path: string, point: { x: number; y: number } | null) => {
   const name = path.slice(path.lastIndexOf("/") + 1)
   set({ anchor: { kind: "item", path, point }, name })

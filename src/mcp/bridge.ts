@@ -51,7 +51,7 @@ export const OverviewTool = Tool.make("overview", {
 
 export const ViewTool = Tool.make("view", {
   description:
-    "A PNG of a frame, system page or reference, rendered like the canvas shows it (path relative to design/, e.g. boards/01-home/opus.html). Use selector (e.g. [data-name=hero]) to see one section at readable size.",
+    "A PNG of a frame, system page or reference, rendered like the canvas shows it (path relative to design/, e.g. boards/01-home/opus.html). GIFs show up to four frames in reading order. Use selector (e.g. [data-name=hero]) to see one section at readable size.",
   parameters: Schema.Struct({
     path: Schema.String.annotate({
       description: "Path relative to design/, e.g. boards/01-home/opus.html",
@@ -71,7 +71,7 @@ export const ViewTool = Tool.make("view", {
 
 export const CommentsTool = Tool.make("comments", {
   description:
-    "Start each turn with this. Returns the owner's current selection on the canvas first (path, selector, data-name, outerHTML and a cropped PNG), then the comment threads (id, anchor, the element's HTML when commented, messages). status: open (default), resolved or all. path: only threads on that file.",
+    "Check for new feedback before finishing. Returns the owner's current selection on the canvas first (path, selector, data-name, outerHTML and a cropped PNG), then the comment threads (id, anchor, the element's HTML when commented, messages). status: open (default), resolved or all. path: only threads on that file.",
   parameters: Schema.Struct({
     status: Schema.optional(CommentStatusFilter),
     path: Schema.optional(Schema.String).annotate({
@@ -86,7 +86,7 @@ export const CommentsTool = Tool.make("comments", {
 
 export const ReplyTool = Tool.make("reply", {
   description:
-    "Reply to a comment thread after you fixed what it asks, and resolve it in the same call with resolve: true. agent is your agent label (e.g. opus).",
+    "Reply to a comment thread after you fixed what it asks, and set resolve: true only if the owner asked you to resolve it. agent is your agent label (e.g. opus).",
   parameters: Schema.Struct({
     agent: Schema.String.annotate({ description: "Your agent label, e.g. opus" }),
     id: Schema.String.annotate({ description: "Thread id (e.g. c-1a2b3c4d) or its pin number" }),

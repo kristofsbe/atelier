@@ -223,6 +223,7 @@ body {
     0 4px 16px #00000012;
 }
 .ref > img,
+.link > .original,
 .ref > video {
   display: block;
   width: 100%;

@@ -77,7 +77,8 @@ export const Brief = ({
         </button>
       </form>
       {items.map((item) => {
-        const thumb = item.kind === "image" ? item.path : item.capture?.png
+        const thumb =
+          item.kind === "image" ? item.path : (item.capture?.original ?? item.capture?.png)
         return (
           <button
             type="button"

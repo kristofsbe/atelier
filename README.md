@@ -2,11 +2,11 @@
 
 A local design workspace for exploring alternatives with AI agents. Collect references, compare mockups side by side, and pick a layout from one version and a detail from another. Give those choices to one agent to build a design system. You can keep commenting and revising it on the same canvas.
 
-![Reviewing two Fieldwork layouts with a picked masthead on the left, a picked action on the right, and pinned feedback](docs/images/rounds/review.png)
+![Opus and Astra mockups of a fictional engineer’s homepage. The wordmark on the left and contact button on the right are picked.](docs/images/rounds/portfolio.png)
 
-[Start with a brief](docs/images/rounds/brief.png) · [Compare directions](docs/images/rounds/compare.png) · [See the combined design](docs/images/rounds/combined.png) · [Inspect the system](docs/images/rounds/system.png) · [See the revision](docs/images/rounds/revision.png)
+**One brief, two agents.** Opus explored a type-led portfolio. Astra drew a transit map. On the canvas, we picked the serif wordmark on the left and the “Work with me” button on the right. Each pick has a note for the next round.
 
-These screenshots show a fictional walking journal in Atelier. Two local MCP test clients claimed work, inspected pages and replied to feedback. The test wrote original HTML, CSS and SVG fixtures using the same file paths a coding agent receives. No model generated the demo.
+Atelier runs locally. Your AI tools run the agents. Send one instruction to a coordinator in T3 Code, or copy a job to each provider yourself. The agents share a project folder and can see each other’s work, including feedback on earlier versions.
 
 ## Start locally
 
@@ -28,14 +28,20 @@ In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools*
 
 ## Go from a brief to a system
 
-1. **Brief** — describe the project, audience and constraints. Save the brief or queue it with your first round. Upload or drop files, paste an image or GIF, or paste an HTTPS URL outside a text field. You can also enter a URL and click **Capture**. A website card shows the capture or an error. Add a screenshot if a site blocks Chrome. Click a reference to leave feedback.
+1. **Brief** — describe the project, audience and constraints. Save the brief or queue it with your first round. Upload or drop files, paste an image or GIF, or paste an HTTPS URL outside a text field. You can also enter a URL and click **Capture**. Websites get a screenshot and a font and colour summary. GIFs play on the canvas. Agents see up to four frames together. Add a screenshot if a site blocks Chrome. Click a reference to leave feedback.
 2. **Plan first round** — choose one to four directions, edit the suggestions, and click **Queue round**. Atelier assigns distinct destinations. Click **Copy coordinator instruction** and paste it into T3 in the project folder. Alternatively, use **Copy job** for individual threads to choose a specific provider for each direction. You can run them in parallel.
 3. **Rounds** — watch saves arrive. **Queued** means available. **Claimed** means an MCP worker reserved the job. **Finished** means it reported completion and the files exist. Atelier runs no model or shell command itself. If a worker stops, stop its thread first, then **Release claim** and copy the job again. Existing files stay in place.
-4. **Review** — click an element, or click a frame label to select everything. **Like** and **Dislike** give direction. **Pick** tells the next agent what to combine. Use **Comment** for a precise note. Open choices or threads from Review to jump back. Resolved threads stay available to agents.
+4. **Review** — click an element, or click a frame label to select everything. If you clicked a letter or an icon, **↑ Parent** steps out to the enclosing element. **Like** and **Dislike** give direction. **Pick** tells the next agent what to combine. Use **Comment** for a precise note. Open choices or threads from Review to jump back. Resolved threads stay available to agents.
 5. **Next round** — specify what to change. Every worker receives the saved choices, earlier briefs, all threads and paths to earlier work. Use the round selector to revisit any version.
 6. **Create system** — after picking at least one frame or element, queue the system and paste its single instruction into T3. The worker produces semantic tokens, type, spacing, reusable components and states, a specimen and written usage and source notes. Annotate the resulting pages, then **Revise system** for another edition.
 
+### Follow a design through four rounds
+
+[Brief](docs/images/rounds/brief.png) → [Two directions](docs/images/rounds/compare.png) → [Mixed picks](docs/images/rounds/review.png) → [Combined design](docs/images/rounds/combined.png) → [System](docs/images/rounds/system.png) → [Revised accent](docs/images/rounds/revision.png)
+
 ![Fieldwork specimen and component states shown side by side](docs/images/rounds/system.png)
+
+Fieldwork is a walking journal used in the automated test. It uses fixed artwork so we can verify that later edits leave previous rounds intact. The portfolio screenshots above come from a separate trial with live agents using a local stdio MCP client.
 
 ## Inspect and hand off
 
@@ -61,6 +67,6 @@ Atelier listens on loopback, checks Host and Origin, and authenticates the bridg
 
 ## Development
 
-Run `pnpm typecheck`, `pnpm lint`, `pnpm build` and `pnpm test`. The suite runs real Chrome and stdio bridges in temporary projects. To reproduce the screenshots, run `ATELIER_MEDIA="$(mktemp -d)"` and then `ATELIER_MEDIA="$ATELIER_MEDIA" pnpm test`. The output is in `$ATELIER_MEDIA`.
+Run `pnpm typecheck`, `pnpm lint`, `pnpm build` and `pnpm test`. The suite runs real Chrome and stdio bridges in temporary projects. To reproduce the Fieldwork screenshots, run `ATELIER_MEDIA="$(mktemp -d)"` and then `ATELIER_MEDIA="$ATELIER_MEDIA" pnpm test`. The output is in `$ATELIER_MEDIA`.
 
 [Spec](docs/SPEC.md) · [Decisions](docs/DECISIONS.md) · [Validation](docs/PLAN.md) · [Contributing](AGENTS.md) · [MIT](LICENSE)

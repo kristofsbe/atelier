@@ -54,6 +54,8 @@ export const LinkCapture = Schema.Struct({
   status: Schema.Literals(["pending", "ok", "failed"]),
   /** Design-relative path of the screenshot (full page, max 1440×6000). Show it via /d/<png>?v=<reference version>. */
   png: Schema.optional(Schema.String),
+  /** Direct image responses retain their original format, including animated GIFs. */
+  original: Schema.optional(Schema.String),
   facts: Schema.optional(LinkFacts),
   error: Schema.optional(Schema.String),
 })

@@ -2,7 +2,7 @@ import { useAtom, useAtomValue } from "@effect/atom-react"
 import type { Project, Studio } from "../shared/contract.ts"
 import { sameTarget } from "../shared/contract.ts"
 import { labelOf } from "../shared/rounds.ts"
-import { anchorNow, clear, selectItem } from "./selection.ts"
+import { anchorNow, clear, selectItem, selectionParent, selectParent } from "./selection.ts"
 import {
   composingAtom,
   openThreadAtom,
@@ -36,6 +36,11 @@ export const ReviewBar = ({ studio }: { studio: Studio }) => {
       <strong title={anchor.path}>
         {anchor.kind === "item" ? labelOf(anchor) : selected.name}
       </strong>
+      {anchor.kind === "element" && selectionParent() ? (
+        <button type="button" onClick={selectParent} title="Select the enclosing group or section">
+          ↑ Parent
+        </button>
+      ) : null}
       {anchor.kind === "element" ? (
         <button type="button" onClick={() => selectItem(anchor.path, null)}>
           Whole frame

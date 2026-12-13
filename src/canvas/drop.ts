@@ -78,8 +78,15 @@ export const addFiles = async (files: File[], target: string) => {
     return
   }
 }
+const isLink = (text: string) => /^https:\/\/[^\s]+$/i.test(text.trim())
+
+const nativeText = (event: Event, dt: DataTransfer | null) =>
+  !dt?.types.includes("Files") &&
+  event.target instanceof HTMLElement &&
+  !!event.target.closest("textarea,input,[contenteditable]")
+
 export const addLink = async (url: string, target: string) => {
-  if (!/^https:\/\/[^\s]+$/i.test(url.trim())) {
+  if (!isLink(url)) {
     toast("Use a complete HTTPS address.")
     return false
   }
@@ -96,18 +103,13 @@ const transfer = (dt: DataTransfer, target: string) => {
     return
   }
   const url = firstUri(dt) ?? dt.getData("text/plain").trim()
-  if (url) void addLink(url, target)
+  if (isLink(url)) void addLink(url, target)
 }
 const paste = (event: ClipboardEvent) => {
   const dt = event.clipboardData
   if (!dt) return
-  if (
-    !dt.files.length &&
-    event.target instanceof HTMLElement &&
-    event.target.closest("textarea,input,[contenteditable]")
-  )
-    return
-  if (!dt.files.length && !/^https?:\/\//i.test(dt.getData("text/plain").trim())) return
+  if (nativeText(event, dt)) return
+  if (!dt.files.length && !isLink(firstUri(dt) ?? dt.getData("text/plain"))) return
   event.preventDefault()
   transfer(dt, "paste")
 }
@@ -117,15 +119,17 @@ export const listen = (el: Document | HTMLElement, target: string, capture = fal
   const opts = { capture, passive: false } as const
   const over = (e: Event) => {
     const dt = (e as DragEvent).dataTransfer
-    // Always prevent: an unhandled file drop would make the browser open the file.
+    if (nativeText(e, dt)) return
+    // Outside text inputs, prevent navigation: an unhandled file drop would make the browser open the file.
     e.preventDefault()
     if (accepts(dt)) highlight()
     else if (dt) dt.dropEffect = "none"
   }
   const drop = (e: Event) => {
+    const dt = (e as DragEvent).dataTransfer
+    if (nativeText(e, dt)) return
     e.preventDefault()
     e.stopPropagation()
-    const dt = (e as DragEvent).dataTransfer
     if (dt) transfer(dt, target)
   }
   el.addEventListener("paste", paste as EventListener, opts)

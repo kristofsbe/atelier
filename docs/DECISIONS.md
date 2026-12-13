@@ -12,6 +12,9 @@ The owner's corrected brief supersedes the v2 scope limits in V-1, V-4, V-7 and 
 | Allocate a complete four-file system edition per synthesis or revision, with one writer. | Components and specimen share real tokens without competing edits. Keeping the earlier directory preserves old page and selector anchors. Shared assets still need stable filenames. |
 | A pick and a positive reaction have distinct meanings. | A reviewer can like several alternatives while keeping only one specific detail. A round retains its original choices even as live choices change. |
 | Use local starter fonts and keep HTTPS captures explicit. | A fresh project can be opened offline. Existing projects keep their own stylesheets. |
+| Keep original raster responses alongside the PNG for linked images. | The original preserves GIF motion even for links without a file extension. Agents see a sequence of frames in one PNG. |
+| Select the enclosing element with Parent. | The portfolio trial required picking an entire wordmark when the first click hit a nested span. The session log shows the selection moving up to the named heading. |
+| Include the project path in copied tool instructions and use the overview already returned by a claim. | The trial ran in a separate temporary project. Both workers requested an overview before receiving the same information again in their claims. |
 
 ## Historical v2.1 decisions
 

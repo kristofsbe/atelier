@@ -21,6 +21,7 @@ import {
   ThreadStatus,
 } from "../shared/contract.ts"
 import { outputs } from "../shared/rounds.ts"
+import { MAX_DROP_BYTES } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
 import { injectStylesheet } from "./inject.ts"
 import { renderMarkdownPage } from "./markdown.ts"
@@ -56,8 +57,6 @@ const MIME: Record<string, string> = {
 }
 const mimeOf = (file: string) =>
   MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream"
-
-export const MAX_DROP_BYTES = 300_000_000
 
 /** A dropped file's name, made safe: no folders, no leading dots, no control characters. */
 export const safeFileName = (raw: string) => {

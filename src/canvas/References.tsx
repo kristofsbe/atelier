@@ -14,7 +14,7 @@ const playMuted = (video: HTMLVideoElement | null) => {
   video.play().catch(() => {})
 }
 
-/** A link: its capture screenshot (cropped to the card) and the host. */
+/** Direct images retain their aspect ratio and animation. Crop webpage previews to the card. */
 const LinkCard = ({ item }: { item: Reference }) => {
   const capture = item.capture
   const host = item.host ?? item.url ?? item.name
@@ -22,8 +22,8 @@ const LinkCard = ({ item }: { item: Reference }) => {
     <div className="link">
       {capture?.status === "ok" && capture.png ? (
         <img
-          className="shot"
-          src={designUrl(capture.png, item.version)}
+          className={capture.original ? "original" : "shot"}
+          src={designUrl(capture.original ?? capture.png, item.version)}
           alt={host}
           draggable={false}
         />

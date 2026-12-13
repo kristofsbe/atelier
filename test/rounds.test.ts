@@ -102,6 +102,17 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     await page.goto(base())
     await page.getByText("Start with a direction").waitFor()
     await shot("brief")
+    // Editing brief text must not trigger the global reference importer.
+    expect(
+      await page.evaluate(`(() => {
+      const field = document.querySelector("textarea")
+      const data = new DataTransfer()
+      data.setData("text/plain", "move this sentence")
+      return ["dragover", "drop"].every((type) =>
+        field.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true })),
+      )
+    })()`),
+    ).toBe(true)
     await page
       .getByLabel("Project brief")
       .fill(
@@ -117,7 +128,7 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     await page.locator(".reference-entry").waitFor()
     await page.evaluate(`(() => {
       const data = new DataTransfer()
-      const gif = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="), (c) =>
+      const gif = Uint8Array.from(atob("R0lGODlhAgACAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAAgACAAACAoRRACH5BAAUAAAALAAAAAACAAIAgAAA/wAAAAIChFEAOw=="), (c) =>
         c.charCodeAt(0),
       )
       data.items.add(new File([gif], "swatch.gif", { type: "image/gif" }))
@@ -126,10 +137,15 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     })()`)
     await page.getByText("References · 3").waitFor()
     expect(existsSync(path.join(design, "references/swatch-2.gif"))).toBe(true)
+    // A two-frame 2×2 GIF reaches agents as a 4×2 strip, not a random still.
+    const strip = Buffer.from((await view(a, "references/swatch.gif")) ?? "", "base64")
+    expect([strip.readUInt32BE(16), strip.readUInt32BE(20)]).toEqual([4, 2])
     await click(/Plan first round/)
     await click("Queue round")
     await click("Copy coordinator instruction")
-    expect(await page.evaluate("navigator.clipboard.readText()")).toContain("1A, 1B")
+    const instruction = await page.evaluate("navigator.clipboard.readText()")
+    expect(instruction).toContain("1A, 1B")
+    expect(instruction).toContain(`project: ${JSON.stringify(project)}`)
     await page.locator(".setup summary").click()
     await page.getByText(/In T3 Settings/).waitFor()
     const race = await Promise.all(
@@ -170,7 +186,9 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     await page.locator(".done").nth(1).waitFor()
     await click("Compare")
     await shot("compare")
-    await frame(first).locator("h1").click()
+    await frame(first).locator("h1 span").click()
+    await click("↑ Parent")
+    await page.locator(".review-bar strong").filter({ hasText: "masthead" }).waitFor()
     await click("Like")
     await page.locator("button[aria-pressed=true]").filter({ hasText: "Like" }).waitFor()
     await click("☆ Pick")
