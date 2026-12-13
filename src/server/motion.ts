@@ -1,5 +1,32 @@
 import type { CDPSession, Page } from "playwright-core"
-import type { Box } from "../shared/contract.ts"
+import { type Box, RECORD_BYTES, RECORD_MS } from "../shared/contract.ts"
+
+// CDP can return the native display scale even when devicePixelRatio is 1.
+// Map the entire captured raster to the CSS rectangle before cropping or encoding.
+export const still = async (cdp: CDPSession, encoder: Page, box: Box) => {
+  const { data } = await cdp.send("Page.captureScreenshot", {
+    format: "png",
+    clip: { ...box, scale: 1 },
+  })
+  const png = await encoder.evaluate<string>(`(async()=>{
+    const img=new Image()
+    img.src="data:image/png;base64,${data}"
+    await img.decode()
+    const canvas=document.createElement("canvas")
+    canvas.width=${box.width}
+    canvas.height=${box.height}
+    canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height)
+    return canvas.toDataURL().split(",")[1]
+  })()`)
+  return Buffer.from(png, "base64")
+}
+
+export const stopReason = (
+  ms: number,
+  bytes: number,
+  stopped: boolean,
+): "manual" | "time" | "size" | undefined =>
+  stopped ? "manual" : ms >= RECORD_MS ? "time" : bytes >= RECORD_BYTES ? "size" : undefined
 
 // All image processing stays in a separate clean page. Never send screenshot bytes to a website.
 const SETUP = `({width,height})=>{
@@ -14,9 +41,14 @@ const SETUP = `({width,height})=>{
   const done=new Promise((resolve,reject)=>{
     recorder.onerror=()=>reject(Error('Could not encode motion'))
     recorder.onstop=()=>{
-      const reader=new FileReader()
-      reader.onload=()=>resolve(reader.result.split(',')[1])
-      reader.readAsDataURL(new Blob(chunks))
+      const video=new Blob(chunks)
+      window.videoChunk=offset=>new Promise((ok,fail)=>{
+        const reader=new FileReader()
+        reader.onload=()=>ok(reader.result.split(',')[1])
+        reader.onerror=()=>fail(Error("Could not read recording"))
+        reader.readAsDataURL(video.slice(offset,offset+2097152))
+      })
+      resolve(video.size)
     }
   })
   const image=async data=>{
@@ -27,8 +59,8 @@ const SETUP = `({width,height})=>{
   }
   window.appendFrame=async data=>{
     const img=await image(data)
+    canvas.getContext('2d').drawImage(img,0,0,width,height)
     if(recorder.state==='inactive')recorder.start(500)
-    canvas.getContext('2d').drawImage(img,0,0)
     return bytes
   }
   window.finish=async (frames,poster,box)=>{
@@ -37,7 +69,7 @@ const SETUP = `({width,height})=>{
     const ctx=out.getContext('2d')
     out.width=box.width
     out.height=box.height
-    ctx.drawImage(await image(poster),-box.x,-box.y)
+    ctx.drawImage(await image(poster),-box.x,-box.y,width,height)
     const png=out.toDataURL().split(',')[1]
     const scale=Math.min(480/width,320/height,4)
     const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale))
@@ -54,7 +86,8 @@ export const record = async (
   area: Box,
   box: Box,
   navigate: (() => Promise<void>) | undefined,
-  read: () => Promise<{ ms: number; stopped: boolean }>,
+  read: (bytes: number) => Promise<{ ms: number; stopped: boolean }>,
+  stop: () => Promise<void>,
 ) => {
   const crop = { ...box, x: box.x - area.x, y: box.y - area.y }
   await encoder.evaluate(`(${SETUP})(${JSON.stringify(area)})`)
@@ -63,7 +96,9 @@ export const record = async (
     last = "",
     poster = ""
   const frames: number[] = []
+  let endedBy: ReturnType<typeof stopReason>
   let ms = 0,
+    bytes = 0,
     failures = 0
   do {
     const before = performance.now()
@@ -81,10 +116,11 @@ export const record = async (
             return null
           throw error
         }),
-      navigate && !frames.length ? { ms: 0, stopped: false } : read(),
+      navigate && !frames.length ? { ms: 0, stopped: false } : read(bytes),
     ])
-    ms = state.ms
-    if (state.stopped && frames.length > 1) break
+    ms = Math.min(state.ms, RECORD_MS)
+    endedBy = stopReason(ms, bytes, state.stopped)
+    if (endedBy && frames.length > 1) break
     if (!frame) {
       await new Promise((resolve) => setTimeout(resolve, 16))
       continue
@@ -92,7 +128,7 @@ export const record = async (
     failures = 0
     last = frame.data
     if (!poster || (navigate && (ms < 450 || frames.length === 1))) poster = last
-    const bytes = await encoder.evaluate<number>(`window.appendFrame("${last}")`)
+    bytes = await encoder.evaluate<number>(`window.appendFrame("${last}")`)
     if (frames.length % stride === 0) samples.push(last)
     frames.push(ms)
     if (frames.length === 1) await navigate?.()
@@ -100,24 +136,32 @@ export const record = async (
       samples = samples.filter((_, i) => i % 2 === 0)
       stride *= 2
     }
-    if (bytes >= 40_000_000) break
+    endedBy = stopReason(ms, bytes, state.stopped)
     const wait = 1000 / 30 - (performance.now() - before)
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
-  } while (ms < 120_000)
+  } while (!endedBy || frames.length < 2)
+  await stop()
   if (samples.at(-1) !== last) samples.push(last)
   if (samples.length > 12)
     samples = Array.from(
       { length: 12 },
       (_, i) => samples[Math.round((i * (samples.length - 1)) / 11)] ?? last,
     )
-  const result = await encoder.evaluate<{ video: string; sheet: string; png: string }>(
+  const result = await encoder.evaluate<{ video: number; sheet: string; png: string }>(
     `window.finish(${JSON.stringify(samples)},"${poster}",${JSON.stringify(crop)})`,
   )
   if (!result.video) throw new Error("Recording was empty. Try a longer recording.")
+  // Keep individual CDP messages small even at the safety limit.
+  const video = Buffer.alloc(result.video)
+  for (let offset = 0; offset < video.length; offset += 2097152) {
+    const chunk = await encoder.evaluate<string>(`window.videoChunk(${offset})`)
+    video.write(chunk, offset, "base64")
+  }
   return {
+    endedBy,
     ms,
     frames,
-    video: Buffer.from(result.video, "base64"),
+    video,
     sheet: Buffer.from(result.sheet, "base64"),
     png: Buffer.from(result.png, "base64"),
   }

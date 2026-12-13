@@ -1,4 +1,11 @@
-import type { Detail, Moment, Sample, Trace } from "./contract.ts"
+import {
+  type Detail,
+  type Moment,
+  RECORD_BYTES,
+  RECORD_MS,
+  type Sample,
+  type Trace,
+} from "./contract.ts"
 
 export const timecode = (ms: number) => {
   const t = Math.max(0, Math.round(ms))
@@ -70,3 +77,12 @@ export const visibleAt = (tracks: Timeline[], ms: number) =>
         sample.box.width * sample.box.height * (track.name.startsWith("g[") ? 0.05 : 1)
       return score(a) - score(b)
     })
+
+export const recordingNotice = (motion: Detail["motion"]) => {
+  if (!motion || motion.endedBy === "manual") return ""
+  if (!motion.endedBy)
+    return "Older recording. Retina video may be cropped and highlights may be offset. Record again for full coverage."
+  const limit =
+    motion.endedBy === "time" ? `${RECORD_MS / 60000}-minute` : `${RECORD_BYTES / 1000000} MB`
+  return `Saved automatically at the ${limit} limit.`
+}

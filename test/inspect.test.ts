@@ -19,7 +19,9 @@ import { initProject } from "../src/project/init.ts"
 import { cleanAnchor } from "../src/server/Comments.ts"
 import { inspectPage } from "../src/server/inspect.ts"
 import { startServer } from "../src/server/main.ts"
-import { sameTarget } from "../src/shared/contract.ts"
+import { stopReason } from "../src/server/motion.ts"
+import { SOURCE } from "../src/server/source.ts"
+import { RECORD_BYTES, RECORD_MS, sameTarget } from "../src/shared/contract.ts"
 import { momentLabel, timelines, visibleAt } from "../src/shared/timeline.ts"
 import { mcpSession, waitFor } from "./client.ts"
 
@@ -33,6 +35,7 @@ const fixture = async (page: Page) => {
   i {position:absolute;left:880px;top:90px;width:19px;height:28px;background:#0f0;pointer-events:none;animation:arrive 300ms both}
   @keyframes arrive{from{transform:translateX(100px)}to{transform:none}}</style>
   <a href="/elsewhere"></a>
+  <svg style="position:absolute;left:1090px;top:370px;pointer-events:none" width="10" height="10"><g data-visit><path d="M0 0H5V3H0Z"/><g transform="translate(2 1)"><path d="M0 0H1V1H0Z"/></g></g></svg>
   <input value="never-log-this"><svg class="st-man-art" width="600" height="300" style="position:absolute;left:200px;top:300px;pointer-events:none">
   <g data-man="never-log-this" transform="translate(30,40)" style="opacity:.8;transition:opacity 160ms;translate:3px 0"><path d="M0 0H30V24H0Z"/></g></svg>
   <script>
@@ -325,6 +328,39 @@ it("saves a recording before feedback and reopens it after server restart via Br
     const film = owner.locator(".pick-frame")
     const rect = await film.boundingBox()
     if (!rect) throw new Error("Missing frame")
+    const tiny = {
+      x: rect.x + (1092.5 * rect.width) / 1440,
+      y: rect.y + (371.5 * rect.height) / 900,
+    }
+    const hover = owner.locator(".track-name:not(.locked)")
+    await owner.mouse.move(tiny.x, tiny.y)
+    await hover.waitFor()
+    expect(await hover.textContent()).toContain("g[data-visit]")
+    await owner.mouse.wheel(0, -360)
+    await owner.waitForFunction("document.querySelector('.film-tools span').textContent!=='100%'")
+    expect(await hover.textContent()).toContain("g[data-visit]")
+    await owner.mouse.down()
+    await owner.mouse.move(tiny.x - 70, tiny.y - 30, { steps: 5 })
+    await owner.mouse.up()
+    expect(await owner.locator(".track").count()).toBe(0)
+    await owner.mouse.move(tiny.x - 70, tiny.y - 30)
+    await hover.waitFor()
+    await owner.mouse.click(tiny.x - 70, tiny.y - 30)
+    const locked = owner.locator(".track-name.locked")
+    await locked.waitFor()
+    expect(await locked.textContent()).toContain("g[data-visit]")
+    await owner.getByRole("button", { name: "Focus target" }).click()
+    expect(await owner.locator(".film-tools span").textContent()).toBe("3200%")
+    expect((await locked.boundingBox())?.height).toBe(20)
+    const zoomed = await film.boundingBox()
+    const outline = await owner.locator(".track").boundingBox()
+    if (!zoomed || !outline) throw new Error("Missing zoomed outline")
+    expect(Math.abs(outline.x + outline.width / 2 - zoomed.x - zoomed.width / 2)).toBeLessThan(2)
+    expect(outline.width).toBeGreaterThan(55)
+    await owner.getByRole("dialog").getByRole("button", { name: "Fit", exact: true }).click()
+    await film.click({ position: { x: 50, y: 50 } })
+    await owner.getByText(/No match/).waitFor()
+    expect(await owner.locator(".track").count()).toBe(0)
     await film.click({ position: { x: (245 * rect.width) / 1440, y: (350 * rect.height) / 900 } })
     await owner.locator(".track").waitFor()
     const selected = owner.getByRole("combobox", { name: "Tracked element" })
@@ -526,4 +562,139 @@ it("keeps older traces usable and distinguishes times, ranges and targets on the
   expect(visibleAt(tracks, 30)[0]?.sample.box).toEqual(box)
   expect(visibleAt(tracks, 431)).toHaveLength(0)
   expect(timelines({ ...old, samples: [] }, detail)).toEqual([])
+})
+
+// Chrome's screenshot scale can differ from the page's devicePixelRatio.
+// Check actual decoded media pixels in page, recording and scaled sheet coordinates.
+it.each([1, 2])(
+  "maps %ix native rasters to CSS pixels for stills, area and viewport recordings",
+  async (scale) => {
+    const browser = await chromium.launch({
+      channel: "chrome",
+      args: [`--force-device-scale-factor=${scale}`],
+    })
+    const encoding = await chromium.launch({ channel: "chrome" })
+    try {
+      const encoder = await encoding.newPage()
+      const red = async (bytes: Buffer, video: boolean, x: number, y: number, width: number) => {
+        const pixels = await encoder.evaluate<number[]>(`(async()=>{
+        const img=document.createElement("${video ? "video" : "img"}")
+        const ready=new Promise((ok,fail)=>{img.${video ? "onloadeddata" : "onload"}=ok;img.onerror=fail})
+        img.src="data:${video ? "video/webm" : "image/png"};base64,${bytes.toString("base64")}"
+        await ready
+        if(img.videoWidth){
+          img.currentTime=.3
+          await new Promise(resolve=>img.onseeked=resolve)
+        }
+        const ctx=document.createElement("canvas").getContext("2d")
+        ctx.drawImage(img,-${Math.round(x)},-${Math.round(y)})
+        return [img.videoWidth||img.naturalWidth,...ctx.getImageData(0,0,1,1).data]
+      })()`)
+        expect(pixels[0]).toBe(width)
+        expect(pixels[1]).toBeGreaterThan(210)
+        expect(pixels[2]).toBeLessThan(45)
+        expect(pixels[3]).toBeLessThan(45)
+      }
+      for (const action of ["Use still", "Record view", "Record area"]) {
+        const live = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+        await live.route(url, (r) =>
+          r.fulfill({
+            contentType: "text/html",
+            body: `<style>body{height:2500px;margin:0}svg{position:absolute;left:1300px;top:1450px;pointer-events:none}</style><svg width="48" height="40"><g data-art><rect width="48" height="40" fill="red"/></g></svg>`,
+          }),
+        )
+        const pending = inspectPage(live, encoder, url)
+        await ready(live)
+        await live.evaluate("scrollTo(0,800)")
+        const cdp = await live.context().newCDPSession(live)
+        const raster = await cdp.send("Page.captureScreenshot", {
+          format: "png",
+          clip: { x: 1300, y: 1450, width: 48, height: 40, scale: 1 },
+        })
+        expect(Buffer.from(raster.data, "base64").readUInt32BE(16)).toBe(48 * scale)
+        const area = action === "Record area"
+        if (area) {
+          await live.mouse.move(1180, 520)
+          await live.mouse.down()
+          await live.mouse.move(1380, 720)
+          await live.mouse.up()
+        } else await live.mouse.click(1324, 670)
+        await press(live, action)
+        if (action !== "Use still") {
+          await live.waitForFunction("document.title.includes('Space saves')")
+          await live.waitForTimeout(100)
+          await live.mouse.click(1324, 670)
+          await live.waitForTimeout(500)
+          await live.keyboard.press("Space")
+        }
+        const result = await pending
+        if (!result) throw new Error("Missing capture")
+        expect(result.detail.box).toEqual(
+          area
+            ? { x: 1180, y: 1320, width: 200, height: 200 }
+            : { x: 1300, y: 1450, width: 48, height: 40 },
+        )
+        await red(result.png, false, area ? 144 : 24, area ? 150 : 20, area ? 200 : 48)
+        if (action !== "Use still") {
+          const clip = result.clip
+          if (!clip) throw new Error("Missing video")
+          expect(result.detail.motion?.endedBy).toBe("manual")
+          expect(
+            clip.trace.pointer.some((p) => p.x === 1324 && p.y === 1470 && p.buttons === 1),
+          ).toBe(true)
+          if (!area) expect(clip.trace.samples[0]?.box).toEqual(result.detail.box)
+          await red(clip.video, true, area ? 144 : 1324, area ? 150 : 670, area ? 200 : 1440)
+          await red(
+            clip.sheet,
+            false,
+            area ? 144 * 1.6 : 1324 / 3,
+            area ? 150 * 1.6 : 670 / 3,
+            area ? 960 : 1440,
+          )
+        }
+        await live.close()
+      }
+    } finally {
+      await Promise.all([browser.close(), encoding.close()])
+    }
+  },
+  30000,
+)
+
+it("continues past two minutes, preserves manual stop and reports each auto-save limit", () => {
+  expect(stopReason(120009, 40000000, false)).toBeUndefined()
+  expect(stopReason(RECORD_MS - 1, RECORD_BYTES - 1, false)).toBeUndefined()
+  expect(stopReason(RECORD_MS, 0, false)).toBe("time")
+  expect(stopReason(210000, RECORD_BYTES, false)).toBe("size")
+  expect(stopReason(RECORD_MS, RECORD_BYTES, true)).toBe("manual")
+})
+
+it("retains early and late SVG changes when source history fills", async () => {
+  const browser = await chromium.launch({ channel: "chrome" })
+  try {
+    const page = await browser.newPage()
+    await page.setContent('<svg><path d="M0 0H30V24H0Z"/></svg>')
+    const result = await page.evaluate(`(async()=>{
+      ${SOURCE}
+      let ms=0
+      window.elapsed=()=>ms
+      window.watchSource()
+      const path=document.querySelector("path")
+      const update=i=>path.setAttribute('d','M0 0H'+i+'V10Z'+'M0 0H5V5Z'.repeat(140))
+      for(let i=0;i<10000;i++){
+        ms=i*35
+        update(i)
+        update(i)
+        if(i%100===0)await Promise.resolve()
+      }
+      path.remove()
+      await Promise.resolve()
+      window.stopped=true
+      const changes=window.sourceEvents.filter(e=>e.key==='d')
+      return [window.sourceThinned,window.sourceLimited,changes[0].ms,changes.at(-1).ms,window.sourceEvents.at(-1).op]
+    })()`)
+    expect(result).toEqual([true, false, 0, 349965, "remove"])
+  } finally {
+    await browser.close()
+  }
 })

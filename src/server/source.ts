@@ -46,13 +46,46 @@ export const SOURCE = `
     }
     const events=window.sourceEvents=[]
     window.sourceLimited=false
+    // Keep structural events intact. When repeated geometry fills the budget,
+    // thin intermediate attribute samples while retaining both ends of each run.
+    const compact=()=>{
+      const runs=new Map()
+      for(const e of events){
+        if(e.op!=='attribute' || !['d','transform','style','points','opacity','x','y'].includes(e.key))continue
+        const k=e.id+':'+e.key
+        const run=runs.get(k)
+        if(!run || e.ms-run.last.ms>2000){
+          runs.set(k,{last:e,count:1})
+          continue
+        }
+        if(run.count%2===0)run.last.drop=true
+        run.last=e
+        run.count++
+      }
+      let n=0
+      size=0
+      for(const e of events){
+        if(e.drop)continue
+        events[n++]=e
+        size+=JSON.stringify(e).length
+      }
+      window.sourceThinned=true
+      events.length=n
+    }
     const push=e=>{
       if(window.sourceLimited)return
-      size+=JSON.stringify(e).length
-      if(size>6000000 || events.length>=40000){window.sourceLimited=true;return}
+      if(e.op==='attribute'){
+        if(e.value===e.old)return
+        // Previous SVG paths are already present in the prior sample or insertion.
+        if(e.key==='d' || e.key==='points')delete e.old
+      }
+      const length=JSON.stringify(e).length
+      if(size+length>10000000 || events.length>=80000)compact()
+      if(size+length>10000000 || events.length>=80000){window.sourceLimited=true;return}
+      size+=length
       events.push(e)
     }
-    const skip=n=>(n.nodeType!==1 && n.nodeType!==3) || (n.nodeType===1?n:n.parentElement)?.closest(exclude)
+    const skip=n=>(n.nodeType!==1 && n.nodeType!==3) || (n.nodeType===1?n:n.parentElement)?.closest(exclude+",head title")
     let values=new WeakMap()
     const snapshot=(n,ms,parent,before,depth=0)=>{
       if(window.sourceLimited || skip(n) || live.has(n))return
@@ -76,7 +109,7 @@ export const SOURCE = `
       const ms=window.elapsed()
       // Mutation records expose the previous value. The next write in the same
       // microtask provides the intermediate value before the final live state.
-      if(records.length>40000){window.sourceLimited=true;observer.disconnect();return}
+      if(records.length>80000){window.sourceLimited=true;observer.disconnect();return}
       const next=new Map()
       values=new WeakMap()
       for(let i=records.length-1;i>=0;i--){

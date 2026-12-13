@@ -121,7 +121,10 @@ export const Region = Schema.Struct({
       b.y + b.height <= 6000,
   ),
 )
-export const Milliseconds = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 300000 }))
+export const RECORD_MS = 6 * 60_000
+export const RECORD_BYTES = 120_000_000
+export const recordingLimits = `${RECORD_MS / 60000} min or ${RECORD_BYTES / 1000000} MB`
+export const Milliseconds = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: RECORD_MS }))
 export const Moment = Schema.Struct({
   startMs: Milliseconds,
   endMs: Schema.optional(Milliseconds),
@@ -140,6 +143,7 @@ export const Detail = Schema.Struct({
       box: Region,
       ms: Schema.Int,
       fromStart: Schema.Boolean,
+      endedBy: Schema.optional(Schema.Literals(["manual", "time", "size"])),
       history: Schema.optional(Schema.Literals(["saved", "partial"])),
     }),
   ),

@@ -7,7 +7,7 @@ import {
   tracePath,
 } from "../shared/contract.ts"
 import { anchorTheme, roundTitle } from "../shared/rounds.ts"
-import { momentLabel } from "../shared/timeline.ts"
+import { momentLabel, recordingNotice } from "../shared/timeline.ts"
 import { invalidStudio } from "./Studio.ts"
 
 export const describeDetail = (a: Anchor) => {
@@ -23,6 +23,7 @@ export const describeDetail = (a: Anchor) => {
     (motion?.history
       ? ` · private, redacted source (${motion.history}) ${sourcePath(a.detail)}`
       : "") +
+    (recordingNotice(motion) ? ` · ${recordingNotice(motion)}` : "") +
     (element ? ` · element ${element}` : "") +
     (motion
       ? ` · ${motion.fromStart ? "first visit " : ""}motion ${motion.ms} ms at ${region(motion.box)} · view(${JSON.stringify({ ...params, motion: true })}) for sampled frames · ${motionPath(a.detail)} · tracking ${tracePath(a.detail)}`

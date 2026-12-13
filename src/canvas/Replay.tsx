@@ -11,14 +11,23 @@ import {
   tracePath,
 } from "../shared/contract.ts"
 import { designUrl } from "../shared/paths.ts"
-import { atTime, momentLabel, timecode, timelines, visibleAt } from "../shared/timeline.ts"
+import {
+  atTime,
+  momentLabel,
+  recordingNotice,
+  timecode,
+  timelines,
+  visibleAt,
+} from "../shared/timeline.ts"
 import { create } from "./comments.ts"
+import { fitFilm, ReplayFilm } from "./ReplayFilm.tsx"
 import { projectAtom } from "./state.ts"
 
 export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail }) => {
   const project = useAtomValue(projectAtom)
   const dialog = useRef<HTMLDialogElement>(null)
   const video = useRef<HTMLVideoElement>(null)
+  const [view, setView] = useState(fitFilm)
   const [open, setOpen] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [ms, setMs] = useState(0)
@@ -48,6 +57,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
     (moment?: Moment) => {
       dialog.current?.showModal()
       setOpen(true)
+      setView(fitFilm)
       setStart(moment?.endMs === undefined ? undefined : moment.startMs)
       setEnd(moment?.endMs)
       setTarget(moment ? moment.targetId : detail.element ? 0 : undefined)
@@ -121,7 +131,17 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
             Close
           </button>
         </div>
-        <div className="film" style={{ width: `min(82vw, ${(area.width / area.height) * 53}vh)` }}>
+        {recordingNotice(detail.motion) ? <small>{recordingNotice(detail.motion)}</small> : null}
+        <ReplayFilm
+          area={area}
+          visible={visible}
+          pointer={pointer}
+          target={target}
+          pick={setTarget}
+          pause={() => video.current?.pause()}
+          view={view}
+          setView={setView}
+        >
           <video
             ref={video}
             muted
@@ -136,44 +156,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
             onPause={() => setPlaying(false)}
             onError={() => setError("Could not load this recording.")}
           />
-          <button
-            type="button"
-            aria-label="Pause and select a recorded element"
-            className="pick-frame"
-            onClick={(e) => {
-              video.current?.pause()
-              const r = e.currentTarget.getBoundingClientRect()
-              const x = area.x + (area.width * (e.clientX - r.left)) / r.width
-              const y = area.y + (area.height * (e.clientY - r.top)) / r.height
-              setTarget(
-                visible.find(
-                  ({ sample: { box: b } }) =>
-                    x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height,
-                )?.track.id,
-              )
-            }}
-          />
-          {sample ? (
-            <div
-              className="track"
-              style={{
-                left: `${((sample.box.x - area.x) / area.width) * 100}%`,
-                top: `${((sample.box.y - area.y) / area.height) * 100}%`,
-                width: `${(sample.box.width / area.width) * 100}%`,
-                height: `${(sample.box.height / area.height) * 100}%`,
-              }}
-            />
-          ) : null}
-          {pointer ? (
-            <div
-              className={pointer.buttons ? "cursor pressed" : "cursor"}
-              style={{
-                left: `${((pointer.x - area.x) / area.width) * 100}%`,
-                top: `${((pointer.y - area.y) / area.height) * 100}%`,
-              }}
-            />
-          ) : null}
-        </div>
+        </ReplayFilm>
         <div className="line">
           <button
             type="button"

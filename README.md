@@ -58,14 +58,16 @@ Recordings include local HTML, CSS and DOM history for the main document, even w
 1. Above the page, choose **Inspect live**. You can also draw a box first and choose **Inspect / record**. A separate Chrome window opens with the selected colour preference. Wait for delayed content if needed. No recording starts on open or selection.
 2. Click a highlighted element to lock it. **Parent** widens the target. For artwork without a usable element, drag a rectangle. **Use still** returns the selected pixels to Atelier. The original screenshot stays intact.
 3. Choose **Record area** for a fixed rectangle or **Record view** for the visible page, including movement outside the selection. **Record from start** opens a fresh session and records the first visit from the top. You can record the view without picking first.
-4. Trigger the effect yourself by hovering, clicking or dragging. The picker disappears. Press **Space** in Chrome to stop and save. Recording is silent and limited to two minutes or about 40 MB. The window closes after capture. Closing it yourself cancels.
+4. Trigger the effect yourself by hovering, clicking or dragging. The picker disappears. Press **Space** in Chrome to stop and save. The Chrome tab shows elapsed time and a countdown in the last minute. Recordings are silent. Atelier automatically saves at **six minutes or about 120 MB**, whichever comes first. The tab also warns when 12 MB remain. Replay explains any automatic stop. Wait for the window to close after saving. Closing it yourself cancels.
 5. Find the recording under the page in **Brief**, even before you leave feedback. Closing Replay and pressing **C** adds a whole-clip note when the recording itself is selected.
 
 ### Annotate a moment
 
-Open **Replay**. Pause or scrub to the moment you want. Click the artwork in the video to select a tracked element, or choose from the list. You can jump back to an element that has disappeared. **Clear target** leaves just the time. Older clips also support time notes.
+Open **Replay**. Pause or scrub to the moment you want. Hover to see an outline and name. Click to lock the selection, or choose from the list. **Focus target** enlarges a tiny selection. Scroll or pinch over the video to zoom around the pointer up to 32×. Drag to pan, use **+** and **−** for steps, and choose **Fit** to see the whole recording. You can jump back to an element that has disappeared. **Clear target** leaves just the time. Older clips also support time notes.
 
 Type a comment and choose **Save note**. For a sequence, choose **Mark start**, scrub forward, then **Mark end** before saving. Choose **Clear range** to return to a single time. **Review** reopens the recording paused at the saved start, with its theme and target. Agents can request matching frames and measurements.
+
+New recordings use CSS pixels on Retina and standard displays. Older Retina recordings may have lost the right and bottom of the image. Replay warns about possible misalignment. Record the page again to capture missing pixels.
 
 **Private HTML and CSS history** in Replay shows the local file path. Open that JSON as text. Use the source node ID to follow an element through insertions, changes and removal. Keep both `design/.atelier/details/` and `design/.atelier/source/` with your project. The source archive is excluded from HTTP and automatic tool responses. Scripts, form contents and many attribute values are omitted. Redaction cannot guarantee removal of all personal information.
 

@@ -1,3 +1,4 @@
+import { RECORD_BYTES, RECORD_MS, recordingLimits } from "../shared/contract.ts"
 // CDP isolated world. No project data, page bindings or extension privileges.
 // Install before site scripts, including on the fresh first visit.
 export const GUARDS = `
@@ -52,9 +53,18 @@ export const GUARDS = `
       requestAnimationFrame(update)
     }
     requestAnimationFrame(update)
-    const title=()=>{document.title='Recording · Space to stop'}
-    if(document.documentElement)title()
-    else document.addEventListener('DOMContentLoaded',title,{once:true})
+    // The Chrome tab is outside the viewport. Never draw the timer into a frame.
+    window.updateTitle=bytes=>{
+      if(!document.head)return
+      const clock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
+      const seconds=Math.max(0,Math.floor(window.elapsed()/1000))
+      const left=Math.max(0,${RECORD_MS / 1000}-seconds)
+      const mb=Math.ceil((${RECORD_BYTES}-bytes)/1000000)
+      const text=window.stopped?'Saving recording…':
+        (mb<=12?'🟠 '+mb+' MB left':left<=60?'🟠 '+clock(left)+' left':'🔴 '+clock(seconds)+'/'+clock(${RECORD_MS / 1000}))+' · Space saves'
+      if(document.title!==text)document.title=text
+    }
+    window.updateTitle(0)
   }
 `
 
@@ -117,7 +127,7 @@ export const PICKER = `(initial) => new Promise(resolve => {
     if(r) Object.assign(outline.style,{left:(r.x-scrollX)+'px',top:(r.y-scrollY)+'px',width:r.width+'px',height:r.height+'px'})
     const text=locked ? (node?describe(node)+' · ':'')+locked.width+'×'+locked.height :
       scrollY>=6000?'Outside first 6000 px':'Click an element or drag a box'
-    label.textContent=text+'\\nVideo + local HTML/CSS · Space to stop'
+    label.textContent=text+'\\nVideo + local HTML/CSS · Space saves\\nAuto-save at ${recordingLimits}'
     still.hidden=area.hidden=!locked
     reset.hidden=!locked && !node
     parent.hidden=!node || !node.parentElement

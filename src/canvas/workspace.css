@@ -628,11 +628,62 @@
   overflow: hidden;
   margin: auto;
 }
-.track {
+.film-image {
   position: absolute;
-  outline: 2px solid #9682ff;
-  pointer-events: none;
+  inset: 0;
+  transform-origin: 0 0;
 }
+.track,
+.track-hover {
+  position: absolute;
+  pointer-events: none;
+  outline: 2px solid #6840ff;
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 4px #19182b70;
+  background: #6840ff12;
+}
+.track-hover {
+  outline-color: #007f91;
+  background: #00899d19;
+}
+.track-name {
+  position: absolute;
+  pointer-events: none;
+  color: white;
+  background: #006679;
+  max-width: min(150px, 95%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 12px / 20px system-ui;
+  padding: 0 6px;
+  border-radius: 4px;
+  box-shadow: 0 1px 5px #1114;
+}
+.track-name.locked {
+  background: #5430cb;
+}
+.replay .film-tools {
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.replay .film-tools span {
+  min-width: 45px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.replay .film-tools small {
+  margin-left: auto;
+}
+.ui .replay .film-tools button {
+  padding: 4px 8px;
+}
+
+.replay .line select {
+  min-width: min(190px, 65vw);
+}
+
 .replay pre {
   font-size: 12px;
   max-height: 17vh;
@@ -664,6 +715,9 @@
 .replay .line {
   margin-block: 4px;
 }
+.replay .line:has(select) {
+  flex-wrap: wrap;
+}
 .replay :is(textarea, input, select) {
   margin: 0;
   flex: 1;
@@ -678,7 +732,7 @@
   position: absolute;
   inset: 0;
   width: 100%;
-  cursor: crosshair;
+  touch-action: none;
   background: transparent;
 }
 .replay button.time-note {

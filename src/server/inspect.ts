@@ -9,7 +9,7 @@ import {
   Region,
   Trace,
 } from "../shared/contract.ts"
-import { record } from "./motion.ts"
+import { record, still } from "./motion.ts"
 import { GUARDS, PICKER, TRACKER } from "./picker.ts"
 import { collectSource, SOURCE, type SourceHistory } from "./source.ts"
 import { VISUALS } from "./visuals.ts"
@@ -36,6 +36,7 @@ export const inspectPage = async (
   initial?: Box,
   restart?: () => Promise<Page>,
   firstVisit?: { selector?: string | undefined; element?: string | undefined },
+  onStart?: () => void,
 ): Promise<Inspection | null> => {
   const saved = new URL(url)
   if (saved.protocol !== "https:" || saved.username || saved.password)
@@ -147,7 +148,7 @@ export const inspectPage = async (
     : Schema.decodeUnknownSync(Pick)(await run(`(${PICKER})(${JSON.stringify(initial ?? null)})`))
   if (!picked) return null
   const { viewport, box, action, element } = picked
-  const local = (b: Box) => {
+  const checkBounds = (b: Box) => {
     if (
       (!firstVisit && !matches()) ||
       b.x < viewport.x ||
@@ -156,43 +157,46 @@ export const inspectPage = async (
       b.y + b.height > viewport.y + viewport.height
     )
       throw new Error("Select an area within the visible page.")
-    return { x: b.x - viewport.x, y: b.y - viewport.y, width: b.width, height: b.height }
   }
   const detail: Detail = { id: randomBytes(16).toString("hex"), source: "still", box, element }
-  const clip = local(box)
+  checkBounds(box)
+  if (action !== "still") onStart?.()
   if (action === "start") {
     if (!restart) throw new Error("Cannot start a fresh session.")
     // Keep the locked pixels even if that element is absent on the very first frame.
     const selected = box.width !== viewport.width || box.height !== viewport.height || !!element
-    const png = selected ? await page.screenshot({ clip, timeout: 5000 }) : null
+    const png = selected ? await still(cdp, encoder, box) : null
     const next = await restart()
     await page.close()
     const result = await inspectPage(next, encoder, url, undefined, undefined, picked)
     return result && png ? { ...result, png, detail: { ...result.detail, box } } : result
   }
-  if (action === "still") return { detail, png: await page.screenshot({ clip, timeout: 5000 }) }
+  if (action === "still") return { detail, png: await still(cdp, encoder, box) }
   if (!finishSource) {
     epoch = clock() - (await run("window.elapsed()"))
     finishSource = await source()
   }
   const area = action === "view" ? viewport : box
-  const { ms, png, video, sheet, frames } = await record(
+  const { ms, png, video, sheet, frames, endedBy } = await record(
     cdp,
     encoder,
     area,
     box,
     firstVisit ? navigate : undefined,
-    async () => {
+    async (bytes) => {
       if (failure) throw failure
       if (firstVisit && (!worlds.has(frameTree.frame.id) || !matches())) {
         if (clock() - epoch > 26000) throw new Error("Cannot start the isolated page recorder.")
         return { ms: Math.round(clock() - epoch), stopped: false }
       }
-      const state = await run("({ms:window.elapsed(),stopped:window.stopped,x:scrollX,y:scrollY})")
+      const state = await run(
+        `window.updateTitle(${bytes});({ms:window.elapsed(),stopped:window.stopped,x:scrollX,y:scrollY})`,
+      )
       if (!matches() || state.y !== viewport.y || state.x !== viewport.x)
         throw new Error("The selected page moved during recording.")
       return state
     },
+    () => run("window.stopped=true;window.updateTitle(0)"),
   )
   await navigation
   if (failure) throw failure
@@ -200,12 +204,12 @@ export const inspectPage = async (
   const trace = Schema.decodeUnknownSync(Trace)({
     navigationMs: firstVisit ? navigationMs : undefined,
     ...(await run(
-      "window.stopped=true;({documentMs:window.documentMs,pickedNode:window.pickedNode,samples:window.samples,pointer:window.pointer,tracks:window.tracks,limited:window.limited})",
+      "({documentMs:window.documentMs,pickedNode:window.pickedNode,samples:window.samples,pointer:window.pointer,tracks:window.tracks,limited:window.limited})",
     )),
     frames,
   })
   const raw = await run(
-    "({events:window.sourceEvents,limited:window.sourceLimited||window.rulesLimited})",
+    "({events:window.sourceEvents,limited:window.sourceLimited||window.rulesLimited||window.sourceThinned})",
   )
   const history = await finishSource(raw.events, !!raw.limited, ms, frames[0] ?? 0)
   return {
@@ -215,6 +219,7 @@ export const inspectPage = async (
         box: area,
         ms,
         fromStart: !!firstVisit,
+        endedBy,
         history: history.limited ? "partial" : "saved",
       },
     },
@@ -252,6 +257,7 @@ export const inspectLive = async (
       input.box,
       fresh,
       input.recordLoad ? {} : undefined,
+      () => clearTimeout(timeout),
     )
   } finally {
     signal.removeEventListener("abort", close)

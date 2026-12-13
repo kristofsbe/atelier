@@ -12,9 +12,11 @@ import {
   type ItemAnchor,
   PAGE_WIDTH,
   Routes,
+  recordingLimits,
   type Theme,
 } from "../shared/contract.ts"
 import { designUrl } from "../shared/paths.ts"
+import { recordingNotice } from "../shared/timeline.ts"
 import { startsPan } from "./input.ts"
 import { Replay } from "./Replay.tsx"
 import { selectItem } from "./selection.ts"
@@ -27,7 +29,7 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
   const open = async (recordLoad = false) => {
     if (registry.get(inspecting)) return
     registry.set(inspecting, true)
-    if (recordLoad) toast("Recording page load in Chrome. Press Space there to stop.")
+    if (recordLoad) toast(`Space in Chrome saves. Auto-save at ${recordingLimits}.`)
     activateReference(path)
     try {
       const response = await fetch(Routes.inspect, {
@@ -42,7 +44,7 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
       visit(detailAnchor({ path, theme, detail }))
       toast(
         detail.motion
-          ? "Recording saved. Open Replay to annotate a moment."
+          ? recordingNotice(detail.motion) || "Recording saved. Open Replay to annotate a moment."
           : "Detail ready. Press C to annotate.",
       )
     } catch (error) {
@@ -70,7 +72,7 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
           disabled={busy}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => open(true)}
-          title="Record the first visit and local HTML and CSS history. Press Space in Chrome to stop."
+          title={`Record the first visit and local HTML and CSS history. Space saves. Auto-save at ${recordingLimits}.`}
         >
           Record page load
         </button>
