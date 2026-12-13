@@ -146,11 +146,77 @@ export const CommentsFile = Schema.Struct({
 })
 export type CommentsFile = typeof CommentsFile.Type
 
+// The server owns rounds.json. A round freezes the direction and choices at dispatch.
+// Threads stay append-only in comments.json, accessible across all rounds.
+export const Verdict = Schema.Literals(["like", "dislike"])
+export const Feedback = Schema.Struct({
+  anchor: Anchor,
+  verdict: Schema.NullOr(Verdict),
+  picked: Schema.Boolean,
+})
+export type Feedback = typeof Feedback.Type
+export const sameTarget = (a: Anchor, b: Anchor) =>
+  a.path === b.path &&
+  a.kind === b.kind &&
+  (a.kind === "item" || (b.kind === "element" && a.selector === b.selector))
+
+export const Assignment = Schema.Struct({
+  id: Schema.String,
+  direction: Schema.String,
+  outputs: Schema.Array(Schema.String),
+  agent: Schema.NullOr(Schema.String),
+  finished: Schema.NullOr(Schema.Number),
+})
+export type Assignment = typeof Assignment.Type
+const RoundKind = Schema.Literals(["mockups", "system"])
+export const Round = Schema.Struct({
+  number: Schema.Int,
+  kind: RoundKind,
+  created: Schema.Number,
+  brief: Schema.String,
+  focus: Schema.String,
+  references: Schema.Array(Schema.String),
+  feedback: Schema.Array(Feedback),
+  jobs: Schema.Array(Assignment),
+})
+export type Round = typeof Round.Type
+export const Studio = Schema.Struct({
+  version: Schema.Literal(1),
+  brief: Schema.String,
+  feedback: Schema.Array(Feedback),
+  rounds: Schema.Array(Round),
+})
+export type Studio = typeof Studio.Type
+
+export const StudioAction = Schema.Union([
+  Schema.Struct({ action: Schema.tag("brief"), brief: Schema.String }),
+  Schema.Struct({
+    action: Schema.tag("round"),
+    kind: RoundKind,
+    brief: Schema.String,
+    focus: Schema.String,
+    directions: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({ action: Schema.tag("feedback"), feedback: Feedback }),
+  Schema.Struct({ action: Schema.tag("release"), job: Schema.String, agent: Schema.String }),
+])
+export type StudioAction = typeof StudioAction.Type
+
+export const WorkAction = Schema.Struct({
+  action: Schema.Literals(["claim", "finish"]),
+  round: Schema.Int,
+  agent: Schema.String,
+  job: Schema.optional(Schema.String),
+})
+export type WorkAction = typeof WorkAction.Type
+
 export const Project = Schema.Struct({
   name: Schema.String,
   /** Absolute, realpath'd project folder (the folder that contains design/). */
   root: Schema.String,
   boards: Schema.Array(Board),
+  studio: Schema.NullOr(Studio),
+  systemDocs: Schema.Array(Reference),
   /** system/*.html; specimen.html and components.html first. */
   system: Schema.Array(Frame),
   /** "system/DESIGN.md" if it exists. Render via GET /_atelier/md/<path>. */
@@ -231,6 +297,7 @@ export const Routes = {
   events: "/_atelier/api/events",
   frameState: "/_atelier/api/frame-state",
   selection: "/_atelier/api/selection",
+  studio: "/_atelier/api/studio",
   comments: "/_atelier/api/comments",
   commentReply: "/_atelier/api/comments/reply",
   commentStatus: "/_atelier/api/comments/status",

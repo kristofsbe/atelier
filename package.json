@@ -2,7 +2,7 @@
   "name": "atelier",
   "version": "0.0.0",
   "private": true,
-  "description": "A minimal, local, Paper-like canvas where agents design in HTML + CSS.",
+  "description": "A local design workspace for multi-agent mockups, review and design systems.",
   "license": "MIT",
   "repository": {
     "type": "git",

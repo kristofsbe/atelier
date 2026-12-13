@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react"
 import type { Project } from "../shared/contract.ts"
+import { previews } from "../shared/rounds.ts"
 import { Boards } from "./Boards.tsx"
 import * as Camera from "./camera.ts"
 import * as Input from "./input.ts"
@@ -109,11 +110,29 @@ export const Canvas = ({ project }: { project: Project }) => {
         </section>
         <section ref={zone(1)} className="zone system">
           <h2 className="zone-title tag">Design system</h2>
-          <SystemZone system={project.system} designMd={project.designMd} />
+          <div className="rows">
+            {project.studio?.rounds
+              .filter((r) => r.kind === "system")
+              .map((r) => {
+                const paths = previews(r)
+                const pages = project.system.filter((f) => paths.includes(f.path))
+                const doc = project.systemDocs.find((d) => paths.includes(d.path))
+                return pages.length || doc ? (
+                  <div className="board edition" key={r.number}>
+                    <div className="board-name tag">System · Round {r.number}</div>
+                    <SystemZone system={pages} designMd={doc ?? null} />
+                  </div>
+                ) : null
+              })}
+            <SystemZone
+              system={project.system.filter((f) => f.board === "system")}
+              designMd={project.designMd}
+            />
+          </div>
         </section>
         <section ref={zone(2)} className="zone boards">
           <h2 className="zone-title tag">Boards</h2>
-          <Boards boards={project.boards} />
+          <Boards boards={project.boards} studio={project.studio} />
         </section>
       </div>
     </div>

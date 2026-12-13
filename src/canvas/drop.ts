@@ -1,5 +1,5 @@
 // Dropping files and links into references/. Plain TS: listeners on the canvas and (forwarded)
-// on every frame document. Text-only drops are ignored.
+// on every frame document. Plain text must be an HTTPS URL.
 import { Schema } from "effect"
 import { DropResult, Routes } from "../shared/contract.ts"
 import { log } from "./log.ts"
@@ -11,7 +11,10 @@ let viewport: HTMLElement | null = null
 let highlightTimer: number | undefined
 
 const accepts = (dt: DataTransfer | null) =>
-  !!dt && (dt.types.includes("Files") || dt.types.includes("text/uri-list"))
+  !!dt &&
+  (dt.types.includes("Files") ||
+    dt.types.includes("text/uri-list") ||
+    dt.types.includes("text/plain"))
 
 // dragleave is unreliable across iframes: the highlight goes away when dragover stops coming.
 const highlight = () => {
@@ -61,9 +64,7 @@ const settle = async <A>(work: Promise<A>) => {
   }
 }
 
-const handleDrop = async (dt: DataTransfer, target: string) => {
-  unhighlight()
-  const files = [...dt.files]
+export const addFiles = async (files: File[], target: string) => {
   if (files.length > 0) {
     const results = await Promise.all(files.map((file) => settle(sendFile(file))))
     results.forEach((r, i) => {
@@ -76,14 +77,39 @@ const handleDrop = async (dt: DataTransfer, target: string) => {
     })
     return
   }
-  const url = firstUri(dt)
-  if (!url) {
-    log("drop.ignored", { target, types: [...dt.types] })
-    return
+}
+export const addLink = async (url: string, target: string) => {
+  if (!/^https:\/\/[^\s]+$/i.test(url.trim())) {
+    toast("Use a complete HTTPS address.")
+    return false
   }
   const r = await settle(sendLink(url))
   toast(r.ok ? `Saved ${r.value.path}` : `Drop failed: ${r.error}`)
   log("drop", { target, link: url, result: r.ok ? { path: r.value.path } : { error: r.error } })
+  return r.ok
+}
+
+const transfer = (dt: DataTransfer, target: string) => {
+  unhighlight()
+  if (dt.files.length) {
+    void addFiles([...dt.files], target)
+    return
+  }
+  const url = firstUri(dt) ?? dt.getData("text/plain").trim()
+  if (url) void addLink(url, target)
+}
+const paste = (event: ClipboardEvent) => {
+  const dt = event.clipboardData
+  if (!dt) return
+  if (
+    !dt.files.length &&
+    event.target instanceof HTMLElement &&
+    event.target.closest("textarea,input,[contenteditable]")
+  )
+    return
+  if (!dt.files.length && !/^https?:\/\//i.test(dt.getData("text/plain").trim())) return
+  event.preventDefault()
+  transfer(dt, "paste")
 }
 
 /** Listens for drags on a document or element; `target` names it in the log. */
@@ -100,12 +126,14 @@ export const listen = (el: Document | HTMLElement, target: string, capture = fal
     e.preventDefault()
     e.stopPropagation()
     const dt = (e as DragEvent).dataTransfer
-    if (dt) void handleDrop(dt, target)
+    if (dt) transfer(dt, target)
   }
+  el.addEventListener("paste", paste as EventListener, opts)
   el.addEventListener("dragenter", over, opts)
   el.addEventListener("dragover", over, opts)
   el.addEventListener("drop", drop, opts)
   return () => {
+    el.removeEventListener("paste", paste as EventListener, opts)
     el.removeEventListener("dragenter", over, opts)
     el.removeEventListener("dragover", over, opts)
     el.removeEventListener("drop", drop, opts)
@@ -115,7 +143,7 @@ export const listen = (el: Document | HTMLElement, target: string, capture = fal
 /** Installs drop handling on the canvas. Returns a cleanup function. */
 export const install = (viewportEl: HTMLElement) => {
   viewport = viewportEl
-  const stop = listen(viewportEl, "canvas")
+  const stop = listen(document, "canvas")
   return () => {
     stop()
     unhighlight()

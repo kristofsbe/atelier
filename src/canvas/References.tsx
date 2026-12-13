@@ -88,7 +88,7 @@ export const References = ({ groups }: { groups: ReadonlyArray<ReferenceGroup> }
         <div className="masonry">
           {group.items.map((item) => (
             // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: keys are handled canvas-wide
-            <div key={item.path} className="ref" onClick={select(item.path)}>
+            <div key={item.path} className="ref" data-path={item.path} onClick={select(item.path)}>
               <Content item={item} />
               <Overlay path={item.path} />
             </div>

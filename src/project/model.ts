@@ -95,7 +95,7 @@ const hashOf = (data: Uint8Array) => createHash("sha1").update(data).digest("hex
 // ---------- Scan ----------
 
 export interface ScanResult {
-  readonly project: Omit<Project, "styles" | "comments">
+  readonly project: Omit<Project, "styles" | "comments" | "studio">
   readonly versions: Versions
   /** Paths whose content changed (or appeared/disappeared) since the previous versions. */
   readonly changed: ReadonlyArray<string>
@@ -156,6 +156,7 @@ export const scanProject = Effect.fn("scanProject")(function* (root: string, pre
 
   const boards = new Map<string, Array<Frame>>()
   const system: Array<Frame> = []
+  const systemDocs: Array<Reference> = []
   let designMd: Reference | null = null
   const groups = new Map<string, Array<Reference>>()
   const htmlFiles: Array<string> = []
@@ -188,8 +189,23 @@ export const scanProject = Effect.fn("scanProject")(function* (root: string, pre
       const list = boards.get(board) ?? []
       list.push(htmlFrame(board, agentLabel(file), v))
       boards.set(board, list)
-    } else if (parts[0] === "system" && parts.length === 2 && isHtml) {
-      system.push(htmlFrame("system", "", yield* track(rel)))
+    } else if (
+      parts[0] === "system" &&
+      (parts.length === 2 || (parts.length === 3 && parts[1]?.startsWith("round-"))) &&
+      isHtml
+    ) {
+      system.push(
+        htmlFrame(parts.length === 2 ? "system" : (parts[1] ?? "system"), "", yield* track(rel)),
+      )
+    } else if (/^system\/round-[^/]+\/DESIGN\.md$/.test(rel)) {
+      const v = yield* track(rel)
+      systemDocs.push({
+        path: rel,
+        name: file,
+        kind: "note",
+        version: v.version,
+        changedAt: v.changedAt,
+      })
     } else if (rel === "system/DESIGN.md") {
       const v = yield* track(rel)
       designMd = { path: rel, name: file, kind: "note", version: v.version, changedAt: v.changedAt }
@@ -214,7 +230,7 @@ export const scanProject = Effect.fn("scanProject")(function* (root: string, pre
     } else if (rel === "atelier.json") {
       yield* track(rel) // the project name; an edit renames the project live
       name = parseProjectName(new TextDecoder().decode(contents.get(rel)), path.basename(root))
-    } else if (rel === "comments.json") {
+    } else if (rel === "comments.json" || rel === "rounds.json") {
       yield* track(rel) // written by the server; an outside edit triggers a reload
     } else if (rel.startsWith("system/") && rel.endsWith(".css")) {
       yield* track(rel) // theme.css and its relative imports: tracked for the styles rebuild
@@ -223,6 +239,17 @@ export const scanProject = Effect.fn("scanProject")(function* (root: string, pre
 
   for (const rel of previous.keys()) if (!versions.has(rel)) changed.push(rel)
 
+  // An edition links its own CSS. Reload its pages when only that CSS changes.
+  for (const [i, f] of system.entries()) {
+    if (f.board === "system") continue
+    const theme = versions.get(`system/${f.board}/theme.css`)
+    if (theme)
+      system[i] = {
+        ...f,
+        version: f.version + theme.version,
+        changedAt: Math.max(f.changedAt, theme.changedAt),
+      }
+  }
   system.sort((a, b) => {
     const ia = SYSTEM_FIRST.indexOf(path.basename(a.path))
     const ib = SYSTEM_FIRST.indexOf(path.basename(b.path))
@@ -237,7 +264,7 @@ export const scanProject = Effect.fn("scanProject")(function* (root: string, pre
     .map((g) => ({ name: g, items: groups.get(g) ?? [] }))
 
   return {
-    project: { name, root, boards: boardList, system, designMd, references: refGroups },
+    project: { name, root, boards: boardList, system, systemDocs, designMd, references: refGroups },
     versions,
     changed,
     htmlFiles,

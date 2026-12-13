@@ -23,7 +23,7 @@ export const SystemZone = ({ system, designMd }: SystemZoneProps) => {
     <div className="column">
       {system.slice(0, lead).map(page)}
       {designMd ? (
-        <div className="item">
+        <div className="item" data-path={designMd.path}>
           <Label name={designMd.name} changedAt={designMd.changedAt} path={designMd.path} />
           <DocView
             path={designMd.path}

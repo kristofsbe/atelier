@@ -1,19 +1,40 @@
-import type { Board } from "../shared/contract.ts"
+import type { Board, Studio } from "../shared/contract.ts"
 import { fileName } from "../shared/paths.ts"
 import { FrameView } from "./FrameView.tsx"
 
 /** One row per board, its frames side by side in the server's (file-name) order. */
-export const Boards = ({ boards }: { boards: ReadonlyArray<Board> }) => (
+export const Boards = ({
+  boards,
+  studio,
+}: {
+  boards: ReadonlyArray<Board>
+  studio: Studio | null
+}) => (
   <div className="rows">
-    {boards.map((board) => (
-      <div key={board.name} className="board">
-        <div className="board-name tag">{board.name}</div>
-        <div className="row">
-          {board.frames.map((frame) => (
-            <FrameView key={frame.path} frame={frame} name={frame.agent || fileName(frame.path)} />
-          ))}
+    {boards.map((board) => {
+      const round = studio?.rounds.find((r) =>
+        r.jobs.some((j) => j.outputs.some((p) => p.startsWith(`boards/${board.name}/`))),
+      )
+      return (
+        <div key={board.name} className="board">
+          <div className="board-name tag">
+            {round ? `Round ${round.number} · ${round.focus || "Mockups"}` : board.name}
+          </div>
+          <div className="row">
+            {board.frames.map((frame) => (
+              <FrameView
+                key={frame.path}
+                frame={frame}
+                name={
+                  round?.jobs.find((j) => j.outputs.includes(frame.path))?.agent ||
+                  frame.agent ||
+                  fileName(frame.path)
+                }
+              />
+            ))}
+          </div>
         </div>
-      </div>
-    ))}
+      )
+    })}
   </div>
 )

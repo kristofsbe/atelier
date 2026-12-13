@@ -101,8 +101,18 @@ export class LinkCaptures extends Context.Service<
         const name = captureName(link.path)
         let stored: Stored
         if (result._tag === "Success") {
-          yield* fs.writeFile(path.join(dir, `${name}.png`), result.success.png).pipe(Effect.ignore)
-          stored = { url: link.url, status: "ok", facts: result.success.facts }
+          const saved = yield* writeAtomic(path.join(dir, `${name}.png`), result.success.png).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.result,
+          )
+          stored =
+            saved._tag === "Success"
+              ? { url: link.url, status: "ok", facts: result.success.facts }
+              : {
+                  url: link.url,
+                  status: "failed",
+                  error: "Could not save the capture. Check design/.atelier/captures permissions.",
+                }
         } else {
           stored = { url: link.url, status: "failed", error: result.failure.message }
         }

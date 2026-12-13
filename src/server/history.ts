@@ -1,0 +1,34 @@
+import type { Feedback, Project } from "../shared/contract.ts"
+import { roundTitle } from "../shared/rounds.ts"
+import { invalidStudio } from "./Studio.ts"
+
+const reviews = (feedback: readonly Feedback[]) =>
+  feedback.map(
+    ({ anchor, verdict, picked }) =>
+      `- ${picked ? (verdict ? "PICK " : "PICK") : ""}${verdict ?? ""} · ${anchor.path} · ${anchor.kind === "element" ? anchor.selector : "whole item"}`,
+  )
+
+export const history = (p: Project) => {
+  const s = p.studio
+  if (!s) return invalidStudio
+  const lines = [
+    "## Project brief",
+    s.brief || "No brief yet.",
+    "## Current choices",
+    ...reviews(s.feedback),
+  ]
+  for (const r of s.rounds) {
+    lines.push(
+      `## ${roundTitle(r)} · ${r.kind}`,
+      r.brief,
+      r.focus,
+      `References at dispatch: ${r.references.join(", ")}`,
+      ...reviews(r.feedback),
+    )
+    for (const j of r.jobs)
+      lines.push(
+        `- ${j.id} · ${j.finished ? "finished" : j.agent ? "claimed" : "queued"} ${j.agent ?? ""} · ${j.direction}\n  ${j.outputs.join(", ")}`,
+      )
+  }
+  return lines.join("\n")
+}

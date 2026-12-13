@@ -116,8 +116,15 @@ const Popover = ({ children }: { children: ReactNode }) => {
     if (!card) return
     const reveal = () => {
       const r = card.getBoundingClientRect()
-      const dx = Math.max(12 - r.left, Math.min(0, window.innerWidth - 12 - r.right))
-      const dy = Math.max(12 - r.top, Math.min(0, window.innerHeight - 12 - r.bottom))
+      const viewport = document.querySelector(".viewport")?.getBoundingClientRect()
+      const dx = Math.max(
+        (viewport?.left ?? 0) + 12 - r.left,
+        Math.min(0, window.innerWidth - 12 - r.right),
+      )
+      const dy = Math.max(
+        (viewport?.top ?? 0) + 12 - r.top,
+        Math.min(0, window.innerHeight - 84 - r.bottom),
+      )
       if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) Camera.panBy(dx, dy)
     }
     reveal()
@@ -210,6 +217,23 @@ export const Overlay = ({ path, place }: OverlayProps) => {
   return (
     <>
       {selected?.kind === "item" ? <div className="item-selected" /> : null}
+      {project?.studio?.feedback
+        .filter((f) => f.anchor.path === path)
+        .map((f) => {
+          const spot = spotOf(f.anchor, place)
+          return (
+            <At key={f.anchor.kind === "item" ? "whole" : f.anchor.selector} spot={spot}>
+              <div
+                className={
+                  f.picked ? "mark picked" : f.verdict === "like" ? "mark liked" : "mark rejected"
+                }
+                aria-hidden="true"
+              >
+                {f.picked ? "★" : f.verdict === "like" ? "+" : "−"}
+              </div>
+            </At>
+          )
+        })}
       {threads.map((thread) => {
         const spot = spotOf(thread.anchor, place)
         const isOpen = open === thread.id

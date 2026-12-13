@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react"
 import { useState } from "react"
 import { log } from "./log.ts"
+import { selectItem } from "./selection.ts"
 import { nowAtom } from "./state.ts"
 
 const ago = (ms: number) => {
@@ -20,14 +21,14 @@ export interface LabelProps {
   readonly name: string
   readonly title?: string
   readonly changedAt: number
-  /** Copied to the clipboard on click. */
+  /** Copied to the clipboard on shift-click. */
   readonly path: string
   /** Bumps on every swapped-in change; restarts the pulse. */
   readonly pulse?: number
   readonly usesVh?: boolean
 }
 
-/** The label above a frame: name, title, "changed N s ago". Click copies the path. */
+/** The label above a frame: name, title, "changed N s ago". Click selects the item. */
 export const Label = ({ name, title, changedAt, path, pulse = 0, usesVh = false }: LabelProps) => {
   const [copied, setCopied] = useState(false)
   const copy = () => {
@@ -48,9 +49,9 @@ export const Label = ({ name, title, changedAt, path, pulse = 0, usesVh = false 
       type="button"
       className="label tag"
       tabIndex={-1}
-      title={`Copy ${path}`}
+      title={`Select whole frame · ${path} · Shift-click to copy path`}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={copy}
+      onClick={(e) => (e.shiftKey ? copy() : selectItem(path, null))}
     >
       <span key={pulse} className={pulse > 0 ? "name pulse" : "name"}>
         {name}
