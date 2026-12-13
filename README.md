@@ -4,7 +4,9 @@ A local design workspace for exploring alternatives with AI agents. Collect refe
 
 ![Opus and Astra mockups of a fictional engineer’s homepage. The wordmark on the left and contact button on the right are picked.](docs/images/rounds/portfolio.png)
 
-**One brief, two agents.** Opus explored a type-led portfolio. Astra drew a transit map. On the canvas, we picked the serif wordmark on the left and the “Work with me” button on the right. Each pick has a note for the next round.
+**One brief, two agents.** Opus explored a type-led portfolio. Astra drew a transit map. On the canvas, we picked the serif wordmark on the left and the “Work with me” button on the right. Opus then used both picks and their notes to build a single design system.
+
+[See the combined homepage](docs/images/rounds/portfolio-system.png) · [Inspect the button states](docs/images/rounds/portfolio-components.png)
 
 Atelier runs locally. Your AI tools run the agents. Send one instruction to a coordinator in T3 Code, or copy a job to each provider yourself. The agents share a project folder and can see each other’s work, including feedback on earlier versions.
 
