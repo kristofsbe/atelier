@@ -194,6 +194,129 @@ const checkReferenceReview = async (page: Page, base: string) => {
   expect(
     await page.getByRole("button", { name: "Like", exact: true }).getAttribute("aria-pressed"),
   ).toBe("true")
+  // Sidebar focus must remain repeatable. A canvas pointer should scroll only the rail.
+  await page.getByRole("button", { name: "Brief" }).click()
+  const row = site.locator(".reference-entry").filter({ hasText: "writing" })
+  await row.click()
+  await page.getByRole("button", { name: "Zoom in" }).click()
+  await row.click()
+  expect((await image.boundingBox())?.width).toBeCloseTo(start.width)
+  expect((await image.boundingBox())?.y).toBeCloseTo(start.y)
+  expect(await row.getAttribute("aria-current")).toBe("true")
+  const sidebarButton = await row.boundingBox()
+  expect((await controls.boundingBox())?.y).toBeGreaterThanOrEqual(
+    (sidebarButton?.y ?? 0) + (sidebarButton?.height ?? 0),
+  )
+  const rail = page.locator(".rail")
+  const hideRow = () =>
+    rail.evaluate((el) => {
+      el.scrollTop = 0
+    })
+  await hideRow()
+  await label.click()
+  expect((await image.boundingBox())?.width).toBeCloseTo(start.width)
+  expect((await image.boundingBox())?.y).toBeCloseTo(start.y)
+  expect((await row.boundingBox())?.y).toBeLessThan(740)
+  const headers = page.locator(".reference").filter({ has: story }).locator(".page-actions")
+  await headers.getByText("Compare", { exact: true }).click()
+  expect(await headers.count()).toBe(2)
+  expect(await controls.getByText("Compare").getAttribute("aria-pressed")).toBe("true")
+  for (const header of await headers.all()) {
+    const btn = await header.getByText("Inspect live").boundingBox()
+    expect(btn?.y).toBeGreaterThan(114)
+    expect(btn?.height).toBeGreaterThan(20)
+    expect(btn?.height).toBeLessThan(40)
+  }
+  await hideRow()
+  await page.mouse.click(1000, 310)
+  expect((await row.boundingBox())?.y).toBeLessThan(740)
+  await page.keyboard.press("Enter")
+  await draft.waitFor()
+  await draft.press("Escape")
+  await headers.last().getByRole("button", { name: "Dark", exact: true }).last().click()
+  expect(await story.getAttribute("data-theme")).toBe("dark")
+  await row.click()
+  await page.keyboard.down("Space")
+  await page.mouse.move(650, 330)
+  await page.mouse.down()
+  await page.mouse.move(700, 360)
+  await page.mouse.up()
+  await page.keyboard.up("Space")
+  expect((await image.boundingBox())?.x).toBeCloseTo(start.x + 50)
+  expect(await story.locator(".region").count()).toBe(0)
+  await row.click()
+  await page
+    .locator(".viewport")
+    .dispatchEvent("wheel", { ctrlKey: true, clientX: 800, clientY: 345, deltaY: -500 })
+  const enlarged = await image.boundingBox()
+  if (!enlarged) throw new Error("Missing zoomed screenshot")
+  expect(enlarged.width / 320).toBeCloseTo(64)
+  expect((800 - enlarged.x) / enlarged.width).toBeCloseTo((800 - start.x) / start.width, 5)
+  expect((345 - enlarged.y) / enlarged.width).toBeCloseTo((345 - start.y) / start.width, 5)
+  const drag = async (x: number) => {
+    await page.mouse.move(x, 300)
+    await page.mouse.down()
+    await page.mouse.move(x + 110, 480, { steps: 5 })
+    await page.mouse.up()
+  }
+  await drag(715)
+  await page.locator(".crop img").waitFor()
+  await page.keyboard.press("c")
+  await draft.fill("Keep the tiny detail")
+  await draft.press("Enter")
+  await expect.poll(() => story.locator(".pin").count()).toBe(2)
+  const savedDetail = JSON.parse(
+    readFileSync(path.join(design, "comments.json"), "utf8"),
+  ).threads.at(-1).anchor
+  const { box, id } = savedDetail.detail
+  expect(savedDetail.theme).toBe("dark")
+  expect(box.x).toBe(Math.floor(((715 - enlarged.x) * 1440) / enlarged.width))
+  expect(box.width).toBeLessThan(10)
+  const like = page.getByRole("button", { name: "Like", exact: true })
+  await like.click()
+  await story.locator(".liked").waitFor()
+  await drag(937)
+  await like.click()
+  await expect.poll(() => story.locator(".liked").count()).toBe(2)
+  await page.reload()
+  await page.getByRole("button", { name: "Review" }).click()
+  await page.locator(".entry").filter({ hasText: "Keep the tiny detail" }).click()
+  await story.locator(".msg-text").filter({ hasText: "Keep the tiny detail" }).waitFor()
+  const outline = await story.locator(".region").boundingBox()
+  expect(outline?.x).toBeGreaterThan(340)
+  expect(outline?.width).toBeGreaterThan(100)
+  expect(await story.getAttribute("data-theme")).toBe("dark")
+  const detailViews = await mcpSession(project, [
+    { name: "comments", arguments: {} },
+    { name: "view", arguments: { path: anchor.path, detail: id } },
+    { name: "view", arguments: { path: anchor.path, detail: id, theme: "light" } },
+  ])
+  for (const view of detailViews.results.slice(0, 2)) {
+    expect(view?.content[0]?.text).toContain(id)
+    const result = Buffer.from(view?.content[1]?.data ?? "", "base64")
+    expect(result.readUInt32BE(16)).toBe(box.width)
+    expect(result.readUInt32BE(20)).toBe(box.height)
+  }
+  expect(detailViews.results[2]?.isError).toBe(true)
+  expect((await post("inspect", { path: "https://other.test/", theme: "light" })).status()).toBe(
+    400,
+  )
+  expect(
+    (
+      await post("inspect", {
+        path: anchor.path,
+        theme: "dark",
+        box: { x: -1, y: 0, width: 20, height: 30 },
+      })
+    ).status(),
+  ).toBe(400)
+  expect(
+    (
+      await page.request.post(`${base}/_atelier/api/inspect`, {
+        data: { path: anchor.path, theme: "dark" },
+      })
+    ).status(),
+  ).toBe(403)
 }
 
 const checkCanvasReview = async (base: string, file: string, html: string) => {

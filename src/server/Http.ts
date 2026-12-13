@@ -12,17 +12,20 @@ import { canvasDistDir } from "../root.ts"
 import {
   DropLink,
   FrameState,
+  Inspect,
   LogBatch,
   NewComment,
   OwnerReply,
+  type Project,
   Routes,
   SelectionBody,
   StudioAction,
   ThreadStatus,
 } from "../shared/contract.ts"
 import { outputs } from "../shared/rounds.ts"
-import { MAX_DROP_BYTES } from "./Capture.ts"
+import { Capture, MAX_DROP_BYTES } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
+import { saveDetail } from "./details.ts"
 import { injectStylesheet } from "./inject.ts"
 import { renderMarkdownPage } from "./markdown.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
@@ -101,6 +104,8 @@ export const HttpLive = HttpRouter.use((router) =>
     const root = yield* ProjectRoot
     const state = yield* ProjectState
     const studio = yield* StudioStore
+    const capture = yield* Capture
+    let inspecting = false
     const uploads = yield* Semaphore.make(1)
     const tools = yield* Tools
     const comments = yield* Comments
@@ -238,6 +243,41 @@ export const HttpLive = HttpRouter.use((router) =>
         Effect.catch((e) => Effect.succeed(jsonError(422, e.message))),
       )
 
+    const inspect = (input: Inspect) =>
+      Effect.gen(function* () {
+        const find = (project: Project) =>
+          project.references.flatMap((g) => g.items).find((r) => r.path === input.path)
+        const ref = find(yield* state.current)
+        const side = input.theme === "dark" ? ref?.capture?.dark : ref?.capture
+        if (
+          !ref?.url ||
+          ref.kind !== "link" ||
+          !ref.capture?.dark ||
+          ref.capture.original ||
+          !side?.png ||
+          side.status !== "ok"
+        )
+          return jsonError(400, "Choose an available website capture.")
+        const result = yield* capture.inspect(ref.url, input)
+        if (!result) return HttpServerResponse.empty({ status: 204 })
+        if (find(yield* state.current)?.url !== ref.url)
+          return jsonError(409, "The website reference changed.")
+        const { detail } = result
+        const entry = {
+          path: input.path,
+          theme: input.theme,
+          url: ref.url,
+          created: Date.now(),
+          detail,
+        }
+        yield* saveDetail(design, entry, result).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+        )
+        if (detail.motion) yield* state.addRecording(entry)
+        yield* log.event("capture.detail", { path: input.path, theme: input.theme, detail })
+        return HttpServerResponse.jsonUnsafe(detail)
+      }).pipe(Effect.catch((e) => Effect.succeed(jsonError(422, e.message))))
+
     const handle = (request: HttpServerRequest.HttpServerRequest) =>
       Effect.gen(function* () {
         const headers = request.headers as Record<string, string | undefined>
@@ -283,6 +323,19 @@ export const HttpLive = HttpRouter.use((router) =>
           p !== Routes.tool
         ) {
           return jsonError(403, "Origin not allowed")
+        }
+        if (method === "POST" && p === Routes.inspect) {
+          const body = yield* decodeJson(request, Inspect)
+          if (body._tag === "None") return jsonError(400, "Expected a website path and theme.")
+          if (inspecting) return jsonError(409, "Finish the open inspector first.")
+          inspecting = true
+          return yield* inspect(body.value).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                inspecting = false
+              }),
+            ),
+          )
         }
         if (method === "POST" && p === Routes.studio) {
           const body = yield* decodeJson(request, StudioAction)

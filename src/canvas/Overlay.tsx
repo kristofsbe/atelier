@@ -13,6 +13,8 @@ import {
 import type { Anchor, Box, ElementAnchor, Theme, Thread } from "../shared/contract.ts"
 import * as Camera from "./camera.ts"
 import * as Comments from "./comments.ts"
+import { RegionOutline } from "./Detail.tsx"
+import { selectItem } from "./selection.ts"
 import {
   composingAtom,
   openThreadAtom,
@@ -124,7 +126,13 @@ const Popover = ({ children }: { children: ReactNode }) => {
       )
       const dy = Math.max(
         (viewport?.top ?? 0) + 12 - r.top,
-        Math.min(0, window.innerHeight - 84 - r.bottom),
+        Math.min(
+          0,
+          window.innerHeight -
+            (document.querySelector(".review-bar")?.clientHeight ?? 50) -
+            34 -
+            r.bottom,
+        ),
       )
       if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) Camera.panBy(dx, dy)
     }
@@ -220,13 +228,22 @@ export const Overlay = ({ path, place, theme }: OverlayProps) => {
   const selected = selection && matches(selection.anchor) ? selection.anchor : null
   return (
     <>
-      {selected?.kind === "item" ? <div className="item-selected" /> : null}
+      {selected?.kind === "item" ? (
+        selected.detail ? (
+          <RegionOutline box={selected.detail.box} detail={selected.detail} />
+        ) : (
+          <div className="item-selected" />
+        )
+      ) : null}
       {project?.studio?.feedback
         .filter((f) => matches(f.anchor))
         .map((f) => {
           const spot = spotOf(f.anchor, place)
           return (
-            <At key={f.anchor.kind === "item" ? "whole" : f.anchor.selector} spot={spot}>
+            <At
+              key={f.anchor.kind === "item" ? (f.anchor.detail?.id ?? "whole") : f.anchor.selector}
+              spot={spot}
+            >
               <div
                 className={
                   f.picked ? "mark picked" : f.verdict === "like" ? "mark liked" : "mark rejected"
@@ -249,7 +266,12 @@ export const Overlay = ({ path, place, theme }: OverlayProps) => {
               tabIndex={-1}
               title={spot.moved ? "moved?" : `#${thread.number}`}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setOpen(isOpen ? null : thread.id)}
+              onClick={() => {
+                const a = thread.anchor
+                if (!isOpen && a.kind === "item" && a.detail)
+                  selectItem(a.path, a.point, a.theme, a.detail)
+                setOpen(isOpen ? null : thread.id)
+              }}
             >
               {thread.number}
             </button>

@@ -16,8 +16,9 @@ import {
 } from "effect"
 import { type FileVersion, type ScanResult, scanProject } from "../project/model.ts"
 import { DESIGN_DIR, isRuntimePath, isTempFile } from "../project/paths.ts"
-import type { FrameState, Project, Styles as StylesState } from "../shared/contract.ts"
+import type { FrameState, Project, Recording, Styles as StylesState } from "../shared/contract.ts"
 import { Comments } from "./Comments.ts"
+import { recordingsIn } from "./details.ts"
 import { LinkCaptures } from "./LinkCaptures.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
@@ -37,6 +38,7 @@ export class ProjectState extends Context.Service<
     /** Rescan now (after the server changes files itself, and in tests). */
     readonly refresh: Effect.Effect<void>
     /** Re-publish without rescanning (comments or captures changed in memory). */
+    readonly addRecording: (r: Recording) => Effect.Effect<void>
     readonly republish: Effect.Effect<void>
   }
 >()("atelier/server/ProjectState") {
@@ -53,6 +55,7 @@ export class ProjectState extends Context.Service<
       const log = yield* SessionLog
       const design = path.join(root, DESIGN_DIR)
 
+      const recordings = yield* recordingsIn(design)
       const timedStyles = (
         mode: "full" | "incremental",
         run: Effect.Effect<StylesState>,
@@ -86,7 +89,8 @@ export class ProjectState extends Context.Service<
             ...g,
             items: g.items.map((r) => {
               const c = caps.get(r.path)
-              return c ? { ...r, capture: c } : r
+              const saved = recordings.filter((v) => v.path === r.path && v.url === r.url)
+              return c ? { ...r, capture: c, ...(saved.length ? { recordings: saved } : {}) } : r
             }),
           }))
           return {
@@ -193,6 +197,13 @@ export class ProjectState extends Context.Service<
           ),
         frameStates: Ref.get(frameStates),
         refresh: lock.withPermit(refresh),
+        addRecording: (r) =>
+          lock.withPermit(
+            Effect.gen(function* () {
+              recordings.unshift(r)
+              yield* republish
+            }),
+          ),
         republish: lock.withPermit(republish),
       })
     }),

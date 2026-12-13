@@ -1,7 +1,9 @@
 import { useAtom, useAtomValue } from "@effect/atom-react"
 import type { Project, Studio } from "../shared/contract.ts"
 import { sameTarget } from "../shared/contract.ts"
+import { designUrl } from "../shared/paths.ts"
 import { labelOf } from "../shared/rounds.ts"
+import { DetailPreview } from "./Detail.tsx"
 import { anchorNow, clear, selectItem, selectionParent, selectParent } from "./selection.ts"
 import {
   composingAtom,
@@ -16,6 +18,9 @@ export const ReviewBar = ({ studio, project }: { studio: Studio; project: Projec
   const selected = useAtomValue(selectionAtom)
   if (!selected) return null
   const { anchor } = selected
+  const ref = project.references.flatMap((g) => g.items).find((r) => r.path === anchor.path)
+  const capture =
+    anchor.kind === "item" && anchor.theme === "dark" ? ref?.capture?.dark : ref?.capture
   const f = studio.feedback.find((f) => sameTarget(f.anchor, anchor))
   const change = (verdict: "like" | "dislike" | "pick") => {
     const current = anchorNow()
@@ -33,9 +38,16 @@ export const ReviewBar = ({ studio, project }: { studio: Studio; project: Projec
   }
   return (
     <div className="review-bar ui">
-      <strong title={anchor.path}>
-        {anchor.kind === "item" ? labelOf(anchor, project) : selected.name}
-      </strong>
+      {anchor.kind === "item" && anchor.detail ? (
+        <DetailPreview
+          anchor={anchor}
+          src={capture?.png && ref ? designUrl(capture.png, ref.version) : undefined}
+        />
+      ) : (
+        <strong title={anchor.path}>
+          {anchor.kind === "item" ? labelOf(anchor, project) : selected.name}
+        </strong>
+      )}
       {anchor.kind === "element" && selectionParent() ? (
         <button type="button" onClick={selectParent} title="Select the enclosing group or section">
           ↑ Parent

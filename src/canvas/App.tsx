@@ -77,6 +77,7 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
     tutorial && (waiting || (!visible && empty && panel !== "System" && panel !== "Review"))
   const title = visible ? roundTitle(visible) : panel
   const wasEmpty = useRef(!project.boards.length)
+  const keepCamera = useRef(false)
   const pendingFit = useRef<number | undefined>(undefined)
   const zoom = (factor: number) => {
     const rect = document.querySelector(".viewport")?.getBoundingClientRect()
@@ -98,11 +99,19 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
       )
         dismiss()
     }
+    const revealReference = () =>
+      setPanel((current) => {
+        if (current === "plan" || current === "synthesize") return current
+        if (current !== "Brief") keepCamera.current = true
+        return "Brief"
+      })
+    window.addEventListener("atelier:reference", revealReference)
     window.addEventListener("atelier:show", dismiss)
     window.addEventListener("keydown", key)
     const vp = document.querySelector(".viewport")
     vp?.addEventListener("wheel", dismiss)
     return () => {
+      window.removeEventListener("atelier:reference", revealReference)
       window.removeEventListener("atelier:show", dismiss)
       window.removeEventListener("keydown", key)
       vp?.removeEventListener("wheel", dismiss)
@@ -160,6 +169,10 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
   latestFit.current = fit
   // biome-ignore lint/correctness/useExhaustiveDependencies: layout identifies the active comparison
   useEffect(() => {
+    if (keepCamera.current) {
+      keepCamera.current = false
+      return
+    }
     if (panel === "Review") return
     pendingFit.current = window.setTimeout(() => latestFit.current(), 90)
     return () => window.clearTimeout(pendingFit.current)

@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom"
 import {
   type Anchor,
+  cardBox,
   type ItemAnchor,
   type Round,
   Routes,
@@ -11,6 +12,7 @@ import { anchorTheme } from "../shared/rounds.ts"
 import * as Camera from "./camera.ts"
 import { clear, resolve, selectElement, selectItem } from "./selection.ts"
 import {
+  activateReference,
   openThreadAtom,
   type PageMode,
   pageModesAtom,
@@ -58,7 +60,12 @@ const showPage = (path: string, mode: PageMode) => {
   flushSync(() => registry.update(pageModesAtom, (modes) => new Map(modes).set(path, mode)))
 }
 
+export const focusCanvas = () =>
+  document.querySelector<HTMLElement>(".viewport")?.focus({ preventScroll: true })
+
 export const switchPage = (path: string, mode: PageMode) => {
+  focusCanvas()
+  activateReference(path)
   const before = pageRect(path)
   if (!before) return
   const restore = readingZoom.get(path)
@@ -91,7 +98,16 @@ export const focusPaths = (
     })
   return true
 }
+export const focusReference = (path: string) => {
+  focusCanvas()
+  activateReference(path)
+  clear()
+  registry.set(openThreadAtom, null)
+  focusPaths([path])
+}
+
 export const visit = (a: Anchor, thread?: Thread) => {
+  focusCanvas()
   const project = registry.get(projectAtom)
   const theme = project && anchorTheme(a, project)
   if (theme) {
@@ -128,8 +144,13 @@ export const visit = (a: Anchor, thread?: Thread) => {
       toast("The element moved. Showing its original position.")
     }
   } else {
-    focusPaths([a.path], false, a.point)
-    selectItem(a.path, a.point, theme ?? undefined)
+    if (a.path.startsWith("references/")) activateReference(a.path)
+    if (a.detail) {
+      const r = Camera.rectOf(item)
+      const b = cardBox(a.detail.box)
+      Camera.focusDetail({ x: r.x + b.x, y: r.y + b.y, w: b.width, h: b.height })
+    } else focusPaths([a.path], false, a.point)
+    selectItem(a.path, a.point, theme ?? undefined, a.detail)
   }
   if (thread) {
     if (thread.status === "resolved") registry.set(showResolvedAtom, true)

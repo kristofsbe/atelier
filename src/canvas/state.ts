@@ -64,6 +64,12 @@ export const nowAtom = Atom.make((get) => {
   return Date.now()
 })
 
+export const activeReferenceAtom = Atom.keepAlive(Atom.make<{ path: string } | null>(null))
+export const activateReference = (path: string) => {
+  window.dispatchEvent(new Event("atelier:show"))
+  registry.set(activeReferenceAtom, { path })
+}
+
 export type PageMode = Theme | "compare"
 export const pageModesAtom = Atom.keepAlive(Atom.make(new Map<string, PageMode>()))
 export const pageMode = (item: Reference, modes: ReadonlyMap<string, PageMode>): PageMode => {

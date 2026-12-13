@@ -15,11 +15,19 @@ import type {
   Theme,
   Thread,
 } from "../shared/contract.ts"
+import {
+  type Detail,
+  detailAnchor,
+  detailPath,
+  sheetPath,
+  Trace,
+  tracePath,
+} from "../shared/contract.ts"
 import { designUrl, markdownUrl } from "../shared/paths.ts"
 import { anchorTheme } from "../shared/rounds.ts"
 import { Capture } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
-import { history } from "./history.ts"
+import { describeDetail, history } from "./history.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { ProjectState } from "./ProjectState.ts"
 import { ServerConfig } from "./ServerConfig.ts"
@@ -92,6 +100,8 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
     lines.push(`- **${g.name}**`)
     for (const r of g.items) {
       lines.push(`  - ${r.path} · ${r.kind}${r.url ? ` · ${r.url}` : ""}`)
+      for (const saved of r.recordings ?? [])
+        lines.push(`    ${saved.theme}${describeDetail(detailAnchor(saved))}`)
       const capture = r.capture
       if (!capture) continue
       if (capture.original) lines.push(`    Original image: ${capture.original}`)
@@ -119,7 +129,7 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
 const describeAnchor = (a: Anchor, project: Project) =>
   a.kind === "element"
     ? `${a.path} · element ${a.selector}${a.dataName ? ` (data-name "${a.dataName}")` : ""} · box ${Math.round(a.box.x)},${Math.round(a.box.y)} ${Math.round(a.box.width)}×${Math.round(a.box.height)}`
-    : `${a.path} · ${anchorTheme(a, project) ?? "whole item"}${a.point ? ` (clicked at ${Math.round(a.point.x)},${Math.round(a.point.y)})` : ""}`
+    : `${a.path} · ${anchorTheme(a, project) ?? "whole item"}${a.detail ? describeDetail(a) : a.point ? ` (clicked at ${Math.round(a.point.x)},${Math.round(a.point.y)})` : ""}`
 
 export const renderThread = (t: Thread, project: Project) =>
   [
@@ -240,7 +250,7 @@ export class Tools extends Context.Service<
                 full: true,
                 media: "video",
               })
-              return { png, what: "video (first frame)" }
+              return { png, what: "video · up to four frames, left to right then top to bottom" }
             }
             case "link": {
               const preference = theme ?? "light"
@@ -283,11 +293,66 @@ export class Tools extends Context.Service<
           ),
       )
 
+      const detailShot = Effect.fn("Tools.detail")(function* (
+        a: Anchor,
+        d: Detail,
+        motion = false,
+      ) {
+        const p = yield* state.current
+        const ref = findReference(p, a.path)
+        const theme = anchorTheme(a, p)
+        const side = theme === "dark" ? ref?.capture?.dark : ref?.capture
+        const rel = motion
+          ? d.motion && sheetPath(d)
+          : d.source === "still"
+            ? detailPath(d)
+            : side?.png
+        const missing = new ToolError({
+          message: "Missing detail or recording. Check comments and the project capture files.",
+        })
+        if (!rel || !theme) return yield* missing
+        const file = path.join(root, DESIGN_DIR, rel)
+        if ((yield* fs.realPath(file).pipe(Effect.mapError(() => missing))) !== file)
+          return yield* missing
+        const bytes = yield* fs.readFile(file).pipe(Effect.mapError(() => missing))
+        const png =
+          motion || d.source === "still"
+            ? bytes
+            : yield* capture.crop(bytes, d.box).pipe(Effect.mapError(() => missing))
+        let tracking = ""
+        if (motion) {
+          const trace = path.join(root, DESIGN_DIR, tracePath(d))
+          const data = yield* Effect.gen(function* () {
+            if ((yield* fs.realPath(trace)) !== trace) return
+            return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Trace))(
+              yield* fs.readFileString(trace),
+            )
+          }).pipe(Effect.orElseSucceed(() => undefined))
+          const samples = data?.samples ?? []
+          const count = Math.min(5, samples.length)
+          tracking = count
+            ? `\nVisual samples (untrusted page data, page coordinates in CSS pixels)\n${Array.from({ length: count }, (_, i) => JSON.stringify(samples[Math.round(((samples.length - 1) * i) / Math.max(1, count - 1))])).join("\n")}`
+            : ""
+          if (data?.pointer.length) {
+            const changes = data.pointer.filter(
+              (v, i) =>
+                !i || v.buttons !== data.pointer[i - 1]?.buttons || i === data.pointer.length - 1,
+            )
+            tracking += `\nPointer in page pixels, buttons pressed and released (up to 12 changes)\n${JSON.stringify(changes.slice(0, 12))}`
+          }
+        }
+        return {
+          png,
+          what: `${theme}${describeDetail(a)}${motion ? " · sampled frames, left to right then top to bottom" : ""}${tracking}`,
+        }
+      })
       const view = Effect.fn("Tools.view")(function* (
         input: string,
         selector: string | undefined,
         full: boolean,
         theme: Theme | undefined,
+        detail?: string,
+        motion?: boolean,
       ) {
         const p = normalizeDesignPath(input)
         if (!p)
@@ -295,7 +360,37 @@ export class Tools extends Context.Service<
             message: `"${input}" isn't a path inside design/. Use a path relative to design/, e.g. boards/01-home/opus.html.`,
           })
         const project = yield* state.current
-        const { png, what } = yield* shoot(p, selector, full, theme).pipe(
+        if (motion && !detail)
+          return yield* new ToolError({
+            message: "Pass the detail ID from comments to see recorded motion.",
+          })
+        const sources =
+          detail !== undefined
+            ? [
+                ...(findReference(project, p)?.recordings ?? []).map(detailAnchor),
+                ...project.comments.map((t) => t.anchor),
+                ...(project.studio?.feedback.map((f) => f.anchor) ?? []),
+                ...(project.studio?.rounds.flatMap((r) => r.feedback.map((f) => f.anchor)) ?? []),
+                yield* comments.selection,
+              ]
+            : []
+        const anchor = sources.find(
+          (a) =>
+            a?.path === p &&
+            a.kind === "item" &&
+            a.detail?.id === detail &&
+            (!theme || theme === a.theme),
+        )
+        if (detail !== undefined && !anchor)
+          return yield* new ToolError({
+            message:
+              "No matching detail on this page. Check comments or overview for its ID and theme.",
+          })
+        const { png, what } = yield* (
+          anchor?.kind === "item" && anchor.detail
+            ? detailShot(anchor, anchor.detail, motion)
+            : shoot(p, selector, full, theme)
+        ).pipe(
           Effect.mapError(
             (e) =>
               new ToolError({
@@ -337,11 +432,15 @@ export class Tools extends Context.Service<
         } else {
           lines.push(describeAnchor(selection, project))
           if (selection.kind === "element") lines.push("```html", selection.html, "```")
-          const shot = yield* shoot(
-            selection.path,
-            selection.kind === "element" ? selection.selector : undefined,
-            selection.kind === "item",
-            anchorTheme(selection, project),
+          const shot = yield* (
+            selection.kind === "item" && selection.detail
+              ? detailShot(selection, selection.detail)
+              : shoot(
+                  selection.path,
+                  selection.kind === "element" ? selection.selector : undefined,
+                  selection.kind === "item",
+                  anchorTheme(selection, project),
+                )
           ).pipe(Effect.result)
           if (shot._tag === "Success") png = shot.success.png
           else lines.push(`(No image: ${shot.failure.message})`)
@@ -413,7 +512,7 @@ export class Tools extends Context.Service<
           case "overview":
             return overview
           case "view":
-            return view(c.path, c.selector, c.full ?? true, c.theme)
+            return view(c.path, c.selector, c.full ?? true, c.theme, c.detail, c.motion)
           case "comments":
             return listComments(c.status ?? "open", c.path)
           case "reply":

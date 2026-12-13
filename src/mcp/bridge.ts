@@ -51,10 +51,16 @@ export const OverviewTool = Tool.make("overview", {
 
 export const ViewTool = Tool.make("view", {
   description:
-    "A PNG of a frame, system page or reference, rendered like the canvas shows it (path relative to design/, e.g. boards/01-home/opus.html). GIFs show up to four frames in reading order. Use selector (e.g. [data-name=hero]) to see one section at readable size.",
+    "A PNG of a frame, system page or reference, rendered like the canvas shows it (path relative to design/, e.g. boards/01-home/opus.html). GIFs and videos show up to four frames in reading order. Use selector (e.g. [data-name=hero]) to see one section at readable size.",
   parameters: Schema.Struct({
     path: Schema.String.annotate({
       description: "Path relative to design/, e.g. boards/01-home/opus.html",
+    }),
+    detail: Schema.optional(Schema.String).annotate({
+      description: "Website detail ID from comments or overview. Returns the selected crop.",
+    }),
+    motion: Schema.optional(Schema.Boolean).annotate({
+      description: "With a detail ID, show recorded frames in reading order.",
     }),
     theme: Schema.optional(Theme).annotate({
       description:
@@ -228,10 +234,12 @@ const Handlers = AtelierTools.toLayer(
           Effect.map((r) => r.text),
         ),
       overview: ({ project }) => run(project, { tool: "overview" }).pipe(Effect.map((r) => r.text)),
-      view: ({ path: p, selector, full, theme, project }) =>
+      view: ({ path: p, selector, full, theme, detail, motion, project }) =>
         run(project, {
           tool: "view",
           path: p,
+          ...(detail === undefined ? {} : { detail }),
+          ...(motion === undefined ? {} : { motion }),
           ...(theme === undefined ? {} : { theme }),
           ...(selector === undefined ? {} : { selector }),
           ...(full === undefined ? {} : { full }),

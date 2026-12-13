@@ -246,6 +246,15 @@
   color: var(--muted);
   font-size: 12px;
 }
+.reference-row {
+  border-radius: 9px;
+  margin: 5px -7px;
+  padding: 2px 7px 7px;
+}
+.reference-row[data-active="true"] {
+  background: #f2f0ff;
+  box-shadow: inset 0 0 0 1px #cec9fa;
+}
 .ui button.reference-entry {
   display: flex;
   width: 100%;
@@ -254,6 +263,10 @@
   text-align: left;
   padding: 8px 0;
   overflow-wrap: anywhere;
+}
+.ui button.reference-entry:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .reference-entry img {
   flex: none;
@@ -274,7 +287,7 @@
   border: 0;
   min-width: 0;
   padding: 0;
-  margin: -12px 0 8px 54px;
+  margin: 0 0 0 54px;
 }
 .ui .themes button {
   padding: 3px 8px;
@@ -562,4 +575,87 @@
 }
 .queue-button p {
   font-size: 12px;
+}
+.region,
+.crop {
+  overflow: hidden;
+}
+.region img,
+.crop img {
+  position: absolute;
+  display: block;
+}
+.crop {
+  position: relative;
+  margin: 3px;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.detail-meta {
+  display: grid;
+  margin: 0 10px;
+}
+.replay {
+  border: none;
+  border-radius: 12px;
+  padding: 8px 14px 14px;
+}
+.replay::backdrop {
+  background: #15152585;
+}
+.replay video {
+  display: block;
+  width: 100%;
+  background: #222;
+}
+
+.ui button.recording {
+  display: grid;
+  padding: 5px 8px;
+  margin: 4px 0 0 54px;
+  text-align: left;
+  white-space: normal;
+  max-width: calc(100% - 54px);
+}
+.film {
+  position: relative;
+  overflow: hidden;
+  margin: auto;
+}
+.track {
+  position: absolute;
+  outline: 2px solid #9682ff;
+  pointer-events: none;
+}
+.replay {
+  min-width: min(470px, 85vw);
+  max-width: 90vw;
+}
+.replay pre {
+  font-size: 12px;
+  max-height: 17vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 80vw;
+}
+.replay details {
+  margin-top: 8px;
+  cursor: pointer;
+}
+
+.film .cursor {
+  position: absolute;
+  pointer-events: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid white;
+  box-shadow: 0 0 2px #151525;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #5246ca;
+}
+.film .cursor.pressed {
+  background: #ff7147;
+  box-shadow: 0 0 0 6px #ff714750;
 }

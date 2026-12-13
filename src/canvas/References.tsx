@@ -3,11 +3,13 @@ import type { MouseEvent } from "react"
 import type { CaptureVariant, Reference, ReferenceGroup, Theme } from "../shared/contract.ts"
 import { designUrl, markdownUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
 import * as Camera from "./camera.ts"
+import { InspectButton, RegionOutline, useRegion } from "./Detail.tsx"
 import { DocView } from "./DocView.tsx"
 import { Overlay } from "./Overlay.tsx"
 import * as Selection from "./selection.ts"
-import { pageMode, pageModesAtom } from "./state.ts"
-import { focusPaths } from "./studio.ts"
+import { activateReference, pageMode, pageModesAtom } from "./state.ts"
+import { focusCanvas } from "./studio.ts"
+import { Themes } from "./Themes.tsx"
 
 const COLUMN = 320
 
@@ -42,7 +44,7 @@ const Content = ({ item, capture }: { item: Reference; capture: CaptureVariant |
     case "image":
       return <img src={src} alt={item.name} draggable={false} />
     case "video":
-      return <video src={src} ref={playMuted} muted loop autoPlay playsInline />
+      return <video src={src} ref={playMuted} muted loop autoPlay playsInline controls />
     case "note":
       return (
         <DocView
@@ -78,6 +80,71 @@ const select = (path: string, theme?: Theme) => (e: MouseEvent<HTMLDivElement>) 
   )
 }
 
+const Side = ({
+  item,
+  theme,
+  visible,
+  capture,
+  compare,
+}: {
+  item: Reference
+  theme: Theme | undefined
+  visible: boolean
+  capture: CaptureVariant | undefined
+  compare: boolean
+}) => {
+  const { box, events } = useRegion(item.path, theme)
+  return (
+    <div
+      hidden={!visible}
+      onPointerDownCapture={(e) => {
+        if (
+          e.button === 0 &&
+          !(e.target as Element).closest(".pop") &&
+          !e.currentTarget.closest(".space")
+        ) {
+          focusCanvas()
+          activateReference(item.path)
+          window.dispatchEvent(new Event("atelier:reference"))
+        }
+      }}
+    >
+      {item.kind === "link" && visible ? (
+        <div className="page-head">
+          <div className="page-actions ui">
+            <button
+              type="button"
+              className="page-label"
+              title={item.url ?? item.path}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => activateReference(item.path)}
+            >
+              <span>{referenceLabel(item)}</span>
+              {compare ? <strong>{theme === "light" ? "Light" : "Dark"}</strong> : null}
+            </button>
+            {theme && capture?.status === "ok" ? (
+              <InspectButton path={item.path} theme={theme} />
+            ) : null}
+            <Themes item={item} canvas />
+          </div>
+        </div>
+      ) : null}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: keys are handled canvas-wide */}
+      <div
+        className="ref"
+        data-path={visible ? item.path : undefined}
+        data-theme={theme}
+        {...events}
+        onClick={theme ? undefined : select(item.path)}
+      >
+        <Content item={item} capture={capture} />
+        {box ? <RegionOutline box={box} /> : null}
+        {visible ? <Overlay path={item.path} theme={theme} /> : null}
+      </div>
+    </div>
+  )
+}
+
 const ReferenceCard = ({ item }: { item: Reference }) => {
   const mode = pageMode(item, useAtomValue(pageModesAtom))
   const themes: (Theme | undefined)[] = item.capture?.dark ? ["light", "dark"] : [undefined]
@@ -89,29 +156,14 @@ const ReferenceCard = ({ item }: { item: Reference }) => {
         // Preload the other image so switching and Review can measure it synchronously.
         if (!visible && !capture?.png) return null
         return (
-          <div key={theme ?? "item"} hidden={!visible}>
-            {item.kind === "link" && visible ? (
-              <button
-                type="button"
-                className="page-label"
-                title={item.url ?? item.path}
-                onClick={() => focusPaths([item.path])}
-              >
-                <span>{referenceLabel(item)}</span>
-                {theme ? <strong>{theme === "light" ? "Light" : "Dark"}</strong> : null}
-              </button>
-            ) : null}
-            {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: keys are handled canvas-wide */}
-            <div
-              className="ref"
-              data-path={visible ? item.path : undefined}
-              data-theme={theme}
-              onClick={theme && capture?.status !== "ok" ? undefined : select(item.path, theme)}
-            >
-              <Content item={item} capture={capture} />
-              {visible ? <Overlay path={item.path} theme={theme} /> : null}
-            </div>
-          </div>
+          <Side
+            key={theme ?? "item"}
+            item={item}
+            theme={theme}
+            visible={visible}
+            capture={capture}
+            compare={mode === "compare"}
+          />
         )
       })}
     </div>

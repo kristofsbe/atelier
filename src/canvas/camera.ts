@@ -9,7 +9,7 @@ export interface Rect {
 }
 
 const MIN_ZOOM = 0.02
-const MAX_ZOOM = 4
+const MAX_ZOOM = 64
 /** Labels keep a constant screen size, down to this zoom. */
 const LABEL_MIN_ZOOM = 0.1
 
@@ -68,6 +68,7 @@ const settled = () => {
 const apply = (persist: boolean) => {
   if (!world) return
   world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`
+  world.style.setProperty("--z", String(cam.z))
   world.style.setProperty("--s", String(1 / Math.max(cam.z, LABEL_MIN_ZOOM)))
   if (persist) {
     moved = true
@@ -155,6 +156,18 @@ export const focus = (
   // Keep the target above the review bar, even for a point on the very last line.
   if (options.point) offset = Math.min(offset, vh / 2 - options.point.y * cam.z)
   cam.y = top + offset - r.y * cam.z
+  apply(true)
+}
+
+/** Leave space for the comment and preview beside a focused detail. */
+export const focusDetail = (r: Rect) => {
+  if (!viewport) return
+  const w = viewport.clientWidth
+  const h = viewport.clientHeight
+  const reserve = Math.min(330, w * 0.4)
+  cam.z = clampZoom(Math.min((w - reserve - 64) / r.w, (h - 240) / r.h))
+  cam.x = (w + reserve) / 2 - (r.x + r.w / 2) * cam.z
+  cam.y = (h - 72) / 2 - (r.y + r.h / 2) * cam.z
   apply(true)
 }
 

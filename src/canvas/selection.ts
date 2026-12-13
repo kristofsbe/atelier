@@ -4,6 +4,7 @@
 import {
   type Anchor,
   type Box,
+  type Detail,
   type ElementAnchor,
   Routes,
   type Theme,
@@ -180,7 +181,9 @@ const set = (next: Current | null) => {
     log("select", {
       kind: a.kind,
       path: a.path,
-      ...(a.kind === "element" ? { selector: a.selector } : { point: a.point, theme: a.theme }),
+      ...(a.kind === "element"
+        ? { selector: a.selector }
+        : { point: a.point, theme: a.theme, detail: a.detail }),
     })
   }
 }
@@ -201,9 +204,23 @@ export const selectParent = () => {
   if (current?.container && parent) selectElement(current.anchor.path, current.container, parent)
 }
 
-export const selectItem = (path: string, point: { x: number; y: number } | null, theme?: Theme) => {
+export const selectItem = (
+  path: string,
+  point: { x: number; y: number } | null,
+  theme?: Theme,
+  detail?: Detail,
+) => {
   const name = path.slice(path.lastIndexOf("/") + 1)
-  set({ anchor: { kind: "item", path, point, ...(theme ? { theme } : {}) }, name })
+  set({
+    anchor: {
+      kind: "item",
+      path,
+      point,
+      ...(detail ? { detail } : {}),
+      ...(theme ? { theme } : {}),
+    },
+    name,
+  })
 }
 
 export const clear = () => {

@@ -15,6 +15,7 @@ body {
 }
 
 .viewport {
+  outline: none;
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -251,27 +252,47 @@ body {
   color: #888;
 }
 
-.page-label {
-  /* Keep the same space in the grid and the text close to the image at reading zoom. */
-  --height: min(36px, 30px * var(--s, 1));
+.page-head {
+  position: relative;
+  height: 36px;
+}
+.page-actions {
+  --ratio: max(1.25, var(--z));
+  position: absolute;
+  bottom: 0;
   display: flex;
-  align-items: center;
-  gap: 0.6em;
-  width: 320px;
-  height: var(--height);
-  margin-top: calc(36px - var(--height));
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  font: inherit;
-  font-size: min(18px, 13px * var(--s, 1));
-  font-weight: 600;
-  color: #555;
+  width: calc(320px * var(--ratio));
+  transform: scale(calc(1 / var(--ratio)));
+  transform-origin: bottom left;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 5px;
+}
+.page-actions button.page-label {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 3px 0;
+}
+.page-actions .themes {
+  flex-wrap: nowrap;
+  margin: 0;
+  border-radius: 8px;
+  background: white;
+  padding: 2px;
+  box-shadow: 0 1px 3px #201c421a;
+}
+.page-actions button.inspect {
+  background: white;
+  font-size: 12px;
+  padding: 5px 8px;
+  box-shadow: 0 1px 3px #201c421a;
+}
+.viewport:not(.space) .shot {
+  cursor: crosshair;
 }
 .capture-placeholder {
   height: 220px;

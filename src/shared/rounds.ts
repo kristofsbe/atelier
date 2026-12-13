@@ -29,7 +29,12 @@ export const anchorTheme = (a: Anchor, project: Project) => {
 
 export const labelOf = (a: Anchor, project: Project) => {
   const theme = anchorTheme(a, project)
-  if (theme) return theme === "light" ? "Light" : "Dark"
+  if (theme) {
+    const name = theme === "light" ? "Light" : "Dark"
+    if (a.kind !== "item" || !a.detail) return name
+    const { box, motion } = a.detail
+    return `${name} · ${motion ? "Motion" : "Detail"} · ${box.x}, ${box.y} · ${box.width}×${box.height}`
+  }
   return a.kind === "element"
     ? a.dataName || (a.html.match(/^<(\w+)[^>]*>([^<]{1,60})</)?.[2] ?? a.selector)
     : a.path.endsWith(".html")

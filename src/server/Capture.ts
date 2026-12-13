@@ -1,8 +1,15 @@
 // Screenshots for `view` (SPEC §5): one headless system Chrome (playwright-core, channel "chrome"), launched on first use.
 import { Context, Effect, Layer, Schema } from "effect"
 import { type Browser, chromium, type Response } from "playwright-core"
-import type { LinkFacts, Theme } from "../shared/contract.ts"
+import {
+  type Box,
+  type Inspect,
+  type LinkFacts,
+  PAGE_WIDTH,
+  type Theme,
+} from "../shared/contract.ts"
 import { GIF_PREVIEW } from "./gif.ts"
+import { type Inspection, inspectLive } from "./inspect.ts"
 import { LINK_FACTS_SCRIPT } from "./linkFacts.ts"
 
 export class CaptureError extends Schema.TaggedError<CaptureError>()("CaptureError", {
@@ -10,7 +17,7 @@ export class CaptureError extends Schema.TaggedError<CaptureError>()("CaptureErr
 }) {}
 
 export const MAX_DROP_BYTES = 300_000_000
-export const MAX_WIDTH = 1440
+export const MAX_WIDTH = PAGE_WIDTH
 export const MAX_HEIGHT = 6000
 
 export interface Shot {
@@ -53,6 +60,11 @@ export interface LinkShot {
 export class Capture extends Context.Service<
   Capture,
   {
+    readonly inspect: (
+      url: string,
+      input: Inspect,
+    ) => Effect.Effect<Inspection | null, CaptureError>
+    readonly crop: (png: Uint8Array, box: Box) => Effect.Effect<Uint8Array, CaptureError>
     readonly screenshot: (shot: Shot) => Effect.Effect<Uint8Array, CaptureError>
     /** A web page for a link reference: https only, JS on, a fresh isolated context, full page (max 1440×6000) + measured facts. */
     readonly link: (url: string, theme: Theme) => Effect.Effect<LinkShot, CaptureError>
@@ -83,7 +95,7 @@ export class Capture extends Context.Service<
             const width = Math.min(Math.max(shot.width, 200), MAX_WIDTH)
             const context = await b.newContext({
               viewport: { width, height: Math.max(shot.height, 200) },
-              javaScriptEnabled: false,
+              javaScriptEnabled: shot.media === "video",
             })
             try {
               const page = await context.newPage()
@@ -92,22 +104,49 @@ export class Capture extends Context.Service<
                 if (!response?.ok()) throw new Error("Cannot open local GIF")
                 return Buffer.from(await page.evaluate<string>(GIF_PREVIEW), "base64")
               }
+              if (shot.media === "video") {
+                // A local, same-origin document lets Chrome sample decoded frames without sending the file over CDP.
+                const viewer = new URL("/_atelier/video-preview", shot.url).href
+                await page.route(viewer, (r) =>
+                  r.fulfill({
+                    contentType: "text/html",
+                    body: `<video muted preload="auto" src="${shot.url}"></video>`,
+                  }),
+                )
+                await page.goto(viewer, { waitUntil: "load", timeout: 20000 })
+                await page.waitForFunction(
+                  "document.querySelector('video').readyState >= 2",
+                  undefined,
+                  { timeout: 10000, polling: 50 },
+                )
+                const data = await page.evaluate<string>(`(async()=>{
+                  const video=document.querySelector('video')
+                  video.pause()
+                  const seek=time=>Promise.race([
+                    new Promise(resolve=>{video.onseeked=resolve;video.currentTime=time}),
+                    new Promise(resolve=>setTimeout(resolve,1500))
+                  ])
+                  if(!Number.isFinite(video.duration))await seek(1e8)
+                  const count=Number.isFinite(video.duration) && video.duration>0 ? 4 : 1
+                  const scale=Math.min(1,720/video.videoWidth,720/video.videoHeight)
+                  const w=Math.max(1,Math.round(video.videoWidth*scale)),h=Math.max(1,Math.round(video.videoHeight*scale))
+                  const canvas=document.createElement('canvas')
+                  canvas.width=w*Math.min(count,2)
+                  canvas.height=h*Math.min(count,2)
+                  for(let i=0;i<count;i++){
+                    await seek(count===1?0:i*video.duration/count)
+                    canvas.getContext("2d").drawImage(video,(i%2)*w,Math.floor(i/2)*h,w,h)
+                  }
+                  return canvas.toDataURL().split(",")[1]
+                })()`)
+                return Buffer.from(data, "base64")
+              }
               if (shot.media) {
-                const tag =
-                  shot.media === "img"
-                    ? `<img src="${shot.url}" style="display:block;max-width:${MAX_WIDTH}px;max-height:${MAX_HEIGHT}px">`
-                    : `<video src="${shot.url}" muted preload="auto" style="display:block;max-width:${MAX_WIDTH}px"></video>`
+                const tag = `<img src="${shot.url}" style="display:block;max-width:${MAX_WIDTH}px;max-height:${MAX_HEIGHT}px">`
                 await page.setContent(`<body style="margin:0;background:#fff">${tag}</body>`, {
                   waitUntil: "load",
                   timeout: 20_000,
                 })
-                if (shot.media === "video") {
-                  await page.waitForFunction(
-                    "document.querySelector('video').readyState >= 2",
-                    undefined,
-                    { timeout: 10_000 },
-                  )
-                }
                 return new Uint8Array(
                   await page.locator(shot.media).screenshot({ timeout: 10_000 }),
                 )
@@ -187,7 +226,35 @@ export class Capture extends Context.Service<
           catch: (e) => new CaptureError({ message: `Couldn't capture ${url}: ${message(e)}` }),
         })
 
-      return Capture.of({ screenshot, link })
+      const inspect = (url: string, input: Inspect) =>
+        Effect.tryPromise({
+          try: async (signal) => inspectLive(await getBrowser(), url, input, signal),
+          catch: (e) => new CaptureError({ message: `Live inspection ended. ${message(e)}` }),
+        })
+      const crop = (png: Uint8Array, box: Box) =>
+        Effect.tryPromise({
+          try: async () => {
+            const page = await (await getBrowser()).newPage()
+            try {
+              const data = await page.evaluate<string>(`(async()=>{
+              const img=new Image()
+              img.src="data:image/png;base64,${Buffer.from(png).toString("base64")}"
+              await img.decode()
+              const {x,y,width,height}=${JSON.stringify(box)}
+              const canvas=document.createElement("canvas")
+              canvas.width=width
+              canvas.height=height
+              canvas.getContext("2d").drawImage(img,-x,-y)
+              return canvas.toDataURL().split(",")[1]
+            })()`)
+              return Buffer.from(data, "base64")
+            } finally {
+              await page.close()
+            }
+          },
+          catch: () => new CaptureError({ message: "Unable to crop this website screenshot." }),
+        })
+      return Capture.of({ screenshot, link, inspect, crop })
     }),
   )
 }

@@ -1,11 +1,31 @@
-import type { Feedback, Project } from "../shared/contract.ts"
+import {
+  type Anchor,
+  type Feedback,
+  motionPath,
+  type Project,
+  tracePath,
+} from "../shared/contract.ts"
 import { anchorTheme, roundTitle } from "../shared/rounds.ts"
 import { invalidStudio } from "./Studio.ts"
+
+export const describeDetail = (a: Anchor) => {
+  if (a.kind !== "item" || !a.detail) return ""
+  const { box, id, motion, element } = a.detail
+  const region = (b: typeof box) => `${b.x},${b.y} ${b.width}×${b.height}`
+  const params = { path: a.path, detail: id }
+  return (
+    ` · detail at ${region(box)} in page pixels · view(${JSON.stringify(params)})` +
+    (element ? ` · element ${element}` : "") +
+    (motion
+      ? ` · ${motion.fromStart ? "first visit " : ""}motion ${motion.ms} ms at ${region(motion.box)} · view(${JSON.stringify({ ...params, motion: true })}) for sampled frames · ${motionPath(a.detail)} · tracking ${tracePath(a.detail)}`
+      : "")
+  )
+}
 
 const reviews = (p: Project, feedback: readonly Feedback[]) =>
   feedback.map(
     ({ anchor, verdict, picked }) =>
-      `- ${picked ? (verdict ? "PICK " : "PICK") : ""}${verdict ?? ""} · ${anchor.path} · ${anchor.kind === "element" ? anchor.selector : (anchorTheme(anchor, p) ?? "whole item")}`,
+      `- ${picked ? (verdict ? "PICK " : "PICK") : ""}${verdict ?? ""} · ${anchor.path} · ${anchor.kind === "element" ? anchor.selector : (anchorTheme(anchor, p) ?? "whole item")}${describeDetail(anchor)}`,
   )
 
 export const history = (p: Project) => {

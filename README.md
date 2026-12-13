@@ -30,7 +30,7 @@ In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools*
 
 ## Go from a brief to a system
 
-1. **Brief** — describe the project, audience and constraints. Save the brief or queue it with your first round. Upload or drop files, paste an image or GIF, or paste an HTTPS URL outside a text field. You can also enter a URL and click **Capture**. Websites get a screenshot and a font and colour summary. GIFs play on the canvas. Agents see up to four frames together. Add a screenshot if a site blocks Chrome. Click a reference to leave feedback.
+1. **Brief** — describe the project, audience and constraints. Save the brief or queue it with your first round. Upload or drop files, paste an image or GIF, or paste an HTTPS URL outside a text field. You can also enter a URL and click **Capture**. Websites get a screenshot and a font and colour summary. GIFs play on the canvas. Imported videos have pause and seek controls. Agents see up to four frames together for either format. Add a screenshot if a site blocks Chrome. Click a reference to leave feedback.
 2. **Plan first round** — choose one to four directions, edit the suggestions, and click **Queue round**. Atelier assigns distinct destinations. Click **Copy coordinator instruction** and paste it into T3 in the project folder. Alternatively, use **Copy job** for individual threads to choose a specific provider for each direction. You can run them in parallel.
 3. **Rounds** — watch saves arrive. **Queued** means available. **Claimed** means an MCP worker reserved the job. **Finished** means it reported completion and the files exist. Atelier runs no model or shell command itself. If a worker stops, stop its thread first, then **Release claim** and copy the job again. Existing files stay in place.
 4. **Review** — click an element, or click a frame label to select everything. If you clicked a letter or an icon, **↑ Parent** steps out to the enclosing element. **Like** and **Dislike** give direction. **Pick** tells the next agent what to combine. Use **Comment** for a precise note. Open choices or threads from Review to jump back. Resolved threads stay available to agents.
@@ -41,11 +41,21 @@ In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools*
 
 Capture each page you want to discuss. In **Brief**, pages from the same hostname appear together as **Home**, **/about** or their article path. Folders you create under `design/references/` stay together. **Loose** holds other unfiled references, including direct image links.
 
-Click a page in the sidebar or its label on the canvas to read it at canvas width. Use **Light** or **Dark** under its name in Brief to switch without losing your place. **Compare** fits the two versions side by side. Choose either theme to return to a single page.
+Click a page in Brief to fit its width. Click a canvas image or its label to highlight its entry without moving the canvas. Use **Light** or **Dark** in Brief or above the page to switch without losing your place. **Compare** fits the two versions side by side. Choose either theme to return to a single page.
 
-Scroll to pan, click the detail you want to discuss, press **C** and enter your note. Each side has its own notes, likes and dislikes. **Review** takes you back to that theme and spot. Existing notes and choices belong to Light.
+Pinch or ⌘-scroll over a detail to zoom up to 64×. Scroll or Space-drag to pan. Click for a point or drag a box for an exact crop, then press **C** to annotate. Each side has its own notes, likes and dislikes. **Review** takes you back to that theme and spot. Existing notes and choices belong to Light.
 
 On startup Atelier reuses saved captures and fills in missing themes. Chrome requests each colour scheme separately. Sites that ignore the preference can look identical. If one fails, the other stays available. Chrome captures up to 1,440 × 6,000 px, so upload a full-page screenshot yourself if the footer falls beyond that limit.
+
+### Inspect a live detail
+
+1. Above the page, choose **Inspect live**. You can also draw a box first and choose **Inspect / record**. A separate Chrome window opens with the selected colour preference. Wait for delayed content if needed. No recording starts on open or selection.
+2. Click a highlighted element to lock it. **Parent** widens the target. For artwork without a usable element, drag a rectangle. **Use still** returns the selected pixels to Atelier. The original screenshot stays intact.
+3. Choose **Record area** for a fixed rectangle or **Record view** for the visible page, including movement outside the selection. **Record from start** opens a fresh session and records the first visit from the top. You can record the view without picking first.
+4. Trigger the effect yourself by hovering, clicking or dragging. The picker disappears. Press **Space** in Chrome to stop and save. Recording is silent and limited to two minutes or about 40 MB. The window closes after capture. Closing it yourself cancels.
+5. Find the recording under the page in **Brief**, even before you leave feedback. Select it, choose **Replay** to see motion and any tracked element, then close playback and press **C** to annotate. Agents can inspect the crop, frames and visual measurements.
+
+Use public HTTPS pages that work without signing in. The inspector blocks navigation, redirects, form entry and submissions. Some sites depend on those features. Position the viewport before recording. Tracking follows a selected node while it exists and tries to find it again after reload. A rectangle has no element styles. The video and measurements are samples and can miss brief changes. Keep the private `design/.atelier/details/` folder with your project for replay.
 
 ### Follow a design through four rounds
 

@@ -105,11 +105,11 @@ const onKeyUp = (e: KeyboardEvent) => {
   if (e.key === " ") setSpace(false)
 }
 
-const startsPan = (e: PointerEvent) => spaceDown || e.button === 1
+export const startsPan = (e: PointerEvent) => spaceDown || e.button === 1
 const panKind = (e: PointerEvent) => (e.button === 1 ? "middle-drag" : "space-drag")
 
 /** Things on the canvas that handle their own clicks; anything else is empty canvas. */
-const OWN_CLICKS = ".item, .ref, .pin, .pop, .label"
+const OWN_CLICKS = ".item, .ref, .pin, .pop, .label, .page-head"
 
 /** Installs the canvas-level listeners. Returns a cleanup function. */
 export const install = (viewportEl: HTMLElement, a: Actions) => {

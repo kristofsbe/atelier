@@ -13,6 +13,8 @@ export const ToolCall = Schema.Union([
     tool: Schema.tag("view"),
     path: Schema.String,
     theme: Schema.optional(Theme),
+    detail: Schema.optional(Schema.String),
+    motion: Schema.optional(Schema.Boolean),
     selector: Schema.optional(Schema.String),
     full: Schema.optional(Schema.Boolean),
   }),

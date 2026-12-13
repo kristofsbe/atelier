@@ -102,7 +102,7 @@ export const Canvas = ({ project }: { project: Project }) => {
   }
 
   return (
-    <div ref={viewport} className="viewport">
+    <div ref={viewport} className="viewport" tabIndex={-1}>
       <div ref={world} className="world">
         <section ref={zone(0)} className="zone references">
           <h2 className="zone-title tag">References</h2>

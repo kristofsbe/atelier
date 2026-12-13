@@ -71,24 +71,6 @@ export const LinkCapture = Schema.Struct({
 })
 export type LinkCapture = typeof LinkCapture.Type
 
-export const Reference = Schema.Struct({
-  path: Schema.String,
-  name: Schema.String,
-  kind: ReferenceKind,
-  version: Schema.Number,
-  changedAt: Schema.Number,
-  /** For kind "link": the URL and host. */
-  url: Schema.optional(Schema.String),
-  host: Schema.optional(Schema.String),
-  /** For kind "link": the background capture (screenshot + measured facts). */
-  capture: Schema.optional(LinkCapture),
-})
-export type Reference = typeof Reference.Type
-
-/** One group per subfolder of references/, plus "Loose" for top-level files. */
-export const ReferenceGroup = Schema.Struct({ name: Schema.String, items: Schema.Array(Reference) })
-export type ReferenceGroup = typeof ReferenceGroup.Type
-
 export const Styles = Schema.Struct({
   /** Bumps on every successful rebuild. The stylesheet URL is /d/.atelier/styles.css?v=<version>. */
   version: Schema.Number,
@@ -122,14 +104,117 @@ export const ElementAnchor = Schema.Struct({
 })
 export type ElementAnchor = typeof ElementAnchor.Type
 
-/** A whole item: a reference or DESIGN.md. `point` is where it was clicked, in the item's own CSS px. */
+/** Website rectangles are in source pixels, independent of the canvas zoom. */
+export const Region = Schema.Struct({
+  x: Schema.Int,
+  y: Schema.Int,
+  width: Schema.Int,
+  height: Schema.Int,
+}).check(
+  Schema.makeFilter(
+    (b) =>
+      b.x >= 0 &&
+      b.y >= 0 &&
+      b.width > 0 &&
+      b.height > 0 &&
+      b.x + b.width <= 1440 &&
+      b.y + b.height <= 6000,
+  ),
+)
+export const Detail = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/)),
+  box: Region,
+  source: Schema.Literals(["page", "still"]),
+  element: Schema.optional(Schema.String),
+  motion: Schema.optional(
+    Schema.Struct({ box: Region, ms: Schema.Int, fromStart: Schema.Boolean }),
+  ),
+})
+export type Detail = typeof Detail.Type
+export const detailPath = (d: Detail) => `.atelier/details/${d.id}.png`
+export const Inspect = Schema.Struct({
+  path: Schema.String,
+  theme: Theme,
+  box: Schema.optional(Region),
+})
+export type Inspect = typeof Inspect.Type
+export const CARD_WIDTH = 320
+export const PAGE_WIDTH = 1440
+export const cardBox = (box: Box) => {
+  const scale = CARD_WIDTH / PAGE_WIDTH
+  return {
+    x: box.x * scale,
+    y: box.y * scale,
+    width: box.width * scale,
+    height: box.height * scale,
+  }
+}
+export const motionPath = (d: Detail) => `.atelier/details/${d.id}.webm`
+export const sheetPath = (d: Detail) => `.atelier/details/${d.id}.frames.png`
+
+export const tracePath = (d: Detail) => `.atelier/details/${d.id}.trace.json`
+export const Sample = Schema.Struct({
+  ms: Schema.Int,
+  box: Box,
+  css: Schema.Record(Schema.String, Schema.String),
+  svg: Schema.Array(
+    Schema.Struct({ node: Schema.String, transform: Schema.String, d: Schema.String }),
+  ),
+})
+export type Sample = typeof Sample.Type
+export const Trace = Schema.Struct({
+  samples: Schema.Array(Sample),
+  pointer: Schema.Array(
+    Schema.Struct({ ms: Schema.Int, x: Schema.Number, y: Schema.Number, buttons: Schema.Int }),
+  ),
+  frames: Schema.Array(Schema.Int),
+})
+export type Trace = typeof Trace.Type
+export const Recording = Schema.Struct({
+  path: Schema.String,
+  url: Schema.String,
+  theme: Theme,
+  created: Schema.Int,
+  detail: Detail,
+})
+export type Recording = typeof Recording.Type
+
+export const Reference = Schema.Struct({
+  path: Schema.String,
+  name: Schema.String,
+  kind: ReferenceKind,
+  version: Schema.Number,
+  changedAt: Schema.Number,
+  /** For kind "link": the URL and host. */
+  url: Schema.optional(Schema.String),
+  host: Schema.optional(Schema.String),
+  /** For kind "link": the background capture (screenshot + measured facts). */
+  capture: Schema.optional(LinkCapture),
+  recordings: Schema.optional(Schema.Array(Recording)),
+})
+export type Reference = typeof Reference.Type
+
+/** One group per subfolder of references/, plus "Loose" for top-level files. */
+export const ReferenceGroup = Schema.Struct({ name: Schema.String, items: Schema.Array(Reference) })
+export type ReferenceGroup = typeof ReferenceGroup.Type
+
+/** A whole item or detail: a reference or DESIGN.md. `point` is where it was clicked, in the item's own CSS px. */
 export const ItemAnchor = Schema.Struct({
   kind: Schema.tag("item"),
   path: Schema.String,
   theme: Schema.optional(Theme),
+  detail: Schema.optional(Detail),
   point: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
 })
 export type ItemAnchor = typeof ItemAnchor.Type
+export const detailAnchor = ({
+  path,
+  theme,
+  detail,
+}: Pick<Recording, "path" | "theme" | "detail">): ItemAnchor => {
+  const { x, y } = cardBox(detail.box)
+  return { kind: "item", path, theme, detail, point: { x, y } }
+}
 
 export const Anchor = Schema.Union([ElementAnchor, ItemAnchor])
 export type Anchor = typeof Anchor.Type
@@ -172,7 +257,9 @@ export const sameTarget = (a: Anchor, b: Anchor) =>
   a.path === b.path &&
   a.kind === b.kind &&
   (a.kind === "item"
-    ? b.kind === "item" && (a.theme ?? "light") === (b.theme ?? "light")
+    ? b.kind === "item" &&
+      a.detail?.id === b.detail?.id &&
+      (a.theme ?? "light") === (b.theme ?? "light")
     : b.kind === "element" && a.selector === b.selector)
 
 export const Assignment = Schema.Struct({
@@ -312,6 +399,7 @@ export const Routes = {
   events: "/_atelier/api/events",
   frameState: "/_atelier/api/frame-state",
   selection: "/_atelier/api/selection",
+  inspect: "/_atelier/api/inspect",
   studio: "/_atelier/api/studio",
   comments: "/_atelier/api/comments",
   commentReply: "/_atelier/api/comments/reply",
