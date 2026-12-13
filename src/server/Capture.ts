@@ -53,6 +53,29 @@ export const originalImage = async (response: Response) => {
   return { format, bytes }
 }
 
+// A full-page screenshot still uses the original viewport for CSS rendering.
+// Trigger lazy graphics once, then keep deferred sections painted offscreen.
+const revealDeferredSections = `(async () => {
+  if (!["text/html", "application/xhtml+xml"].includes(document.contentType)) return
+  const auto = el => getComputedStyle(el).contentVisibility === "auto"
+  if (!Array.from(document.querySelectorAll("*")).some(auto)) return
+  const root = document.scrollingElement ?? document.documentElement
+  const origin = { left: scrollX, top: scrollY, behavior: "instant" }
+  try {
+    for (let top = 800; top < ${MAX_HEIGHT}; top += 800) {
+      const bottom = Math.min(${MAX_HEIGHT}, root.scrollHeight) - innerHeight
+      if (bottom <= 0) break
+      scrollTo({ top: Math.min(top, bottom), behavior: "instant" })
+      await new Promise(resolve => setTimeout(resolve, 130))
+      if (top >= bottom) break
+    }
+  } finally {
+    scrollTo(origin)
+  }
+  const deferred = Array.from(document.querySelectorAll("*")).filter(auto)
+  for (const el of deferred) el.style.setProperty("content-visibility", "visible", "important")
+})()`
+
 export interface LinkShot {
   readonly original?: { format: ImageFormat; bytes: Uint8Array } | undefined
   readonly png: Uint8Array
@@ -226,6 +249,7 @@ export class Capture extends Context.Service<
               if (!response?.ok()) throw new Error(`HTTP ${response?.status() ?? "error"}`)
               const original = await originalImage(response)
               await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined)
+              if (!original) await page.evaluate(revealDeferredSections)
               await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined)
               await page.waitForTimeout(500)
               const facts = (await page.evaluate(LINK_FACTS_SCRIPT)) as LinkFacts

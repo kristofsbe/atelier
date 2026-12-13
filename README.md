@@ -63,7 +63,7 @@ Click a page in Brief to fit its width. Click a canvas image or its label to hig
 
 Pinch or ⌘-scroll over a detail to zoom up to 64×. Scroll or Space-drag to pan. Click for a point or drag a box for an exact crop, then press **C** to annotate. Each side has its own notes, likes and dislikes. **Review** takes you back to that theme and spot. Existing notes and choices belong to Light.
 
-On startup Atelier reuses saved captures and fills in a missing theme on a previously captured website. Uncaptured links stay idle. To retry a failed theme, select it and click **Capture**. Chrome requests each colour scheme separately. Sites that ignore the preference can look identical. If one fails, the other stays available. Chrome captures up to 1,440 × 6,000 px, so upload a full-page screenshot yourself if the footer falls beyond that limit.
+On startup Atelier reuses saved captures and fills in a missing theme on a previously captured website. Uncaptured links stay idle. To retry a failed theme, select it and click **Capture**. Chrome requests each colour scheme separately. Sites that ignore the preference can look identical. If one fails, the other stays available. For sites that defer offscreen sections with CSS, Capture scrolls through the page once to load graphics and returns to the starting position. Some late-loading images may still be missing. Chrome captures up to 1,440 × 6,000 px, so upload a full-page screenshot yourself if the footer falls beyond that limit.
 
 ### Record a page load
 

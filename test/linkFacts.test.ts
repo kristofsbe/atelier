@@ -55,6 +55,71 @@ describe("link facts", () => {
   }, 30_000)
 })
 
+it("paints deferred footer graphics without revealing hidden content or changing the viewport", async () => {
+  const browser = await chromium.launch({ channel: "chrome" })
+  try {
+    const decoder = await browser.newPage()
+    const context = browser.newContext.bind(browser)
+    vi.spyOn(browser, "newContext").mockImplementation(async (options) => {
+      const ctx = await context(options)
+      await ctx.route("**/*", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><style>
+          body{margin:0} main{height:500vh}
+          aside{height:100px;content-visibility:hidden;background:lime}
+          aside div{height:100px;background:red}
+          footer{content-visibility:auto!important;contain-intrinsic-size:100px}
+          footer div{height:733px;background:red}
+          @media(prefers-color-scheme:dark){footer div{height:1800px}}
+          .loaded footer div{background:blue}
+          .away aside{background:red}
+        </style>
+        <main></main><aside><div></div></aside><footer><div></div></footer>
+        <script>
+          new IntersectionObserver(([e])=>{
+            if(e.isIntersecting)document.body.classList.add("loaded")
+          }).observe(document.querySelector("footer"))
+          onscroll=()=>document.body.classList.toggle("away",scrollY!==0)
+        </script>`,
+        }),
+      )
+      return ctx
+    })
+    vi.spyOn(chromium, "launch").mockResolvedValue(browser)
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const capture = yield* Capture
+        for (const theme of ["light", "dark"] as const) {
+          const { png } = yield* capture.link("https://example.test/long", theme)
+          const pixels = yield* Effect.promise(() =>
+            decoder.evaluate(`(async()=>{
+              const img=new Image()
+              img.src="data:image/png;base64,${Buffer.from(png).toString("base64")}"
+              await img.decode()
+              const ctx=document.createElement("canvas").getContext("2d")
+              const at=y=>{
+                ctx.drawImage(img,10,y,1,1,0,0,1,1)
+                return Array.from(ctx.getImageData(0,0,1,1).data)
+              }
+              return [img.width,img.height,at(4520),at(img.height-1)]
+            })()`),
+          )
+          expect(pixels).toEqual([
+            1440,
+            theme === "light" ? 5333 : 6000,
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+          ])
+        }
+      }).pipe(Effect.provide(Capture.layer)),
+    )
+  } finally {
+    vi.restoreAllMocks()
+    await browser.close()
+  }
+}, 20000)
+
 it("backfills only missing website themes with real Chrome preferences and isolates failures", async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-themes-")))
   const cache = path.join(root, "design/.atelier/captures")
@@ -87,7 +152,8 @@ it("backfills only missing website themes with real Chrome preferences and isola
           slug === "/same" ? "" : "@media(prefers-color-scheme:dark){body{background:#121212}}"
         return route.fulfill({
           contentType: "text/html",
-          body: `<style>body{background:#fff}${style}</style><body>Study</body>`,
+          body: `<style>body{height:2000px;background:#fff}${style}</style>
+            <body onscroll="document.body.style.background='red'">Study</body>`,
         })
       })
       return ctx
