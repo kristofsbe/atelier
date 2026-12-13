@@ -2,8 +2,16 @@
 // item's selection outline, numbered pins, the open thread and the comment box. Pins and
 // popovers keep a constant screen size (scaled by --s).
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react"
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import type { Anchor, Box, ElementAnchor, Thread } from "../shared/contract.ts"
+import * as Camera from "./camera.ts"
 import * as Comments from "./comments.ts"
 import {
   composingAtom,
@@ -100,6 +108,30 @@ const TextBox = ({
   )
 }
 
+/** Make room beside the pin on open and as a draft or thread grows. */
+const Popover = ({ children }: { children: ReactNode }) => {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const card = ref.current
+    if (!card) return
+    const reveal = () => {
+      const r = card.getBoundingClientRect()
+      const dx = Math.max(12 - r.left, Math.min(0, window.innerWidth - 12 - r.right))
+      const dy = Math.max(12 - r.top, Math.min(0, window.innerHeight - 12 - r.bottom))
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) Camera.panBy(dx, dy)
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div ref={ref} className="pop">
+      {children}
+    </div>
+  )
+}
+
 const ThreadCard = ({ thread, moved }: { thread: Thread; moved: boolean }) => {
   const setOpen = useAtomSet(openThreadAtom)
   const resolved = thread.status === "resolved"
@@ -109,7 +141,7 @@ const ThreadCard = ({ thread, moved }: { thread: Thread; moved: boolean }) => {
     })
   }
   return (
-    <div className="pop">
+    <Popover>
       <div className="pop-head">
         <span className="pop-title">
           #{thread.number}
@@ -142,14 +174,14 @@ const ThreadCard = ({ thread, moved }: { thread: Thread; moved: boolean }) => {
         onClose={() => setOpen(null)}
         onSend={(text) => Comments.reply(thread.id, text).then((t) => t !== null)}
       />
-    </div>
+    </Popover>
   )
 }
 
 const Composer = () => {
   const setComposing = useAtomSet(composingAtom)
   return (
-    <div className="pop">
+    <Popover>
       <TextBox
         placeholder="Comment"
         autoFocus
@@ -161,7 +193,7 @@ const Composer = () => {
           })
         }
       />
-    </div>
+    </Popover>
   )
 }
 

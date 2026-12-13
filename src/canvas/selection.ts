@@ -214,11 +214,24 @@ export const anchorNow = (): Anchor | null => {
 export const refresh = (path: string, container: HTMLElement, doc: Document | null) => {
   if (hoverBox.parentElement === container) hover(null, null)
   if (current?.anchor.kind !== "element" || current.anchor.path !== path) return
-  if (!current.el?.isConnected) current.el = resolve(doc, current.anchor.selector)
+  const previous = current.anchor
+  // Elements in a removed iframe can still be connected to its old document.
+  // Refresh only the live selection. Saved comments keep their original snapshot.
+  if (current.el?.ownerDocument !== doc || !current.el?.isConnected) {
+    const el = resolve(doc, previous.selector)
+    current.el = el
+    if (el) {
+      const anchor = elementAnchor(path, el)
+      const name = nameOf(el)
+      current = { anchor, name, container, el }
+      registry.set(selectionAtom, { anchor, name })
+      post(anchor)
+    }
+  }
   place(
     selectBox,
     container,
-    current.el ? boxOf(current.el) : current.anchor.box,
+    current.el ? boxOf(current.el) : previous.box,
     current.el ? current.name : `${current.name} (moved?)`,
   )
 }

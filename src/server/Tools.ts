@@ -7,6 +7,7 @@ import type { ToolCall, ToolMeta, ToolResult } from "../mcp/protocol.ts"
 import { DESIGN_DIR, normalizeDesignPath } from "../project/paths.ts"
 import { templatesDir } from "../root.ts"
 import type { Anchor, Frame, LinkFacts, Project, Reference, Thread } from "../shared/contract.ts"
+import { designUrl, markdownUrl } from "../shared/paths.ts"
 import { Capture } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
@@ -157,7 +158,7 @@ export class Tools extends Context.Service<
           const frame = findFrame(project, p)
           if (frame) {
             const png = yield* capture.screenshot({
-              url: `${base}/d/${encodeURI(p)}?v=${frame.version}`,
+              url: base + designUrl(p, frame.version),
               width: frame.size.width,
               height: frame.size.height,
               selector,
@@ -177,7 +178,7 @@ export class Tools extends Context.Service<
           switch (ref.kind) {
             case "note": {
               const png = yield* capture.screenshot({
-                url: `${base}/_atelier/md/${encodeURI(p)}`,
+                url: base + markdownUrl(p, ref.version),
                 width: 900,
                 height: 900,
                 full: true,
@@ -188,7 +189,7 @@ export class Tools extends Context.Service<
             case "video": {
               const media = ref.kind === "image" ? ("img" as const) : ("video" as const)
               const png = yield* capture.screenshot({
-                url: `${base}/d/${encodeURI(p)}`,
+                url: base + designUrl(p, ref.version),
                 width: 1440,
                 height: 900,
                 full: true,

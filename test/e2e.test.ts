@@ -12,6 +12,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { chromium } from "playwright-core"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 const repo = path.resolve(import.meta.dirname, "..")
@@ -75,9 +76,52 @@ const mcpSession = async (
   return { instructions: init.result?.instructions ?? "", results, junk }
 }
 
+const checkCanvasReview = async (base: string, file: string, html: string) => {
+  const browser = await chromium.launch({ channel: "chrome" })
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 640 } })
+    page.setDefaultTimeout(5000)
+    // Start with an empty board in the disposable fixture, then add its first frame.
+    rmSync(file)
+    await page.goto(base)
+    await page.getByText("design/boards/01-home/ink.html").waitFor()
+    writeFileSync(file, html)
+    await page.getByText(/Press 3 for Boards/).waitFor()
+    // Keep a draft open on a left-aligned heading while the agent saves.
+    await page.keyboard.press("3")
+    const frame = page.frameLocator(".boards iframe:not(.buffer)")
+    await frame.locator("h1").dblclick()
+    await page.keyboard.press("c")
+    const draft = page.getByPlaceholder("Comment")
+    await draft.fill("Keep the new heading")
+    const card = await page.locator(".pop").boundingBox()
+    expect(card?.x).toBeGreaterThanOrEqual(0)
+    const refreshed = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/selection") &&
+        !!response.request().postData()?.includes("Revised"),
+    )
+    writeFileSync(file, html.replace(">Fixture<", ">Revised<"))
+    await refreshed
+    expect(await draft.inputValue()).toBe("Keep the new heading")
+    const selection = await page.locator(".outline.selected").boundingBox()
+    expect(selection?.width).toBeGreaterThan(500)
+    await draft.press("Enter")
+    await page.locator(".pin").click()
+    await page.getByText("Keep the new heading").waitFor()
+    expect((await page.locator(".pop").boundingBox())?.x).toBeGreaterThanOrEqual(0)
+    const saved = JSON.parse(readFileSync(path.join(project, "design", "comments.json"), "utf8"))
+    expect(saved.threads.at(-1).anchor.html).toContain(">Revised<")
+  } finally {
+    await browser.close()
+  }
+}
+
 beforeAll(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-e2e-")))
   cpSync(path.join(repo, "test", "fixtures", "basic"), project, { recursive: true })
+  const refs = path.join(project, "design", "references")
+  cpSync(path.join(refs, "idea.md"), path.join(refs, "Brief #1?.md"))
 })
 
 afterAll(() => {
@@ -129,11 +173,12 @@ describe("atelier end to end", () => {
         { name: "view", arguments: { path: "references/moodboard/dot.svg" } },
         { name: "view", arguments: { path: "references/idea.md" } },
         { name: "view", arguments: { path: "boards/missing.html" } },
+        { name: "view", arguments: { path: "references/Brief #1?.md" } },
       ],
     )
     expect(junk).toEqual([])
     expect(instructions.length).toBeGreaterThan(100)
-    const [guide, overview, view, section, svg, note, missing] = results
+    const [guide, overview, view, section, svg, note, missing, copy] = results
     expect(guide?.content[0]?.text).toContain("guide")
     expect(overview?.content[0]?.text).toContain(
       'boards/01-home/opus.html · agent opus · 800x600 · "Fixture home"',
@@ -146,6 +191,8 @@ describe("atelier end to end", () => {
       expect(png.subarray(1, 4).toString()).toBe("PNG")
       expect(png.length).toBeGreaterThan(500)
     }
+    // A fragment or query in a filename used to produce a PNG of a 404 page.
+    expect(copy?.content).toContainEqual(note?.content.find((c) => c.type === "image"))
     expect(missing?.isError).toBe(true)
     expect(missing?.content[0]?.text).toContain("Call overview")
 
@@ -244,10 +291,11 @@ describe("atelier end to end", () => {
       ).status,
     ).toBe(204)
 
-    // Regressions from the README demo: editing atelier.json renames the project live, and a
-    // board lists opus.html before its variants (opus-mobile.html, opus-v2.html).
     const home = path.join(project, "design", "boards", "01-home")
     const opusHtml = readFileSync(path.join(home, "opus.html"), "utf8")
+    await checkCanvasReview(base, path.join(home, "opus.html"), opusHtml)
+
+    // Renaming the project and adding variants updates a running server.
     writeFileSync(path.join(home, "opus-v2.html"), opusHtml)
     writeFileSync(path.join(home, "opus-mobile.html"), opusHtml)
     writeFileSync(path.join(project, "design", "atelier.json"), '{ "name": "renamed" }\n')

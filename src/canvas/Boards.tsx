@@ -1,6 +1,6 @@
 import type { Board } from "../shared/contract.ts"
+import { fileName } from "../shared/paths.ts"
 import { FrameView } from "./FrameView.tsx"
-import { fileName } from "./paths.ts"
 
 /** One row per board, its frames side by side in the server's (file-name) order. */
 export const Boards = ({ boards }: { boards: ReadonlyArray<Board> }) => (

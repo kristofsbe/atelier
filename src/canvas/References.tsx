@@ -1,9 +1,9 @@
 import type { MouseEvent } from "react"
 import type { Reference, ReferenceGroup } from "../shared/contract.ts"
+import { designUrl, markdownUrl } from "../shared/paths.ts"
 import * as Camera from "./camera.ts"
 import { DocView } from "./DocView.tsx"
 import { Overlay } from "./Overlay.tsx"
-import { designUrl, markdownUrl } from "./paths.ts"
 import * as Selection from "./selection.ts"
 
 const COLUMN = 320
