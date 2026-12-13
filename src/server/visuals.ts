@@ -2,7 +2,7 @@
 // text nodes, inspect attribute values for labels, or send a DOM snapshot to the host.
 export const VISUALS = String.raw`
   window.describe=el=>{
-    const names=[...el.classList].filter(s=>/^[a-z][a-z-]{0,30}$/.test(s)).slice(0,2)
+    const names=[...el.classList].filter(s=>/^[a-z][a-z_-]{0,30}$/.test(s)).slice(0,2)
     const data=el.getAttributeNames().filter(s=>/^data-[a-z-]{1,24}$/.test(s)).slice(0,2)
     return el.localName.slice(0,32)+names.map(s=>'.'+s).join('')+data.map(s=>'['+s+']').join('')
   }
@@ -39,6 +39,16 @@ export const VISUALS = String.raw`
       const {duration,delay,easing,progress}=timing
       css['animation '+(i+1)]=JSON.stringify({property:a.transitionProperty,duration,delay,easing,progress,ms:a.currentTime})
     }
+    if(node instanceof HTMLCanvasElement){
+      css.backingSize=node.width+'×'+node.height
+      css.displaySize=box.width+'×'+box.height+' CSS px'
+      css.devicePixelRatio=String(devicePixelRatio)
+      const engine=node.getAttribute('data-engine')
+      if(/^three\.js r[1-9][0-9]{0,3}$/.test(engine))css.declaredEngine=engine
+      for(const key of ['width','height','objectFit','objectPosition','imageRendering','mixBlendMode','pointerEvents','zIndex']){
+        css[key]=style[key].slice(0,100)
+      }
+    }
     const svg=[]
     if(node instanceof SVGElement){
       const add=el=>{
@@ -61,7 +71,8 @@ export const VISUALS = String.raw`
     window.limited=false
     const pending=new Set(),recent=new Map(),seen=new WeakMap(),tracked=new Set()
     const added=new WeakSet(),mutated=new WeakSet()
-    let bytes=0,last=-100,walker
+    let bytes=0,last=-100,walker,canvasCount=0,canvasIndex=0
+    const canvases=document.getElementsByTagName("canvas")
     const queue=el=>{
       if(!el)return
       if(pending.size>=256){window.limited=true;return}
@@ -146,11 +157,14 @@ export const VISUALS = String.raw`
       }
       let track=previous?.track
       const inserted=added.has(node) && (document.readyState!=='loading' && ms>250 || node.localName==='g')
-      if(!track && (previous || active || inserted || mutated.has(node))){
+      const canvas=node instanceof HTMLCanvasElement
+      if(!track && (canvas || previous || active || inserted || mutated.has(node))){
         // Leave capacity for delayed animations and meaningful SVG groups.
         const namedGroup=node.localName==='g' && node.getAttributeNames().some(k=>k.startsWith('data-'))
         const limit=namedGroup?96:active || node.localName==='g'?88:80
-        if(tracks.length>=limit){window.limited=true;return}
+        // Eight independent slots keep late static canvas surfaces selectable on busy pages.
+        if(canvas?canvasCount>=8:tracks.length-canvasCount>=limit){window.limited=true;return}
+        if(canvas)canvasCount++
         track={id:tracks.length+1,nodeId:window.nodeId(node),name:window.describe(node),changes:[]}
         tracks.push(track)
         tracked.add(node)
@@ -168,6 +182,10 @@ export const VISUALS = String.raw`
       if(ms-last>=28){
         last=ms
         const batch=new Set()
+        for(let i=0;i<Math.min(8,canvases.length);i++){
+          if(canvasIndex>=canvases.length)canvasIndex=0
+          batch.add(canvases[canvasIndex++])
+        }
         const animated=new Set()
         const animations=document.getAnimations()
         if(animations.length>48)window.limited=true

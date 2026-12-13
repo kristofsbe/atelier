@@ -127,7 +127,7 @@ export const PICKER = `(initial) => new Promise(resolve => {
     if(r) Object.assign(outline.style,{left:(r.x-scrollX)+'px',top:(r.y-scrollY)+'px',width:r.width+'px',height:r.height+'px'})
     const text=locked ? (node?describe(node)+' · ':'')+locked.width+'×'+locked.height :
       scrollY>=6000?'Outside first 6000 px':'Click an element or drag a box'
-    label.textContent=text+'\\nVideo + local HTML/CSS · Space saves\\nAuto-save at ${recordingLimits}'
+    label.textContent=text+'\\nHTML/CSS + JS samples · Space saves\\nAuto-save at ${recordingLimits}'
     still.hidden=area.hidden=!locked
     reset.hidden=!locked && !node
     parent.hidden=!node || !node.parentElement

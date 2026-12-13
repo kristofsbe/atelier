@@ -51,7 +51,7 @@ On startup Atelier reuses saved captures and fills in missing themes. Chrome req
 
 For an intro that disappears quickly, choose the theme and click **Record page load** above the screenshot. Atelier starts recording a blank viewport, then opens the saved URL once in a fresh Chrome window. Let the intro play. Press **Space** in Chrome to stop and save.
 
-Recordings include local HTML, CSS and DOM history for the main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Automatic screenshots and opening **Inspect live** do not start this collection.
+Recordings include local HTML, CSS, sampled JavaScript activity and DOM history for the main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Automatic screenshots and opening **Inspect live** do not start this collection.
 
 ### Inspect a live detail
 
@@ -63,9 +63,13 @@ Recordings include local HTML, CSS and DOM history for the main document, even w
 
 ### Annotate a moment
 
-Open **Replay**. Pause or scrub to the moment you want. Hover to see an outline and name. Click to lock the selection, or choose from the list. **Focus target** enlarges a tiny selection. Scroll or pinch over the video to zoom around the pointer up to 32×. Drag to pan, use **+** and **−** for steps, and choose **Fit** to see the whole recording. You can jump back to an element that has disappeared. **Clear target** leaves just the time. Older clips also support time notes.
+Open **Replay**. Pause or scrub to the moment you want. Hover to see an outline and name. Click to lock the selection, or choose from the list. **Focus target** enlarges a tiny selection. Scroll or pinch over the video to zoom around the pointer up to 32×. Drag to pan, use **+** and **−** for steps, and choose **Fit** to see the whole recording. You can jump back to an element that has disappeared. **Clear target** removes the element selection.
 
-Type a comment and choose **Save note**. For a sequence, choose **Mark start**, scrub forward, then **Mark end** before saving. Choose **Clear range** to return to a single time. **Review** reopens the recording paused at the saved start, with its theme and target. Agents can request matching frames and measurements.
+For a detail inside a canvas or an older clip, choose **Mark area** and drag over the paused image. The amber rectangle stays fixed while the scene moves. You can combine it with a tracked element. **Clear area** removes just the rectangle. Agents receive the cropped frames.
+
+Choose a canvas to see its size on the page, backing size and presentation styles. Expand **Sampled page JavaScript** for the current time or marked range. Chrome samples named functions across the page, including unrelated work. A caller and function name can help explain an animation, but cannot prove which code drew a pixel. Atelier keeps local summaries without script bodies, paths or arguments.
+
+Type a comment and choose **Save note**. For a sequence, choose **Mark start**, scrub forward, then **Mark end** before saving. Choose **Clear range** to return to a single time. **Review** reopens the recording paused at the saved start, with its theme, target and fixed area. Agents can request matching frames and measurements.
 
 New recordings use CSS pixels on Retina and standard displays. Older Retina recordings may have lost the right and bottom of the image. Replay warns about possible misalignment. Record the page again to capture missing pixels.
 

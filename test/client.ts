@@ -102,3 +102,15 @@ export const frameColor = (owner: Page, png?: string) =>
     const [r,g,b]=ctx.getImageData(50,50,1,1).data
     return r>200 && b<40 && g<40?"red":b>200 && r<40 && g<40?"blue":JSON.stringify([r,g,b])
   })()`)
+
+export const press = async (live: Page, name: string) => {
+  // The shadow root is closed to the page. Find the real button via Chrome's accessibility tree.
+  const cdp = await live.context().newCDPSession(live)
+  const { nodes } = await cdp.send("Accessibility.getFullAXTree")
+  const id = nodes.find(
+    (n) => n.name?.value === name && n.role?.value === "button",
+  )?.backendDOMNodeId
+  if (!id) throw new Error("Missing Record view")
+  const { model } = await cdp.send("DOM.getBoxModel", { backendNodeId: id })
+  await live.mouse.click((model.content[0] ?? 0) + 2, (model.content[1] ?? 0) + 2)
+}

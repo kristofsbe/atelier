@@ -16,6 +16,8 @@ import type {
   Thread,
 } from "../shared/contract.ts"
 import {
+  type Box,
+  containsRegion,
   type Detail,
   detailAnchor,
   detailPath,
@@ -317,7 +319,10 @@ export class Tools extends Context.Service<
         if ((yield* fs.realPath(file).pipe(Effect.mapError(() => missing))) !== file)
           return yield* missing
         const png = yield* Effect.gen(function* () {
-          if (d.moment && motion)
+          if (d.moment && motion && d.motion) {
+            const region = d.moment.region
+            const box = d.motion.box
+            if (region && !containsRegion(box, region)) return yield* missing
             return yield* capture.screenshot({
               url: base + designUrl(rel, 1),
               width: 1440,
@@ -325,7 +330,9 @@ export class Tools extends Context.Service<
               full: true,
               media: "video",
               times: frameTimes(d),
+              crop: region && { region, box },
             })
+          }
           const bytes = yield* fs.readFile(file).pipe(Effect.mapError(() => missing))
           return motion || d.source === "still"
             ? bytes
@@ -357,6 +364,7 @@ export class Tools extends Context.Service<
         startMs?: number,
         endMs?: number,
         targetId?: number,
+        region?: Box,
       ) {
         const p = normalizeDesignPath(input)
         if (!p)
@@ -391,16 +399,18 @@ export class Tools extends Context.Service<
               "No matching detail on this page. Check comments or overview for its ID and theme.",
           })
         if (
-          (startMs === undefined && (endMs !== undefined || targetId !== undefined)) ||
+          (startMs === undefined &&
+            (endMs !== undefined || targetId !== undefined || region !== undefined)) ||
           (startMs !== undefined &&
             (anchor?.kind !== "item" ||
               !anchor.detail?.motion ||
+              (region && !containsRegion(anchor.detail.motion.box, region)) ||
               (endMs ?? startMs) > anchor.detail.motion.ms ||
               (endMs !== undefined && endMs <= startMs)))
         )
           return yield* new ToolError({
             message:
-              "Use startMs within the recording and an optional later endMs within its duration.",
+              "Use startMs within the recording and an optional later endMs within its duration. Keep region inside the recorded page rectangle.",
           })
         const selected =
           anchor?.kind === "item" && anchor.detail
@@ -408,7 +418,7 @@ export class Tools extends Context.Service<
                 ...anchor,
                 detail: {
                   ...anchor.detail,
-                  moment: startMs === undefined ? undefined : { startMs, endMs, targetId },
+                  moment: startMs === undefined ? undefined : { startMs, endMs, targetId, region },
                 },
               }
             : undefined
@@ -550,6 +560,7 @@ export class Tools extends Context.Service<
               c.startMs,
               c.endMs,
               c.targetId,
+              c.region,
             )
           case "comments":
             return listComments(c.status ?? "open", c.path)

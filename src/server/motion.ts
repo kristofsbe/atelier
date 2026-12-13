@@ -87,7 +87,7 @@ export const record = async (
   box: Box,
   navigate: (() => Promise<void>) | undefined,
   read: (bytes: number) => Promise<{ ms: number; stopped: boolean }>,
-  stop: () => Promise<void>,
+  stop: (duration: number, offset: number) => Promise<void>,
 ) => {
   const crop = { ...box, x: box.x - area.x, y: box.y - area.y }
   await encoder.evaluate(`(${SETUP})(${JSON.stringify(area)})`)
@@ -140,7 +140,7 @@ export const record = async (
     const wait = 1000 / 30 - (performance.now() - before)
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
   } while (!endedBy || frames.length < 2)
-  await stop()
+  await stop(ms, frames[0] ?? 0)
   if (samples.at(-1) !== last) samples.push(last)
   if (samples.length > 12)
     samples = Array.from(

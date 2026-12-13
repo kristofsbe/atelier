@@ -30,6 +30,7 @@ export interface Shot {
   /** Full page (capped at MAX_HEIGHT) instead of the first viewport. */
   readonly full: boolean
   /** Show `url` as media in a blank page and screenshot just that element (references). */
+  readonly crop?: { region: Box; box: Box } | undefined
   readonly times?: readonly number[]
   readonly media?: "img" | "gif" | "video" | undefined
 }
@@ -139,15 +140,25 @@ export class Capture extends Context.Service<
                   // MediaRecorder may omit duration. Only a contact sheet needs to discover the end.
                   if(!times.length && !Number.isFinite(video.duration))await seek(1e8)
                   const count=times.length || 4
-                  const scale=count===1?1:Math.min(1,720/video.videoWidth,720/video.videoHeight)
-                  const w=Math.max(1,Math.round(video.videoWidth*scale)),h=Math.max(1,Math.round(video.videoHeight*scale))
+                  const request=${JSON.stringify(shot.crop ?? null)}
+                  const crop={x:0,y:0,width:video.videoWidth,height:video.videoHeight}
+                  if(request){
+                    const {region:r,box:b}=request
+                    const sx=video.videoWidth/b.width, sy=video.videoHeight/b.height
+                    crop.x=Math.floor((r.x-b.x)*sx)
+                    crop.y=Math.floor((r.y-b.y)*sy)
+                    crop.width=Math.ceil((r.x-b.x+r.width)*sx)-crop.x
+                    crop.height=Math.ceil((r.y-b.y+r.height)*sy)-crop.y
+                  }
+                  const scale=count===1?Math.min(1,${MAX_WIDTH}/crop.width,${MAX_HEIGHT}/crop.height):Math.min(1,720/crop.width,720/crop.height)
+                  const w=Math.max(1,Math.round(crop.width*scale)),h=Math.max(1,Math.round(crop.height*scale))
                   const canvas=document.createElement('canvas')
                   canvas.width=w*Math.min(count,2)
                   canvas.height=h*Math.min(count,2)
                   for(let i=0;i<count;i++){
                     const time=times.length?times[i]/1000:i*video.duration/count
                     await seek(Number.isFinite(video.duration)?Math.min(time,Math.max(0,video.duration-.001)):time)
-                    canvas.getContext("2d").drawImage(video,(i%2)*w,Math.floor(i/2)*h,w,h)
+                    canvas.getContext("2d").drawImage(video,crop.x,crop.y,crop.width,crop.height,(i%2)*w,Math.floor(i/2)*h,w,h)
                   }
                   return canvas.toDataURL().split(",")[1]
                 })()`)

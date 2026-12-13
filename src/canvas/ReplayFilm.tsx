@@ -32,6 +32,10 @@ const percent = (v: number) => `${100 * v}%`
 // outlines, pointer markers and controls stay readable at every scale.
 export const ReplayFilm = ({
   area,
+  marking,
+  setMarking,
+  region,
+  setRegion,
   visible,
   pointer,
   target,
@@ -42,6 +46,10 @@ export const ReplayFilm = ({
   setView,
 }: {
   area: Box
+  marking: boolean
+  setMarking: (value: boolean) => void
+  region: Box | undefined
+  setRegion: (value: Box | undefined) => void
   visible: Visible
   pointer: Trace["pointer"][number] | undefined
   target: number | undefined
@@ -54,11 +62,24 @@ export const ReplayFilm = ({
   const film = useRef<HTMLDivElement>(null)
   const drag = useRef<{ start: Point; view: View; moved: boolean } | null>(null)
   const [mouse, setMouse] = useState<Point>()
+  const [draft, setDraft] = useState<Box>()
   const [miss, setMiss] = useState(false)
   const locked = visible.find((v) => v.track.id === target)
+  const unproject = (p: Point) => ({
+    x: area.x + ((clamp(p.x, 0, 1) - view.x) / view.z) * area.width,
+    y: area.y + ((clamp(p.y, 0, 1) - view.y) / view.z) * area.height,
+  })
+  const rectangle = (from: Point, to: Point) => {
+    const a = unproject(from),
+      b = unproject(to)
+    const x = Math.max(area.x, Math.floor(Math.min(a.x, b.x))),
+      y = Math.max(area.y, Math.floor(Math.min(a.y, b.y)))
+    const width = Math.min(area.x + area.width, Math.ceil(Math.max(a.x, b.x))) - x
+    const height = Math.min(area.y + area.height, Math.ceil(Math.max(a.y, b.y))) - y
+    return width > 0 && height > 0 ? { x, y, width, height } : undefined
+  }
   const hit = (p: Point) => {
-    const x = area.x + ((p.x - view.x) / view.z) * area.width
-    const y = area.y + ((p.y - view.y) / view.z) * area.height
+    const { x, y } = unproject(p)
     const hits = visible.filter(
       ({ sample: { box: b } }) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height,
     )
@@ -86,15 +107,16 @@ export const ReplayFilm = ({
       })
       if (near) return near
     }
-    return hits[0]
+    return hits.find((v) => v.sample.css.backingSize) ?? hits[0]
   }
-  const hovered = mouse && hit(mouse)
+  const hovered = !marking && mouse && hit(mouse)
   useEffect(() => {
     const el = film.current
     if (!el) return
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
       e.stopPropagation()
+      if (drag.current) return
       const p = position(el, e)
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
       setView((v) => zoom(v, Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.012 : 0.004)), p))
@@ -107,6 +129,8 @@ export const ReplayFilm = ({
     x: view.x + ((p.x - area.x) / area.width) * view.z,
     y: view.y + ((p.y - area.y) / area.height) * view.z,
   })
+  const areaBox = marking && draft ? draft : region
+  const areaOrigin = areaBox && project(areaBox)
   const outline = (v: Visible[number], selected: boolean) => {
     const box = v.sample.box
     const { x, y } = project(box),
@@ -170,8 +194,10 @@ export const ReplayFilm = ({
         <button
           type="button"
           className="pick-frame"
-          aria-label="Pause and select a recorded element"
-          style={{ cursor: hovered ? "pointer" : view.z > 1 ? "grab" : "crosshair" }}
+          aria-label={marking ? "Drag to mark a fixed area" : "Pause and select a recorded element"}
+          style={{
+            cursor: marking ? "crosshair" : hovered ? "pointer" : view.z > 1 ? "grab" : "crosshair",
+          }}
           onPointerDown={(e) => {
             if (e.button !== 0) return
             drag.current = { start: position(e.currentTarget, e), view, moved: false }
@@ -180,6 +206,10 @@ export const ReplayFilm = ({
           onPointerMove={(e) => {
             const p = position(e.currentTarget, e)
             const d = drag.current
+            if (d && marking) {
+              setDraft(rectangle(d.start, p))
+              return
+            }
             if (d && d.view.z > 1) {
               const dx = p.x - d.start.x,
                 dy = p.y - d.start.y
@@ -198,6 +228,7 @@ export const ReplayFilm = ({
           onPointerLeave={() => setMouse(undefined)}
           onPointerCancel={() => {
             drag.current = null
+            setDraft(undefined)
             setMouse(undefined)
           }}
           onPointerUp={(e) => {
@@ -206,7 +237,18 @@ export const ReplayFilm = ({
             drag.current = null
             if (!d || d.moved) return
             pause()
-            const chosen = hit(position(e.currentTarget, e))
+            const p = position(e.currentTarget, e)
+            if (marking) {
+              setDraft(undefined)
+              const box = rectangle(d.start, p)
+              if (box && (p.x !== d.start.x || p.y !== d.start.y)) {
+                setRegion(box)
+                setMarking(false)
+                setMouse(undefined)
+              }
+              return
+            }
+            const chosen = hit(p)
             pick(chosen?.track.id)
             setMiss(!chosen)
           }}
@@ -216,6 +258,17 @@ export const ReplayFilm = ({
         />
         {hovered && hovered.track.id !== target ? outline(hovered, false) : null}
         {locked ? outline(locked, true) : null}
+        {areaOrigin && areaBox ? (
+          <div
+            className="marked-area"
+            style={{
+              left: percent(areaOrigin.x),
+              top: percent(areaOrigin.y),
+              width: percent((areaBox.width / area.width) * view.z),
+              height: percent((areaBox.height / area.height) * view.z),
+            }}
+          />
+        ) : null}
         {cursor ? (
           <div
             className={pointer?.buttons ? "cursor pressed" : "cursor"}
@@ -247,12 +300,33 @@ export const ReplayFilm = ({
         <button type="button" disabled={!locked} onClick={focus}>
           Focus target
         </button>
+        <button
+          type="button"
+          aria-pressed={marking}
+          onClick={() => {
+            pause()
+            setMiss(false)
+            setDraft(undefined)
+            setMarking(!marking)
+          }}
+        >
+          {marking ? "Cancel area" : "Mark area"}
+        </button>
+        {region && !marking ? (
+          <button type="button" onClick={() => setRegion(undefined)}>
+            Clear area
+          </button>
+        ) : null}
         <small>
-          {miss && target === undefined
-            ? "No match. Choose from the list or add a time note."
-            : view.z > 1
-              ? "Drag to pan · click to pick"
-              : "Scroll to zoom · click to pick"}
+          {marking
+            ? "Drag a fixed area on the paused frame"
+            : region
+              ? "Area stays fixed as targets move"
+              : miss && target === undefined
+                ? "No match. Choose from the list or add a time note."
+                : view.z > 1
+                  ? "Drag to pan · click to pick"
+                  : "Scroll to zoom · click to pick"}
         </small>
       </div>
     </>

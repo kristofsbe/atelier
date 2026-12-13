@@ -50,7 +50,7 @@ beforeAll(async () => {
       "-i",
       "color=blue:s=400x180:r=10:d=16",
       "-filter_complex",
-      "[0:v][1:v]concat=n=2:v=1:a=0",
+      "[0:v][1:v]concat=n=2:v=1:a=0,drawbox=x=320:y=130:w=80:h=50:color=red:t=fill",
       "-c:v",
       "libvpx-vp9",
       "-g",
@@ -69,8 +69,13 @@ beforeAll(async () => {
       writeFileSync(`${cache}.png`, readFileSync(`${file}.png`))
     }
     writeFileSync(path.join(design, ref), url)
-    const box = { x: 0, y: 0, width: 400, height: 180 }
-    const detail = { id, source: "still", box, motion: { box, ms: 19000, fromStart: true } }
+    const box = { x: 840, y: 39, width: 200, height: 90 }
+    const detail = {
+      id,
+      source: "still",
+      box: { ...box, width: 10, height: 10 },
+      motion: { box, ms: 19000, fromStart: true },
+    }
     writeFileSync(
       `${file}.json`,
       JSON.stringify({ path: ref, url, theme: "light", created: Date.now(), detail }),
@@ -165,6 +170,15 @@ it.skipIf(!ffmpeg)(
       await scrub(owner, 1000)
       expect(await frameColor(owner)).toBe("red")
       await scrub(owner, 5000)
+      // An older clip with no element tracks still accepts a fixed pixel area.
+      await owner.getByRole("button", { name: "Mark area" }).click()
+      const film = await owner.locator(".pick-frame").boundingBox()
+      if (!film) throw Error("Missing replay")
+      await owner.mouse.move(film.x + film.width * 0.82, film.y + film.height * 0.76)
+      await owner.mouse.down()
+      await owner.mouse.move(film.x + film.width * 0.96, film.y + film.height * 0.95)
+      await owner.mouse.up()
+      await owner.locator(".marked-area").waitFor()
       await owner.getByPlaceholder("Comment on this moment").fill("Blue frame")
       await owner.getByText("Save note", { exact: true }).click()
       await owner.locator(".time-note").waitFor()
@@ -176,15 +190,26 @@ it.skipIf(!ffmpeg)(
       return v && v.paused && !v.seeking && v.currentTime===5 && v.readyState>=2
     })()`)
       expect(await frameColor(owner)).toBe("blue")
-      const { results } = await mcpSession(
-        root,
-        [1000, 5000].map((startMs) => ({
+      await owner.locator(".marked-area").waitFor()
+      const region = { x: 1005, y: 109, width: 30, height: 15 }
+      const { results } = await mcpSession(root, [
+        ...[1000, 5000].map((startMs) => ({
           name: "view",
           arguments: { path: ref, detail: id, startMs },
         })),
-      )
+        { name: "view", arguments: { path: ref, detail: id, startMs: 5000, region } },
+        {
+          name: "view",
+          arguments: { path: ref, detail: id, startMs: 5000, region: { ...region, x: 830 } },
+        },
+      ])
       expect(await frameColor(owner, results[0]?.content[1]?.data ?? "")).toBe("red")
       expect(await frameColor(owner, results[1]?.content[1]?.data ?? "")).toBe("blue")
+      const crop = results[2]?.content[1]?.data ?? ""
+      expect(await frameColor(owner, crop)).toBe("red")
+      expect(Buffer.from(crop, "base64").readUInt32BE(16)).toBe(60)
+      expect(Buffer.from(crop, "base64").readUInt32BE(20)).toBe(30)
+      expect(results[3]?.isError).toBe(true)
     } finally {
       await browser.close()
     }

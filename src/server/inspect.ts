@@ -9,6 +9,7 @@ import {
   Region,
   Trace,
 } from "../shared/contract.ts"
+import { sampleActivity } from "./activity.ts"
 import { record, still } from "./motion.ts"
 import { GUARDS, PICKER, TRACKER } from "./picker.ts"
 import { collectSource, SOURCE, type SourceHistory } from "./source.ts"
@@ -172,6 +173,8 @@ export const inspectPage = async (
     return result && png ? { ...result, png, detail: { ...result.detail, box } } : result
   }
   if (action === "still") return { detail, png: await still(cdp, encoder, box) }
+  const endActivity = await sampleActivity(cdp, clock)
+  let activity: ReturnType<typeof endActivity> | undefined
   if (!finishSource) {
     epoch = clock() - (await run("window.elapsed()"))
     finishSource = await source()
@@ -196,12 +199,16 @@ export const inspectPage = async (
         throw new Error("The selected page moved during recording.")
       return state
     },
-    () => run("window.stopped=true;window.updateTitle(0)"),
+    (duration, offset) => {
+      activity = endActivity(epoch, duration, offset)
+      return run("window.stopped=true;window.updateTitle(0)")
+    },
   )
   await navigation
   if (failure) throw failure
   if (!matches()) throw new Error("The selected page moved during recording.")
   const trace = Schema.decodeUnknownSync(Trace)({
+    activity: await activity,
     navigationMs: firstVisit ? navigationMs : undefined,
     ...(await run(
       "({documentMs:window.documentMs,pickedNode:window.pickedNode,samples:window.samples,pointer:window.pointer,tracks:window.tracks,limited:window.limited})",

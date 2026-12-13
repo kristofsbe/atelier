@@ -6,7 +6,7 @@ import path from "node:path"
 import { Context, Effect, FileSystem, Layer, Ref, Schema, Semaphore } from "effect"
 import { writeAtomic } from "../project/atomic.ts"
 import { DESIGN_DIR, normalizeDesignPath } from "../project/paths.ts"
-import { type Anchor, CommentsFile, type Thread } from "../shared/contract.ts"
+import { type Anchor, CommentsFile, containsRegion, type Thread } from "../shared/contract.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
 
@@ -22,7 +22,12 @@ export const cleanAnchor = (anchor: Anchor): Anchor | undefined => {
   if (!p) return undefined
   if (anchor.kind === "item") {
     const m = anchor.detail?.moment
-    if (m && (!anchor.detail?.motion || (m.endMs ?? m.startMs) > anchor.detail.motion.ms))
+    if (
+      m &&
+      (!anchor.detail?.motion ||
+        (m.endMs ?? m.startMs) > anchor.detail.motion.ms ||
+        (m.region && !containsRegion(anchor.detail.motion.box, m.region)))
+    )
       return undefined
     return { ...anchor, path: p }
   }

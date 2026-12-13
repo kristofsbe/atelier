@@ -125,7 +125,18 @@ export const RECORD_MS = 6 * 60_000
 export const RECORD_BYTES = 120_000_000
 export const recordingLimits = `${RECORD_MS / 60000} min or ${RECORD_BYTES / 1000000} MB`
 export const Milliseconds = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: RECORD_MS }))
+export const containsRegion = (area: Box, b: Box) =>
+  b.x >= area.x &&
+  b.y >= area.y &&
+  b.width > 0 &&
+  b.height > 0 &&
+  b.x + b.width <= area.x + area.width &&
+  b.y + b.height <= area.y + area.height
+const sameRegion = (a?: Box, b?: Box) =>
+  a?.x === b?.x && a?.y === b?.y && a?.width === b?.width && a?.height === b?.height
+
 export const Moment = Schema.Struct({
+  region: Schema.optional(Region),
   startMs: Milliseconds,
   endMs: Schema.optional(Milliseconds),
   targetId: Schema.optional(Schema.Int),
@@ -147,7 +158,11 @@ export const Detail = Schema.Struct({
       history: Schema.optional(Schema.Literals(["saved", "partial"])),
     }),
   ),
-})
+}).check(
+  Schema.makeFilter(
+    (d) => !d.moment?.region || (!!d.motion && containsRegion(d.motion.box, d.moment.region)),
+  ),
+)
 export type Detail = typeof Detail.Type
 export const detailPath = (d: Detail) => `.atelier/details/${d.id}.png`
 export const Inspect = Schema.Struct({
@@ -196,7 +211,27 @@ export const Track = Schema.Struct({
     }),
   ),
 })
+// Only sanitized page activity summaries leave the profiler. Times use the Replay clock.
+export const JS_WINDOW_MS = 250
+export const functionNamePattern = /^[a-zA-Z_$][a-zA-Z0-9_$]{0,47}$/
+const FunctionName = Schema.String.check(Schema.isPattern(functionNamePattern))
+export const Activity = Schema.Array(
+  Schema.Struct({
+    ms: Milliseconds,
+    calls: Schema.Array(
+      Schema.Struct({
+        name: FunctionName,
+        caller: Schema.optional(FunctionName),
+        line: Schema.Int,
+        column: Schema.Int,
+        count: Schema.Int,
+      }),
+    ),
+  }),
+)
+export type Activity = typeof Activity.Type
 export const Trace = Schema.Struct({
+  activity: Schema.optional(Activity),
   pickedNode: Schema.optional(Schema.Int),
   navigationMs: Schema.optional(Schema.Int),
   documentMs: Schema.optional(Schema.Int),
@@ -301,6 +336,7 @@ export const sameTarget = (a: Anchor, b: Anchor) =>
       a.detail?.moment?.startMs === b.detail?.moment?.startMs &&
       a.detail?.moment?.endMs === b.detail?.moment?.endMs &&
       a.detail?.moment?.targetId === b.detail?.moment?.targetId &&
+      sameRegion(a.detail?.moment?.region, b.detail?.moment?.region) &&
       (a.theme ?? "light") === (b.theme ?? "light")
     : b.kind === "element" && a.selector === b.selector)
 

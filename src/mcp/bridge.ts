@@ -12,7 +12,7 @@ import { findProjectRoot } from "../project/discover.ts"
 import { templatesDir } from "../root.ts"
 import { runningServer } from "../server/main.ts"
 import { eventsFile, logDir, logLine } from "../server/SessionLog.ts"
-import { Milliseconds, Routes, Theme, WorkAction } from "../shared/contract.ts"
+import { Milliseconds, Region, Routes, Theme, WorkAction } from "../shared/contract.ts"
 import {
   CommentStatusFilter,
   GuideTopic,
@@ -64,6 +64,10 @@ export const ViewTool = Tool.make("view", {
     }),
     endMs: Schema.optional(Milliseconds).annotate({
       description: "Optional end of a range, after startMs.",
+    }),
+    region: Schema.optional(Region).annotate({
+      description:
+        "With startMs, crop each frame to this fixed rectangle in page CSS pixels, within the recorded view.",
     }),
     targetId: Schema.optional(Schema.Int).annotate({
       description: "Optional tracked element ID from comments or view.",
@@ -253,6 +257,7 @@ const Handlers = AtelierTools.toLayer(
         startMs,
         endMs,
         targetId,
+        region,
         project,
       }) =>
         run(project, {
@@ -262,6 +267,7 @@ const Handlers = AtelierTools.toLayer(
           startMs,
           endMs,
           targetId,
+          region,
           ...(motion === undefined ? {} : { motion }),
           ...(theme === undefined ? {} : { theme }),
           ...(selector === undefined ? {} : { selector }),

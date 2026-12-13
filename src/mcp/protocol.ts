@@ -1,6 +1,6 @@
 // Bridge ↔ server tool protocol: POST /_atelier/api/tool with a bearer token. Body: ToolRequest.
 import { Schema } from "effect"
-import { Milliseconds, Theme, WorkAction } from "../shared/contract.ts"
+import { Milliseconds, Region, Theme, WorkAction } from "../shared/contract.ts"
 
 export const GuideTopic = Schema.Literals(["start", "design-system"])
 export const CommentStatusFilter = Schema.Literals(["open", "resolved", "all"])
@@ -19,6 +19,10 @@ export const ToolCall = Schema.Union([
     }),
     endMs: Schema.optional(Milliseconds).annotate({
       description: "Optional end of a range, after startMs.",
+    }),
+    region: Schema.optional(Region).annotate({
+      description:
+        "With startMs, crop each frame to this fixed rectangle in page CSS pixels, within the recorded view.",
     }),
     targetId: Schema.optional(Schema.Int).annotate({
       description: "Optional tracked element ID from comments or view.",

@@ -18,7 +18,7 @@ export const describeDetail = (a: Anchor) => {
   return (
     ` · detail at ${region(box)} in page pixels · view(${JSON.stringify(params)})` +
     (moment
-      ? ` · ${momentLabel(moment)} · view(${JSON.stringify({ ...params, startMs: moment.startMs, endMs: moment.endMs, targetId: moment.targetId })}) for timed evidence`
+      ? ` · ${momentLabel(moment)} · view(${JSON.stringify({ ...params, startMs: moment.startMs, endMs: moment.endMs, targetId: moment.targetId, region: moment.region })}) for timed evidence`
       : "") +
     (motion?.history
       ? ` · private, redacted source (${motion.history}) ${sourcePath(a.detail)}`

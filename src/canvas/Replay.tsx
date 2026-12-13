@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import { Schema } from "effect"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
+  type Box,
   type Detail,
   type ItemAnchor,
   type Moment,
@@ -12,6 +13,7 @@ import {
 } from "../shared/contract.ts"
 import { designUrl } from "../shared/paths.ts"
 import {
+  activitySummary,
   atTime,
   momentLabel,
   recordingNotice,
@@ -33,6 +35,8 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   const [ms, setMs] = useState(0)
   const [start, setStart] = useState<number>()
   const [end, setEnd] = useState<number>()
+  const [region, setRegion] = useState<Box>()
+  const [marking, setMarking] = useState(false)
   const [target, setTarget] = useState<number>()
   const [text, setText] = useState("")
   const [saving, setSaving] = useState(false)
@@ -58,6 +62,8 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
       dialog.current?.showModal()
       setOpen(true)
       setView(fitFilm)
+      setMarking(false)
+      setRegion(moment?.region)
       setStart(moment?.endMs === undefined ? undefined : moment.startMs)
       setEnd(moment?.endMs)
       setTarget(moment ? moment.targetId : detail.element ? 0 : undefined)
@@ -99,9 +105,16 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
     return () => controller.abort()
   }, [detail, open, trace.frames.length])
   if (!area) return null
-  const moment: Moment = { startMs: start ?? ms, endMs: end, targetId: target, name: active?.name }
+  const activity = activitySummary(trace.activity, end === undefined ? ms : (start ?? ms), end)
+  const moment: Moment = {
+    region,
+    startMs: start ?? ms,
+    endMs: end,
+    targetId: target,
+    name: active?.name,
+  }
   const submit = async () => {
-    if (saving || !text.trim()) return
+    if (marking || saving || !text.trim()) return
     setSaving(true)
     const thread = await create(text.trim(), { ...anchor, detail: { ...detail, moment } })
     if (thread) setText("")
@@ -134,6 +147,10 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
         {recordingNotice(detail.motion) ? <small>{recordingNotice(detail.motion)}</small> : null}
         <ReplayFilm
           area={area}
+          marking={marking}
+          setMarking={setMarking}
+          region={region}
+          setRegion={setRegion}
           visible={visible}
           pointer={pointer}
           target={target}
@@ -152,7 +169,10 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
             playsInline
             preload="none"
             src={designUrl(motionPath(detail), 1)}
-            onPlay={() => setPlaying(true)}
+            onPlay={() => {
+              setMarking(false)
+              setPlaying(true)
+            }}
             onPause={() => setPlaying(false)}
             onError={() => setError("Could not load this recording.")}
           />
@@ -273,7 +293,11 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
             type="button"
             className="primary"
             disabled={
-              playing || saving || !text.trim() || (start !== undefined && end === undefined)
+              marking ||
+              playing ||
+              saving ||
+              !text.trim() ||
+              (start !== undefined && end === undefined)
             }
             onClick={submit}
           >
@@ -294,12 +318,26 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
             </button>
           ) : null
         })}
+        {activity.length ? (
+          <details className="activity">
+            <summary>
+              Sampled page JavaScript · {end === undefined ? "current moment" : "marked range"}
+            </summary>
+            <pre>{activity.join("\n")}</pre>
+          </details>
+        ) : null}
         {active ? (
           <details open>
             <summary>
               {active.name} · #{active.id}
               {active.nodeId ? ` · source node ${active.nodeId}` : ""}
             </summary>
+            {sample?.css.backingSize ? (
+              <p>
+                Canvas surface. The recording shows its pixels. The rendering API and shader are
+                unknown.
+              </p>
+            ) : null}
             {sample ? (
               <pre>
                 {[

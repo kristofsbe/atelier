@@ -61,7 +61,7 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
         disabled={busy}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => open()}
-        title="Pick a detail in Chrome. Recordings include local HTML and CSS history."
+        title="Pick a detail in Chrome. Recordings include local HTML, CSS and sampled JS activity."
       >
         {busy ? "Inspecting…" : box ? "Inspect / record" : "Inspect live"}
       </button>
@@ -72,7 +72,7 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
           disabled={busy}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => open(true)}
-          title={`Record the first visit and local HTML and CSS history. Space saves. Auto-save at ${recordingLimits}.`}
+          title={`Record the first visit and local HTML, CSS and sampled JS activity. Space saves. Auto-save at ${recordingLimits}.`}
         >
           Record page load
         </button>

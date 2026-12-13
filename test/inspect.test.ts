@@ -23,7 +23,7 @@ import { stopReason } from "../src/server/motion.ts"
 import { SOURCE } from "../src/server/source.ts"
 import { RECORD_BYTES, RECORD_MS, sameTarget } from "../src/shared/contract.ts"
 import { momentLabel, timelines, visibleAt } from "../src/shared/timeline.ts"
-import { frameColor, mcpSession, scrub, waitFor } from "./client.ts"
+import { frameColor, mcpSession, press, scrub, waitFor } from "./client.ts"
 
 const url = "https://motion.test/page"
 const fixture = async (page: Page) => {
@@ -59,18 +59,6 @@ const fixture = async (page: Page) => {
 const ready = async (page: Page) => {
   await page.waitForURL(url)
   await page.waitForFunction("document.documentElement.lastElementChild?.tagName==='DIV'")
-}
-
-const press = async (live: Page, name: string) => {
-  // The shadow root is closed to the page. Find the real button via Chrome's accessibility tree.
-  const cdp = await live.context().newCDPSession(live)
-  const { nodes } = await cdp.send("Accessibility.getFullAXTree")
-  const id = nodes.find(
-    (n) => n.name?.value === name && n.role?.value === "button",
-  )?.backendDOMNodeId
-  if (!id) throw new Error("Missing Record view")
-  const { model } = await cdp.send("DOM.getBoxModel", { backendNodeId: id })
-  await live.mouse.click((model.content[0] ?? 0) + 2, (model.content[1] ?? 0) + 2)
 }
 
 it("isolates live element selection, manual rectangles, and viewport motion", async () => {
@@ -248,7 +236,7 @@ it("saves a recording before feedback and reopens it after server restart via Br
     await owner.waitForFunction("document.querySelector('.film video')?.currentTime>0.15")
     await owner.locator(".track").waitFor()
     await owner.locator(".film .cursor").waitFor()
-    expect(await owner.locator(".replay pre").textContent()).toContain("translate")
+    expect(await owner.locator(".replay details[open] pre").textContent()).toContain("translate")
     await owner.getByRole("button", { name: "Close", exact: true }).click()
     await owner.getByRole("button", { name: "Comment", exact: true }).click()
     const composer = owner.getByPlaceholder("Comment", { exact: true })

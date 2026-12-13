@@ -1,5 +1,7 @@
 import {
+  type Activity,
   type Detail,
+  JS_WINDOW_MS,
   type Moment,
   RECORD_BYTES,
   RECORD_MS,
@@ -14,7 +16,33 @@ export const timecode = (ms: number) => {
 export const momentLabel = (m: Moment) =>
   timecode(m.startMs) +
   (m.endMs === undefined ? "" : `–${timecode(m.endMs)}`) +
-  (m.name ? ` · ${m.name}` : "")
+  (m.name ? ` · ${m.name}` : "") +
+  (m.region
+    ? ` · Fixed area ${m.region.x},${m.region.y} · ${m.region.width}×${m.region.height}`
+    : "")
+
+export function activitySummary(activity: Activity | undefined, start: number, end = start) {
+  if (!activity) return []
+  const top = new Map<string, number>()
+  for (const window of activity) {
+    if (window.ms > end) break
+    if (window.ms + JS_WINDOW_MS <= start) continue
+    for (const call of window.calls) {
+      const label = `${call.caller ? `${call.caller} → ` : ""}${call.name} · line ${call.line}, column ${call.column}`
+      top.set(label, (top.get(label) ?? 0) + call.count)
+    }
+  }
+  const span = `${timecode(Math.floor(start / JS_WINDOW_MS) * JS_WINDOW_MS)}–${timecode((Math.floor(end / JS_WINDOW_MS) + 1) * JS_WINDOW_MS)}`
+  return [
+    `Page JS · ${span} · sampled stacks across the page (nearest named caller → function), including unrelated work. Samples cannot identify what drew a pixel.`,
+    ...(top.size
+      ? [...top]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 6)
+          .map(([label, n]) => `${label} · ${n} sample${n === 1 ? "" : "s"}`)
+      : ["No named functions sampled in this window."]),
+  ]
+}
 
 export interface Timeline {
   id: number
