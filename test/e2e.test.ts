@@ -34,6 +34,8 @@ const checkReferenceReview = async (page: Page, base: string) => {
     '<body style="margin:0;height:5400px;background:linear-gradient(white,teal)">',
   )
   const png = await page.screenshot({ fullPage: true })
+  await page.setContent('<body style="margin:0;height:5400px;background:#111">')
+  const dark = await page.screenshot({ fullPage: true })
   for (const [file, slug] of [
     ["home.url", "/"],
     ["story.url", "/writing/story"],
@@ -41,6 +43,8 @@ const checkReferenceReview = async (page: Page, base: string) => {
     const url = `https://journal.test${slug}`
     writeFileSync(path.join(cache, `${file}.png`), png)
     writeFileSync(path.join(cache, `${file}.json`), JSON.stringify({ url, status: "ok" }))
+    writeFileSync(path.join(cache, `${file}.dark.png`), slug === "/" ? png : dark)
+    writeFileSync(path.join(cache, `${file}.dark.json`), JSON.stringify({ url, status: "ok" }))
     writeFileSync(path.join(design, "references", file), url)
   }
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -53,6 +57,8 @@ const checkReferenceReview = async (page: Page, base: string) => {
   const label = page.getByText("journal.test · /writing/story", { exact: true })
   await label.waitFor()
   await site.getByRole("button", { name: /writing/ }).click()
+  const controls = site.getByRole("group", { name: /writing/ })
+  const toggle = (name: string) => controls.getByRole("button", { name, exact: true }).click()
   const start = await image.boundingBox()
   if (!start) throw new Error("Missing screenshot")
   expect(start.width).toBeGreaterThan(800)
@@ -78,18 +84,77 @@ const checkReferenceReview = async (page: Page, base: string) => {
   const saved = JSON.parse(readFileSync(path.join(design, "comments.json"), "utf8"))
   const anchor = saved.threads.at(-1).anchor
   expect(anchor.path).toBe("references/story.url")
+  expect(anchor.theme).toBe("light")
   expect(anchor.point.x).toBe(160)
   expect(anchor.point.y).toBeCloseTo(1200 - (20 * 320) / zoomed.width, 0)
 
+  const before = await image.boundingBox()
+  await toggle("Dark")
+  expect(await story.getAttribute("data-theme")).toBe("dark")
+  expect(await image.boundingBox()).toEqual(before)
+  expect(await story.locator(".pin, .liked, .item-selected").count()).toBe(0)
+  await toggle("Light")
+  expect(await image.boundingBox()).toEqual(before)
+  // The bottom of the page can be above the centre of the viewport.
+  await page.mouse.move(700, 400)
+  await page.mouse.wheel(0, 300)
+  await expect.poll(async () => (await image.boundingBox())?.y).toBeLessThan(-2300)
+  const footer = await image.boundingBox()
+  await toggle("Dark")
+  expect(await image.boundingBox()).toEqual(footer)
+  await toggle("Compare")
+  const lightSide = page.locator('[data-path="references/story.url"][data-theme="light"]')
+  const darkSide = page.locator('[data-path="references/story.url"][data-theme="dark"]')
+  const left = await lightSide.boundingBox()
+  const right = await darkSide.boundingBox()
+  if (!left || !right) throw new Error("Missing side of comparison")
+  expect(left.x + left.width).toBeLessThan(right.x)
+  expect(right.x + right.width).toBeLessThan(1280)
+  expect(left.y).toBeCloseTo(right.y)
+  expect(await lightSide.locator(".pin").count()).toBe(1)
+  expect(await darkSide.locator(".pin").count()).toBe(0)
+  // Place the second note at the identical image-local point, in the dark half.
+  await page.mouse.click(
+    Math.round(right.x + right.width / 2),
+    Math.round(right.y + (right.height * anchor.point.y) / 1200),
+  )
+  await page.getByRole("button", { name: "Dislike", exact: true }).click()
+  await darkSide.locator(".rejected").waitFor()
+  await page.keyboard.press("c")
+  await draft.fill("Dark footer")
+  await draft.press("Enter")
+  await darkSide.locator(".pin").waitFor()
+  expect(await lightSide.locator(".pin, .liked").count()).toBe(2)
+  expect(await darkSide.locator(".pin, .rejected").count()).toBe(2)
+  const updated = JSON.parse(readFileSync(path.join(design, "comments.json"), "utf8"))
+  expect(updated.threads.at(-1).anchor).toEqual({ ...anchor, theme: "dark" })
+  const { results } = await mcpSession(project, [
+    { name: "view", arguments: { path: anchor.path } },
+    { name: "view", arguments: { path: anchor.path, theme: "dark" } },
+    { name: "comments", arguments: { path: anchor.path } },
+    { name: "overview", arguments: {} },
+  ])
+  expect(results[0]?.content[1]?.data).toEqual(png.toString("base64"))
+  expect(results[1]?.content[1]?.data).toEqual(dark.toString("base64"))
+  expect(results[2]?.content[1]?.data).toEqual(dark.toString("base64"))
+  for (const result of results.slice(2)) {
+    expect(result?.content[0]?.text).toContain("story.url · light")
+    expect(result?.content[0]?.text).toContain("story.url · dark")
+  }
+  await toggle("Dark")
+  expect((await image.boundingBox())?.width).toBeCloseTo(zoomed.width)
   await page.reload()
-  await story.locator(".pin").waitFor()
+  await lightSide.locator(".pin").waitFor()
   await page.getByRole("button", { name: "Review" }).click()
-  for (const entry of [
-    page.locator(".choice .entry"),
-    page.locator(".entry").filter({ hasText: "Keep the footer" }),
-  ]) {
+  for (const [theme, entry] of [
+    ["dark", page.locator(".choice .entry").filter({ hasText: "Dark" })],
+    ["light", page.locator(".choice .entry").filter({ hasText: "Light" })],
+    ["dark", page.locator(".entry").filter({ hasText: "Dark footer" })],
+    ["light", page.locator(".entry").filter({ hasText: "Keep the footer" })],
+  ] as const) {
     await page.keyboard.press("1")
     await entry.click()
+    expect(await story.getAttribute("data-theme")).toBe(theme)
     const pin = await story.locator(".pin").boundingBox()
     const shot = await image.boundingBox()
     if (!pin || !shot) throw new Error("Missing footer pin")
@@ -100,6 +165,35 @@ const checkReferenceReview = async (page: Page, base: string) => {
     expect(pin.x + pin.width + 2).toBeCloseTo(shot.x + shot.width / 2, 0)
   }
   await story.locator(".msg-text").filter({ hasText: "Keep the footer" }).waitFor()
+
+  // The home captures are identical. Unthemed notes and verdicts still belong to Light only.
+  const legacy = { kind: "item", path: "references/home.url", point: { x: 120, y: 120 } }
+  const post = (route: string, data: unknown) =>
+    page.request.post(`${base}/_atelier/api/${route}`, { headers: { origin: base }, data })
+  expect((await post("comments", { anchor: legacy, text: "Old note" })).ok()).toBe(true)
+  expect(
+    (
+      await post("studio", {
+        action: "feedback",
+        feedback: { anchor: legacy, verdict: "like", picked: false },
+      })
+    ).ok(),
+  ).toBe(true)
+  await page.getByRole("button", { name: "Brief" }).click()
+  await site.getByRole("button", { name: "Home" }).click()
+  const home = page.locator('[data-path="references/home.url"]')
+  await home.locator(".liked").waitFor()
+  await site.getByRole("group", { name: /Home/ }).getByText("Compare").click()
+  expect(await home.count()).toBe(2)
+  expect(await home.first().locator(".pin, .liked").count()).toBe(2)
+  expect(await home.last().locator(".pin, .liked").count()).toBe(0)
+  await page.getByRole("button", { name: "Review" }).click()
+  await page.locator(".entry").filter({ hasText: "Old note" }).click()
+  await home.locator(".msg-text").filter({ hasText: "Old note" }).waitFor()
+  expect(await home.getAttribute("data-theme")).toBe("light")
+  expect(
+    await page.getByRole("button", { name: "Like", exact: true }).getAttribute("aria-pressed"),
+  ).toBe("true")
 }
 
 const checkCanvasReview = async (base: string, file: string, html: string) => {

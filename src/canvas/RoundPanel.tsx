@@ -1,6 +1,6 @@
 import { useState } from "react"
 import type { Project, Round, Studio } from "../shared/contract.ts"
-import { directions, previews, roundTitle, targets } from "../shared/rounds.ts"
+import { anchorTheme, directions, previews, roundTitle, targets } from "../shared/rounds.ts"
 import { toast } from "./state.ts"
 import { dispatch, focusPaths, save, visit } from "./studio.ts"
 
@@ -135,7 +135,8 @@ export const Jobs = ({ project, round }: { project: Project; round: Round }) => 
             onClick={() => visit(f.anchor)}
           >
             {f.picked ? "★ " : ""}
-            {f.verdict} {f.anchor.path} {f.anchor.kind === "element" ? f.anchor.selector : ""}
+            {f.verdict} {f.anchor.path}{" "}
+            {f.anchor.kind === "element" ? f.anchor.selector : anchorTheme(f.anchor, project)}
           </button>
         ))}
       </details>

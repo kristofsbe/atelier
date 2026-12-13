@@ -6,8 +6,17 @@ import { Context, Effect, FileSystem, Layer, Schema } from "effect"
 import type { ToolCall, ToolMeta, ToolResult } from "../mcp/protocol.ts"
 import { DESIGN_DIR, normalizeDesignPath } from "../project/paths.ts"
 import { templatesDir } from "../root.ts"
-import type { Anchor, Frame, LinkFacts, Project, Reference, Thread } from "../shared/contract.ts"
+import type {
+  Anchor,
+  Frame,
+  LinkFacts,
+  Project,
+  Reference,
+  Theme,
+  Thread,
+} from "../shared/contract.ts"
 import { designUrl, markdownUrl } from "../shared/paths.ts"
+import { anchorTheme } from "../shared/rounds.ts"
 import { Capture } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
 import { history } from "./history.ts"
@@ -82,13 +91,20 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
   for (const g of project.references) {
     lines.push(`- **${g.name}**`)
     for (const r of g.items) {
-      lines.push(
-        `  - ${r.path} · ${r.kind}${r.url ? ` · ${r.url}` : ""}${r.capture ? ` · capture ${r.capture.status}` : ""}`,
-      )
-      if (r.capture?.original) lines.push(`    Original image: ${r.capture.original}`)
-      if (r.capture?.facts)
-        for (const l of renderFacts(r.capture.facts).split("\n")) lines.push(`    ${l}`)
-      if (r.capture?.error) lines.push(`    ${r.capture.error}`)
+      lines.push(`  - ${r.path} · ${r.kind}${r.url ? ` · ${r.url}` : ""}`)
+      const capture = r.capture
+      if (!capture) continue
+      if (capture.original) lines.push(`    Original image: ${capture.original}`)
+      for (const theme of ["light", "dark"] as const) {
+        const variant = theme === "dark" ? capture.dark : capture
+        if (!variant) continue
+        lines.push(
+          `    ${capture.dark ? `view(theme="${theme}") · ` : ""}capture ${variant.status}`,
+        )
+        if (variant.facts)
+          for (const l of renderFacts(variant.facts).split("\n")) lines.push(`      ${l}`)
+        if (variant.error) lines.push(`      ${variant.error}`)
+      }
     }
   }
   if (vh.size > 0) {
@@ -100,15 +116,15 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
   return lines.join("\n")
 }
 
-const describeAnchor = (a: Anchor) =>
+const describeAnchor = (a: Anchor, project: Project) =>
   a.kind === "element"
     ? `${a.path} · element ${a.selector}${a.dataName ? ` (data-name "${a.dataName}")` : ""} · box ${Math.round(a.box.x)},${Math.round(a.box.y)} ${Math.round(a.box.width)}×${Math.round(a.box.height)}`
-    : `${a.path} · whole item${a.point ? ` (clicked at ${Math.round(a.point.x)},${Math.round(a.point.y)})` : ""}`
+    : `${a.path} · ${anchorTheme(a, project) ?? "whole item"}${a.point ? ` (clicked at ${Math.round(a.point.x)},${Math.round(a.point.y)})` : ""}`
 
-export const renderThread = (t: Thread) =>
+export const renderThread = (t: Thread, project: Project) =>
   [
     `### #${t.number} · id ${t.id} · ${t.status}`,
-    describeAnchor(t.anchor),
+    describeAnchor(t.anchor, project),
     ...(t.anchor.kind === "element"
       ? ["Element when the comment was made:", "```html", t.anchor.html, "```"]
       : []),
@@ -163,8 +179,12 @@ export class Tools extends Context.Service<
 
       /** Render a frame/system page/reference to PNG. Shared by view and the comments selection crop. */
       const shoot = Effect.fn("Tools.shoot")(
-        function* (p: string, selector: string | undefined, full: boolean) {
+        function* (p: string, selector: string | undefined, full: boolean, theme?: Theme) {
           const project = yield* state.current
+          if (theme && !findReference(project, p)?.capture?.dark)
+            return yield* new ToolError({
+              message: `${p}: theme applies only to website references. Omit theme or check overview.`,
+            })
           const frame = findFrame(project, p)
           if (frame) {
             const png = yield* capture.screenshot({
@@ -223,15 +243,17 @@ export class Tools extends Context.Service<
               return { png, what: "video (first frame)" }
             }
             case "link": {
-              const c = ref.capture
+              const preference = theme ?? "light"
+              const c = preference === "dark" ? ref.capture?.dark : ref.capture
+              const name = ref.capture?.dark ? `${ref.url} · ${preference}` : (ref.url ?? "link")
               if (!c || c.status === "pending") {
                 return yield* new ToolError({
-                  message: `${p} (${ref.url ?? "link"}) is still being captured. Try again in a few seconds.`,
+                  message: `${p} (${name}) is still being captured. Try again in a few seconds.`,
                 })
               }
               if (c.status === "failed" || !c.png) {
                 return yield* new ToolError({
-                  message: `${p}: the capture of ${ref.url ?? "this link"} failed (${c.error ?? "unknown"}). Ask the owner for a screenshot instead.`,
+                  message: `${p}: the capture of ${name} failed (${c.error ?? "unknown"}). Check overview for other available captures.`,
                 })
               }
               const png = yield* fs.readFile(path.join(root, DESIGN_DIR, c.png)).pipe(
@@ -244,7 +266,7 @@ export class Tools extends Context.Service<
               )
               return {
                 png,
-                what: `link ${ref.url ?? ""} (full page capture, max 1440×6000)${c.facts ? `\nMeasured: ${renderFacts(c.facts)}` : ""}`,
+                what: `link ${name} (full page capture, max 1440×6000)${c.facts ? `\nMeasured: ${renderFacts(c.facts)}` : ""}`,
               }
             }
             default:
@@ -265,6 +287,7 @@ export class Tools extends Context.Service<
         input: string,
         selector: string | undefined,
         full: boolean,
+        theme: Theme | undefined,
       ) {
         const p = normalizeDesignPath(input)
         if (!p)
@@ -272,7 +295,7 @@ export class Tools extends Context.Service<
             message: `"${input}" isn't a path inside design/. Use a path relative to design/, e.g. boards/01-home/opus.html.`,
           })
         const project = yield* state.current
-        const { png, what } = yield* shoot(p, selector, full).pipe(
+        const { png, what } = yield* shoot(p, selector, full, theme).pipe(
           Effect.mapError(
             (e) =>
               new ToolError({
@@ -303,6 +326,7 @@ export class Tools extends Context.Service<
         const filter = pathFilter === undefined ? undefined : normalizeDesignPath(pathFilter)
         if (pathFilter !== undefined && !filter)
           return yield* new ToolError({ message: `"${pathFilter}" isn't a path inside design/.` })
+        const project = yield* state.current
         const selection = yield* comments.selection
         const lines: Array<string> = ["## Current selection"]
         let png: Uint8Array | undefined
@@ -311,12 +335,13 @@ export class Tools extends Context.Service<
             "Nothing selected. (The owner selects an element or a reference on the canvas.)",
           )
         } else {
-          lines.push(describeAnchor(selection))
+          lines.push(describeAnchor(selection, project))
           if (selection.kind === "element") lines.push("```html", selection.html, "```")
           const shot = yield* shoot(
             selection.path,
             selection.kind === "element" ? selection.selector : undefined,
             selection.kind === "item",
+            anchorTheme(selection, project),
           ).pipe(Effect.result)
           if (shot._tag === "Success") png = shot.success.png
           else lines.push(`(No image: ${shot.failure.message})`)
@@ -326,7 +351,7 @@ export class Tools extends Context.Service<
         )
         lines.push("", `## Comments (${status}${filter ? `, ${filter}` : ""}): ${threads.length}`)
         if (threads.length === 0) lines.push("None.")
-        for (const t of threads) lines.push("", renderThread(t))
+        for (const t of threads) lines.push("", renderThread(t, project))
         if (threads.some((t) => t.status === "open")) {
           lines.push(
             "",
@@ -378,7 +403,7 @@ export class Tools extends Context.Service<
                   "## Current review snapshots",
                   JSON.stringify(p.studio?.rounds.find((r) => r.number === c.round)?.feedback),
                   "## All threads, including resolved",
-                  ...p.comments.map(renderThread),
+                  ...p.comments.map((t) => renderThread(t, p)),
                   "Verify every page with view. Call work with action finish, round, agent and job ID when done.",
                 ].join("\n"),
               }
@@ -388,7 +413,7 @@ export class Tools extends Context.Service<
           case "overview":
             return overview
           case "view":
-            return view(c.path, c.selector, c.full ?? true)
+            return view(c.path, c.selector, c.full ?? true, c.theme)
           case "comments":
             return listComments(c.status ?? "open", c.path)
           case "reply":

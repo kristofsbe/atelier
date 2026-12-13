@@ -1,7 +1,13 @@
 // Hover outlines and the selection: an element in a frame, or a whole item (a reference or
 // DESIGN.md). Plain TS: outlines are DOM nodes in the frame's container (world space), and the
 // selection is mirrored into `selectionAtom` for the comment UI.
-import { type Anchor, type Box, type ElementAnchor, Routes } from "../shared/contract.ts"
+import {
+  type Anchor,
+  type Box,
+  type ElementAnchor,
+  Routes,
+  type Theme,
+} from "../shared/contract.ts"
 import { log } from "./log.ts"
 import { composingAtom, openThreadAtom, registry, selectionAtom } from "./state.ts"
 
@@ -174,7 +180,7 @@ const set = (next: Current | null) => {
     log("select", {
       kind: a.kind,
       path: a.path,
-      ...(a.kind === "element" ? { selector: a.selector } : { point: a.point }),
+      ...(a.kind === "element" ? { selector: a.selector } : { point: a.point, theme: a.theme }),
     })
   }
 }
@@ -195,9 +201,9 @@ export const selectParent = () => {
   if (current?.container && parent) selectElement(current.anchor.path, current.container, parent)
 }
 
-export const selectItem = (path: string, point: { x: number; y: number } | null) => {
+export const selectItem = (path: string, point: { x: number; y: number } | null, theme?: Theme) => {
   const name = path.slice(path.lastIndexOf("/") + 1)
-  set({ anchor: { kind: "item", path, point }, name })
+  set({ anchor: { kind: "item", path, point, ...(theme ? { theme } : {}) }, name })
 }
 
 export const clear = () => {

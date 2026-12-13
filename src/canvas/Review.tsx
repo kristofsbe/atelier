@@ -12,7 +12,7 @@ import {
 } from "./state.ts"
 import { save, visit } from "./studio.ts"
 
-export const ReviewBar = ({ studio }: { studio: Studio }) => {
+export const ReviewBar = ({ studio, project }: { studio: Studio; project: Project }) => {
   const selected = useAtomValue(selectionAtom)
   if (!selected) return null
   const { anchor } = selected
@@ -34,7 +34,7 @@ export const ReviewBar = ({ studio }: { studio: Studio }) => {
   return (
     <div className="review-bar ui">
       <strong title={anchor.path}>
-        {anchor.kind === "item" ? labelOf(anchor) : selected.name}
+        {anchor.kind === "item" ? labelOf(anchor, project) : selected.name}
       </strong>
       {anchor.kind === "element" && selectionParent() ? (
         <button type="button" onClick={selectParent} title="Select the enclosing group or section">
@@ -104,7 +104,7 @@ export const Review = ({ project, studio }: { project: Project; studio: Studio }
                 .filter(Boolean)
                 .join(" · ")}
             </span>
-            <b>{labelOf(f.anchor)}</b>
+            <b>{labelOf(f.anchor, project)}</b>
             <small>{f.anchor.path}</small>
           </button>
           <button
@@ -126,7 +126,7 @@ export const Review = ({ project, studio }: { project: Project; studio: Studio }
       {[...project.comments].reverse().map((t) => (
         <button type="button" className="entry" key={t.id} onClick={() => visit(t.anchor, t)}>
           <span>
-            #{t.number} · {t.status} · {labelOf(t.anchor)}
+            #{t.number} · {t.status} · {labelOf(t.anchor, project)}
           </span>
           <b>{t.messages[0]?.text}</b>
           <small>{t.anchor.path}</small>

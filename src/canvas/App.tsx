@@ -341,7 +341,7 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
         </button>
       </div>
       {hint ? <Empty waiting={!!waiting} /> : null}
-      <ReviewBar studio={studio} />
+      <ReviewBar studio={studio} project={project} />
       {project.styles.error ? <pre className="banner">{project.styles.error}</pre> : null}
     </main>
   )

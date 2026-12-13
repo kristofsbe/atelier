@@ -1,11 +1,11 @@
 import type { Feedback, Project } from "../shared/contract.ts"
-import { roundTitle } from "../shared/rounds.ts"
+import { anchorTheme, roundTitle } from "../shared/rounds.ts"
 import { invalidStudio } from "./Studio.ts"
 
-const reviews = (feedback: readonly Feedback[]) =>
+const reviews = (p: Project, feedback: readonly Feedback[]) =>
   feedback.map(
     ({ anchor, verdict, picked }) =>
-      `- ${picked ? (verdict ? "PICK " : "PICK") : ""}${verdict ?? ""} · ${anchor.path} · ${anchor.kind === "element" ? anchor.selector : "whole item"}`,
+      `- ${picked ? (verdict ? "PICK " : "PICK") : ""}${verdict ?? ""} · ${anchor.path} · ${anchor.kind === "element" ? anchor.selector : (anchorTheme(anchor, p) ?? "whole item")}`,
   )
 
 export const history = (p: Project) => {
@@ -15,7 +15,7 @@ export const history = (p: Project) => {
     "## Project brief",
     s.brief || "No brief yet.",
     "## Current choices",
-    ...reviews(s.feedback),
+    ...reviews(p, s.feedback),
   ]
   for (const r of s.rounds) {
     lines.push(
@@ -23,7 +23,7 @@ export const history = (p: Project) => {
       r.brief,
       r.focus,
       `References at dispatch: ${r.references.join(", ")}`,
-      ...reviews(r.feedback),
+      ...reviews(p, r.feedback),
     )
     for (const j of r.jobs)
       lines.push(

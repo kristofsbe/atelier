@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react"
-import type { Anchor, Box, ElementAnchor, Thread } from "../shared/contract.ts"
+import type { Anchor, Box, ElementAnchor, Theme, Thread } from "../shared/contract.ts"
 import * as Camera from "./camera.ts"
 import * as Comments from "./comments.ts"
 import {
@@ -23,6 +23,7 @@ import {
 
 export interface OverlayProps {
   readonly path: string
+  readonly theme?: Theme | undefined
   /** Frames: the element's current box, or null if its selector no longer resolves. */
   readonly place?: (anchor: ElementAnchor) => Box | null
   /** Bumps when the frame document changes, so element anchors resolve again. */
@@ -204,21 +205,24 @@ const Composer = () => {
   )
 }
 
-export const Overlay = ({ path, place }: OverlayProps) => {
+export const Overlay = ({ path, place, theme }: OverlayProps) => {
   const project = useAtomValue(projectAtom)
   const selection = useAtomValue(selectionAtom)
   const composing = useAtomValue(composingAtom)
   const showResolved = useAtomValue(showResolvedAtom)
   const [open, setOpen] = useAtom(openThreadAtom)
+  const matches = (anchor: Anchor) =>
+    anchor.path === path &&
+    (!theme || (anchor.kind === "item" && (anchor.theme ?? "light") === theme))
   const threads = (project?.comments ?? []).filter(
-    (t) => t.anchor.path === path && (t.status === "open" || showResolved),
+    (t) => matches(t.anchor) && (t.status === "open" || showResolved),
   )
-  const selected = selection?.anchor.path === path ? selection.anchor : null
+  const selected = selection && matches(selection.anchor) ? selection.anchor : null
   return (
     <>
       {selected?.kind === "item" ? <div className="item-selected" /> : null}
       {project?.studio?.feedback
-        .filter((f) => f.anchor.path === path)
+        .filter((f) => matches(f.anchor))
         .map((f) => {
           const spot = spotOf(f.anchor, place)
           return (

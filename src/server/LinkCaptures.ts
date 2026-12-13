@@ -1,11 +1,11 @@
 // Link references (.webloc/.url) are captured in the background (SPEC §3, V-22):
-// screenshot + measured facts in design/.atelier/captures/<name>.png/.json, once per URL.
+// The original cache files hold light or direct media. Dark uses its own .dark.png/.dark.json.
 
 import path from "node:path"
 import { Context, Effect, FileSystem, Layer, PubSub, Queue, Ref, Schema, Stream } from "effect"
 import { writeAtomic } from "../project/atomic.ts"
 import { DESIGN_DIR } from "../project/paths.ts"
-import { type LinkCapture, LinkFacts } from "../shared/contract.ts"
+import { type CaptureVariant, type LinkCapture, LinkFacts, type Theme } from "../shared/contract.ts"
 import { Capture, imageFormats } from "./Capture.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
@@ -29,11 +29,11 @@ interface Entry {
   readonly capture: LinkCapture
 }
 
-export const captureName = (designPath: string) =>
+export const captureName = (designPath: string, theme: Theme = "light") =>
   designPath
     .replace(/^references\//, "")
     .replaceAll("/", "__")
-    .replace(/[^\w.@-]/g, "_")
+    .replace(/[^\w.@-]/g, "_") + (theme === "dark" ? ".dark" : "")
 
 export class LinkCaptures extends Context.Service<
   LinkCaptures,
@@ -56,22 +56,36 @@ export class LinkCaptures extends Context.Service<
       yield* fs.makeDirectory(dir, { recursive: true }).pipe(Effect.ignore)
 
       const entries = yield* Ref.make<ReadonlyMap<string, Entry>>(new Map())
-      const queue = yield* Queue.unbounded<LinkInput>()
+      const queue = yield* Queue.unbounded<LinkInput & { theme: Theme }>()
       const updates = yield* PubSub.unbounded<void>()
       const decodeStored = Schema.decodeUnknownEffect(Schema.fromJsonString(Stored))
 
-      const pngRel = (p: string) => `.atelier/captures/${captureName(p)}.png`
-      const fromStored = (p: string, s: Stored): LinkCapture =>
+      const fromStored = (name: string, s: Stored): CaptureVariant =>
         s.status === "ok"
           ? {
               status: "ok",
-              png: pngRel(p),
-              ...(s.format
-                ? { original: `.atelier/captures/${captureName(p)}.source.${s.format}` }
-                : {}),
+              png: `.atelier/captures/${name}.png`,
+              ...(s.format ? { original: `.atelier/captures/${name}.source.${s.format}` } : {}),
               ...(s.facts ? { facts: s.facts } : {}),
             }
-          : { status: "failed", ...(s.error ? { error: s.error } : {}) }
+          : { status: "failed", error: s.error }
+
+      // Check each side independently. Retry missing and failed captures once per startup.
+      const cached = (link: LinkInput, theme: Theme) =>
+        Effect.gen(function* () {
+          const name = captureName(link.path, theme)
+          const stored = yield* decodeStored(
+            yield* fs.readFileString(path.join(dir, `${name}.json`)),
+          )
+          if (stored.url !== link.url || stored.status !== "ok") return
+          if (!(yield* fs.exists(path.join(dir, `${name}.png`)))) return
+          if (
+            stored.format &&
+            !(yield* fs.exists(path.join(dir, `${name}.source.${stored.format}`)))
+          )
+            return
+          return fromStored(name, stored)
+        }).pipe(Effect.orElseSucceed(() => undefined))
 
       const set = (p: string, entry: Entry | undefined) =>
         Ref.update(entries, (m) => {
@@ -88,25 +102,28 @@ export class LinkCaptures extends Context.Service<
           for (const p of current.keys()) if (!wanted.has(p)) yield* set(p, undefined)
           for (const link of links) {
             if (current.get(link.path)?.url === link.url) continue
-            // Reuse a capture from an earlier run if it's for the same URL.
-            const stored = yield* fs
-              .readFileString(path.join(dir, `${captureName(link.path)}.json`))
-              .pipe(Effect.flatMap(decodeStored), Effect.option)
-            if (stored._tag === "Some" && stored.value.url === link.url) {
-              yield* set(link.path, { url: link.url, capture: fromStored(link.path, stored.value) })
-              continue
-            }
-            yield* set(link.path, { url: link.url, capture: { status: "pending" } })
-            yield* Queue.offer(queue, link)
+            const light = yield* cached(link, "light")
+            const website = !light?.original && link.url.startsWith("https:")
+            const dark = website ? yield* cached(link, "dark") : undefined
+            const pending = { status: "pending" } as const
+            yield* set(link.path, {
+              url: link.url,
+              capture: { ...(light ?? pending), ...(website ? { dark: dark ?? pending } : {}) },
+            })
+            if (!light) yield* Queue.offer(queue, { ...link, theme: "light" })
+            if (website && !dark) yield* Queue.offer(queue, { ...link, theme: "dark" })
           }
         })
 
       const work = Effect.gen(function* () {
         const link = yield* Queue.take(queue)
-        if ((yield* Ref.get(entries)).get(link.path)?.url !== link.url) return // removed or changed meanwhile
+        const current = (yield* Ref.get(entries)).get(link.path)
+        // The first response can identify an extensionless image. Never download it twice.
+        if (current?.url !== link.url || current.capture.original) return
         const started = Date.now()
-        const result = yield* capture.link(link.url).pipe(Effect.result)
-        const name = captureName(link.path)
+        const result = yield* capture.link(link.url, link.theme).pipe(Effect.result)
+        const name = captureName(link.path, link.theme)
+        if ((yield* Ref.get(entries)).get(link.path)?.url !== link.url) return
         let stored: Stored
         if (result._tag === "Success") {
           const { original, png, facts } = result.success
@@ -138,12 +155,22 @@ export class LinkCaptures extends Context.Service<
           path.join(dir, `${name}.json`),
           `${JSON.stringify(stored, null, 2)}\n`,
         ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore)
-        if ((yield* Ref.get(entries)).get(link.path)?.url === link.url) {
-          yield* set(link.path, { url: link.url, capture: fromStored(link.path, stored) })
-        }
+        const variant = fromStored(name, stored)
+        yield* Ref.update(entries, (all) => {
+          const previous = all.get(link.path)
+          if (previous?.url !== link.url) return all
+          const capture =
+            link.theme === "dark"
+              ? { ...previous.capture, dark: variant }
+              : variant.original
+                ? variant
+                : { ...variant, dark: previous.capture.dark }
+          return new Map(all).set(link.path, { url: link.url, capture })
+        })
         yield* log.event("capture.link", {
           path: link.path,
           url: link.url,
+          theme: link.theme,
           ms: Date.now() - started,
           ok: stored.status === "ok",
           error: stored.error,

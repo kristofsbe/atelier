@@ -266,6 +266,24 @@
 .reference-entry span {
   min-width: 0;
 }
+
+.themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: -12px 0 8px 54px;
+}
+.ui .themes button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.themes small {
+  width: 100%;
+  margin-top: 2px;
+}
 .ui footer {
   display: grid;
   gap: 8px;

@@ -50,7 +50,10 @@ export const LinkFacts = Schema.Struct({
 })
 export type LinkFacts = typeof LinkFacts.Type
 
-export const LinkCapture = Schema.Struct({
+export const Theme = Schema.Literals(["light", "dark"])
+export type Theme = typeof Theme.Type
+
+const CaptureVariant = Schema.Struct({
   status: Schema.Literals(["pending", "ok", "failed"]),
   /** Design-relative path of the screenshot (full page, max 1440×6000). Show it via /d/<png>?v=<reference version>. */
   png: Schema.optional(Schema.String),
@@ -58,6 +61,13 @@ export const LinkCapture = Schema.Struct({
   original: Schema.optional(Schema.String),
   facts: Schema.optional(LinkFacts),
   error: Schema.optional(Schema.String),
+})
+export type CaptureVariant = typeof CaptureVariant.Type
+
+/** The original cache entry is light or direct media. Websites also have a dark capture. */
+export const LinkCapture = Schema.Struct({
+  ...CaptureVariant.fields,
+  dark: Schema.optional(CaptureVariant),
 })
 export type LinkCapture = typeof LinkCapture.Type
 
@@ -116,6 +126,7 @@ export type ElementAnchor = typeof ElementAnchor.Type
 export const ItemAnchor = Schema.Struct({
   kind: Schema.tag("item"),
   path: Schema.String,
+  theme: Schema.optional(Theme),
   point: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
 })
 export type ItemAnchor = typeof ItemAnchor.Type
@@ -160,7 +171,9 @@ export type Feedback = typeof Feedback.Type
 export const sameTarget = (a: Anchor, b: Anchor) =>
   a.path === b.path &&
   a.kind === b.kind &&
-  (a.kind === "item" || (b.kind === "element" && a.selector === b.selector))
+  (a.kind === "item"
+    ? b.kind === "item" && (a.theme ?? "light") === (b.theme ?? "light")
+    : b.kind === "element" && a.selector === b.selector)
 
 export const Assignment = Schema.Struct({
   id: Schema.String,

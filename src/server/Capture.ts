@@ -1,7 +1,7 @@
 // Screenshots for `view` (SPEC §5): one headless system Chrome (playwright-core, channel "chrome"), launched on first use.
 import { Context, Effect, Layer, Schema } from "effect"
 import { type Browser, chromium, type Response } from "playwright-core"
-import type { LinkFacts } from "../shared/contract.ts"
+import type { LinkFacts, Theme } from "../shared/contract.ts"
 import { GIF_PREVIEW } from "./gif.ts"
 import { LINK_FACTS_SCRIPT } from "./linkFacts.ts"
 
@@ -55,7 +55,7 @@ export class Capture extends Context.Service<
   {
     readonly screenshot: (shot: Shot) => Effect.Effect<Uint8Array, CaptureError>
     /** A web page for a link reference: https only, JS on, a fresh isolated context, full page (max 1440×6000) + measured facts. */
-    readonly link: (url: string) => Effect.Effect<LinkShot, CaptureError>
+    readonly link: (url: string, theme: Theme) => Effect.Effect<LinkShot, CaptureError>
   }
 >()("atelier/server/Capture") {
   static readonly layer = Layer.effect(
@@ -148,13 +148,14 @@ export class Capture extends Context.Service<
             }),
         })
 
-      const link = (url: string) =>
+      const link = (url: string, theme: Theme) =>
         Effect.tryPromise({
           try: async () => {
             if (new URL(url).protocol !== "https:") throw new Error("only https links are captured")
             const b = await getBrowser()
             const context = await b.newContext({
               viewport: { width: MAX_WIDTH, height: 900 },
+              colorScheme: theme,
               javaScriptEnabled: true,
             })
             try {

@@ -1,9 +1,10 @@
+import { useAtomValue } from "@effect/atom-react"
 import { useRef, useState } from "react"
 import type { Reference, ReferenceGroup } from "../shared/contract.ts"
 import { designUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
 import { addFiles, addLink } from "./drop.ts"
-import { toast } from "./state.ts"
-import { focusPaths, save } from "./studio.ts"
+import { pageMode, pageModesAtom, toast } from "./state.ts"
+import { focusPaths, save, switchPage } from "./studio.ts"
 
 export const Brief = ({
   brief,
@@ -89,19 +90,54 @@ export const Brief = ({
 }
 
 const ReferenceEntry = ({ item, site }: { item: Reference; site: boolean }) => {
-  const thumb = item.kind === "image" ? item.path : (item.capture?.original ?? item.capture?.png)
+  const mode = pageMode(item, useAtomValue(pageModesAtom))
+  const light = item.capture
+  const dark = light?.dark
+  const capture = mode === "dark" ? dark : light
+  const thumb = item.kind === "image" ? item.path : (capture?.original ?? capture?.png)
+  const label = referenceLabel(item, site)
   return (
-    <button
-      type="button"
-      className="reference-entry"
-      title={item.url ?? item.path}
-      onClick={() => focusPaths([item.path])}
-    >
-      {thumb ? <img alt="" src={designUrl(thumb, item.version)} /> : null}
-      <span>
-        <b>{referenceLabel(item, site)}</b>
-        <small>{item.capture?.error ?? item.capture?.status ?? item.kind}</small>
-      </span>
-    </button>
+    <div className="reference-row">
+      <button
+        type="button"
+        className="reference-entry"
+        title={item.url ?? item.path}
+        onClick={() => focusPaths([item.path])}
+      >
+        {thumb ? <img alt="" src={designUrl(thumb, item.version)} /> : null}
+        <span>
+          <b>{label}</b>
+          {!dark ? <small>{capture?.error ?? capture?.status ?? item.kind}</small> : null}
+        </span>
+      </button>
+      {dark && light ? (
+        <fieldset className="themes" aria-label={referenceLabel(item)}>
+          {(["light", "dark", "compare"] as const).map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={mode === key}
+              disabled={
+                (key !== "dark" && light.status !== "ok") ||
+                (key !== "light" && dark.status !== "ok")
+              }
+              onClick={() => {
+                if (mode !== key) switchPage(item.path, key)
+              }}
+            >
+              {key === "light" ? "Light" : key === "dark" ? "Dark" : "Compare"}
+            </button>
+          ))}
+          {[light, dark].map((variant, i) =>
+            variant.status === "ok" ? null : (
+              <small key={i === 0 ? "light" : "dark"} title={variant.error}>
+                {i === 0 ? "Light" : "Dark"}{" "}
+                {variant.status === "failed" ? "capture failed" : "capturing…"}
+              </small>
+            ),
+          )}
+        </fieldset>
+      ) : null}
+    </div>
   )
 }

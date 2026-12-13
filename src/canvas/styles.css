@@ -254,7 +254,9 @@ body {
 .page-label {
   /* Keep the same space in the grid and the text close to the image at reading zoom. */
   --height: min(36px, 30px * var(--s, 1));
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
   width: 320px;
   height: var(--height);
   margin-top: calc(36px - var(--height));
@@ -507,4 +509,22 @@ body {
     Menlo,
     monospace;
   white-space: pre-wrap;
+}
+
+.comparing {
+  grid-column: span 2;
+  display: flex;
+  gap: 24px;
+}
+.comparing > div {
+  width: 320px;
+}
+.page-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.page-label strong {
+  margin-left: auto;
+  font-weight: 500;
+  color: #686978;
 }

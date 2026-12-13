@@ -19,9 +19,20 @@ export const targets = (p: Project) => [
   ...p.systemDocs,
   ...(p.designMd ? [p.designMd] : []),
 ]
-export const labelOf = (a: Anchor) =>
-  a.kind === "element"
+/** Old website notes predate themes. Other files (including linked media) stay unthemed. */
+export const anchorTheme = (a: Anchor, project: Project) => {
+  if (a.kind !== "item") return
+  if (a.theme) return a.theme
+  if (project.references.some((g) => g.items.some((r) => r.path === a.path && r.capture?.dark)))
+    return "light"
+}
+
+export const labelOf = (a: Anchor, project: Project) => {
+  const theme = anchorTheme(a, project)
+  if (theme) return theme === "light" ? "Light" : "Dark"
+  return a.kind === "element"
     ? a.dataName || (a.html.match(/^<(\w+)[^>]*>([^<]{1,60})</)?.[2] ?? a.selector)
     : a.path.endsWith(".html")
       ? "Whole frame"
       : "Whole item"
+}

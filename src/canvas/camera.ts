@@ -158,6 +158,39 @@ export const focus = (
   apply(true)
 }
 
+/** Reflow a page around the same reading position. Only Compare changes the reading width. */
+export const switchPage = (before: Rect, after: Rect, restoreZoom?: number) => {
+  if (!viewport) return
+  const vw = viewport.clientWidth
+  const vh = viewport.clientHeight
+  const left = cam.x + before.x * cam.z
+  const top = cam.y + before.y * cam.z
+  if (
+    left > vw ||
+    left + before.w * cam.z < 0 ||
+    top > vh ||
+    top + before.h * cam.z < 0 ||
+    (after.w > before.w + 1 && top >= 0)
+  ) {
+    focus(after, 32, 56, { magnify: true })
+    return
+  }
+  if (Math.abs(before.w - after.w) < 1) {
+    // Keep even a partially visible footer still. Only adjust if the new page ends offscreen.
+    const bottom = top + after.h * cam.z
+    cam.x = left - after.x * cam.z
+    cam.y = top - after.y * cam.z + (bottom < 0 ? vh / 2 - bottom : 0)
+    apply(true)
+    return
+  }
+  const center = (vh / 2 - top) / cam.z
+  cam.z = clampZoom(restoreZoom ?? (vw - 64) / after.w)
+  cam.x = (vw - after.w * cam.z) / 2 - after.x * cam.z
+  const y = top >= 0 ? top : vh / 2 - Math.min(center, after.h) * cam.z
+  cam.y = y - after.y * cam.z
+  apply(true)
+}
+
 /** An element's box in world coordinates (the viewport sits at the page origin). */
 export const rectOf = (el: Element): Rect => {
   const r = el.getBoundingClientRect()

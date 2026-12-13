@@ -41,7 +41,11 @@ In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools*
 
 Capture each page you want to discuss. In **Brief**, pages from the same hostname appear together as **Home**, **/about** or their article path. Folders you create under `design/references/` stay together. **Loose** holds other unfiled references, including direct image links.
 
-Click a page in the sidebar or its label on the canvas to read it at canvas width. Scroll to pan, click the detail you want to discuss, press **C** and enter your note. **Review** takes you back to that spot. The canvas shows the entire saved screenshot. Chrome captures up to 1,440 × 6,000 px, so upload a full-page screenshot yourself if the footer falls beyond that limit.
+Click a page in the sidebar or its label on the canvas to read it at canvas width. Use **Light** or **Dark** under its name in Brief to switch without losing your place. **Compare** fits the two versions side by side. Choose either theme to return to a single page.
+
+Scroll to pan, click the detail you want to discuss, press **C** and enter your note. Each side has its own notes, likes and dislikes. **Review** takes you back to that theme and spot. Existing notes and choices belong to Light.
+
+On startup Atelier reuses saved captures and fills in missing themes. Chrome requests each colour scheme separately. Sites that ignore the preference can look identical. If one fails, the other stays available. Chrome captures up to 1,440 × 6,000 px, so upload a full-page screenshot yourself if the footer falls beyond that limit.
 
 ### Follow a design through four rounds
 

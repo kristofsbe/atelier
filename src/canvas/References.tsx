@@ -1,10 +1,12 @@
+import { useAtomValue } from "@effect/atom-react"
 import type { MouseEvent } from "react"
-import type { Reference, ReferenceGroup } from "../shared/contract.ts"
+import type { CaptureVariant, Reference, ReferenceGroup, Theme } from "../shared/contract.ts"
 import { designUrl, markdownUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
 import * as Camera from "./camera.ts"
 import { DocView } from "./DocView.tsx"
 import { Overlay } from "./Overlay.tsx"
 import * as Selection from "./selection.ts"
+import { pageMode, pageModesAtom } from "./state.ts"
 import { focusPaths } from "./studio.ts"
 
 const COLUMN = 320
@@ -15,8 +17,7 @@ const playMuted = (video: HTMLVideoElement | null) => {
   video.play().catch(() => {})
 }
 
-const LinkCard = ({ item }: { item: Reference }) => {
-  const capture = item.capture
+const LinkCard = ({ item, capture }: { item: Reference; capture: CaptureVariant | undefined }) => {
   return capture?.status === "ok" && capture.png ? (
     <img
       className={capture.original ? "original" : "shot"}
@@ -35,7 +36,7 @@ const LinkCard = ({ item }: { item: Reference }) => {
   )
 }
 
-const Content = ({ item }: { item: Reference }) => {
+const Content = ({ item, capture }: { item: Reference; capture: CaptureVariant | undefined }) => {
   const src = designUrl(item.path, item.version)
   switch (item.kind) {
     case "image":
@@ -52,7 +53,7 @@ const Content = ({ item }: { item: Reference }) => {
         />
       )
     case "link":
-      return <LinkCard item={item} />
+      return <LinkCard item={item} capture={capture} />
     case "file":
       return (
         <div className="card">
@@ -63,14 +64,58 @@ const Content = ({ item }: { item: Reference }) => {
 }
 
 /** A click selects the whole reference, at the clicked point in its own px. */
-const select = (path: string) => (e: MouseEvent<HTMLDivElement>) => {
+const select = (path: string, theme?: Theme) => (e: MouseEvent<HTMLDivElement>) => {
   if ((e.target as Element).closest(".at")) return
   const r = e.currentTarget.getBoundingClientRect()
   const z = Camera.zoom()
-  Selection.selectItem(path, {
-    x: Math.round((e.clientX - r.left) / z),
-    y: Math.round((e.clientY - r.top) / z),
-  })
+  Selection.selectItem(
+    path,
+    {
+      x: Math.round((e.clientX - r.left) / z),
+      y: Math.round((e.clientY - r.top) / z),
+    },
+    theme,
+  )
+}
+
+const ReferenceCard = ({ item }: { item: Reference }) => {
+  const mode = pageMode(item, useAtomValue(pageModesAtom))
+  const themes: (Theme | undefined)[] = item.capture?.dark ? ["light", "dark"] : [undefined]
+  return (
+    <div className={mode === "compare" ? "reference comparing" : "reference"}>
+      {themes.map((theme) => {
+        const capture = theme === "dark" ? item.capture?.dark : item.capture
+        const visible = !theme || mode === "compare" || mode === theme
+        // Preload the other image so switching and Review can measure it synchronously.
+        if (!visible && !capture?.png) return null
+        return (
+          <div key={theme ?? "item"} hidden={!visible}>
+            {item.kind === "link" && visible ? (
+              <button
+                type="button"
+                className="page-label"
+                title={item.url ?? item.path}
+                onClick={() => focusPaths([item.path])}
+              >
+                <span>{referenceLabel(item)}</span>
+                {theme ? <strong>{theme === "light" ? "Light" : "Dark"}</strong> : null}
+              </button>
+            ) : null}
+            {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: keys are handled canvas-wide */}
+            <div
+              className="ref"
+              data-path={visible ? item.path : undefined}
+              data-theme={theme}
+              onClick={theme && capture?.status !== "ok" ? undefined : select(item.path, theme)}
+            >
+              <Content item={item} capture={capture} />
+              {visible ? <Overlay path={item.path} theme={theme} /> : null}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 export const References = ({ groups }: { groups: readonly ReferenceGroup[] }) => (
@@ -78,25 +123,13 @@ export const References = ({ groups }: { groups: readonly ReferenceGroup[] }) =>
     {referenceGroups(groups).map((group) => (
       <div key={group.key} className="group">
         <div className="group-name tag">{group.name}</div>
-        <div className={group.site ? "pages" : "masonry"}>
+        <div
+          className={
+            group.site || group.items.some((item) => item.capture?.dark) ? "pages" : "masonry"
+          }
+        >
           {group.items.map((item) => (
-            <div key={item.path} className="reference">
-              {item.kind === "link" ? (
-                <button
-                  type="button"
-                  className="page-label"
-                  title={item.url ?? item.path}
-                  onClick={() => focusPaths([item.path])}
-                >
-                  {referenceLabel(item)}
-                </button>
-              ) : null}
-              {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: keys are handled canvas-wide */}
-              <div className="ref" data-path={item.path} onClick={select(item.path)}>
-                <Content item={item} />
-                <Overlay path={item.path} />
-              </div>
-            </div>
+            <ReferenceCard key={item.path} item={item} />
           ))}
         </div>
       </div>

@@ -1,9 +1,17 @@
 // Link capture facts (SPEC §5 view): colours come back as opaque #rrggbb, whatever CSS colour
 // space the page uses; near-transparent overlays are not reported as palette colours.
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { NodeServices } from "@effect/platform-node"
+import { Effect, Layer } from "effect"
 import { chromium } from "playwright-core"
-import { describe, expect, it } from "vitest"
-import { originalImage } from "../src/server/Capture.ts"
+import { describe, expect, it, vi } from "vitest"
+import { Capture, originalImage } from "../src/server/Capture.ts"
+import { LinkCaptures } from "../src/server/LinkCaptures.ts"
 import { LINK_FACTS_SCRIPT } from "../src/server/linkFacts.ts"
+import { ProjectRoot } from "../src/server/ProjectRoot.ts"
+import { SessionLog } from "../src/server/SessionLog.ts"
 import type { LinkFacts } from "../src/shared/contract.ts"
 
 describe("link facts", () => {
@@ -46,3 +54,100 @@ describe("link facts", () => {
     }
   }, 30_000)
 })
+
+it("backfills only missing website themes with real Chrome preferences and isolates failures", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-themes-")))
+  const cache = path.join(root, "design/.atelier/captures")
+  mkdirSync(cache, { recursive: true })
+  const browser = await chromium.launch({ channel: "chrome" })
+  try {
+    const links = ["legacy", "adaptive", "same", "partial", "media"].map((name) => ({
+      path: `references/${name}.url`,
+      url: `https://example.test/${name}`,
+    }))
+    const page = await browser.newPage()
+    const original = await page.screenshot()
+    await page.close()
+    const legacy = path.join(cache, "legacy.url")
+    const metadata = JSON.stringify({ url: links[0]?.url, status: "ok" })
+    writeFileSync(`${legacy}.json`, metadata)
+    writeFileSync(`${legacy}.png`, original)
+    // Intercept navigation only. Atelier creates the contexts and measures the CSS.
+    const requests: string[] = []
+    const newContext = browser.newContext.bind(browser)
+    vi.spyOn(browser, "newContext").mockImplementation(async (options) => {
+      const ctx = await newContext(options)
+      await ctx.route("**/*", (route) => {
+        const slug = new URL(route.request().url()).pathname
+        requests.push(`${slug} ${options?.colorScheme}`)
+        if (slug === "/partial" && options?.colorScheme === "light")
+          return route.fulfill({ status: 503 })
+        if (slug === "/media") return route.fulfill({ contentType: "image/png", body: original })
+        const style =
+          slug === "/same" ? "" : "@media(prefers-color-scheme:dark){body{background:#121212}}"
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<style>body{background:#fff}${style}</style><body>Study</body>`,
+        })
+      })
+      return ctx
+    })
+    vi.spyOn(chromium, "launch").mockResolvedValue(browser)
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const service = yield* LinkCaptures
+        yield* service.sync(links)
+        yield* service.sync(links)
+        return yield* Effect.sleep(50).pipe(
+          Effect.andThen(service.get),
+          Effect.repeat({
+            times: 400,
+            until: (entries) =>
+              [...entries.values()].every(
+                (c) => c.status !== "pending" && c.dark?.status !== "pending",
+              ),
+          }),
+        )
+      }).pipe(
+        Effect.provide(
+          LinkCaptures.layer.pipe(
+            Layer.provide(Capture.layer),
+            Layer.provide(SessionLog.layer),
+            Layer.provide(ProjectRoot.layer(root)),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
+    )
+    expect(result.size).toBe(5)
+    expect(requests).toEqual([
+      "/legacy dark",
+      "/adaptive light",
+      "/adaptive dark",
+      "/same light",
+      "/same dark",
+      "/partial light",
+      "/partial dark",
+      "/media light",
+    ])
+    expect(readFileSync(`${legacy}.png`)).toEqual(original)
+    expect(readFileSync(`${legacy}.json`, "utf8")).toBe(metadata)
+    expect(result.get("references/legacy.url")?.dark?.facts?.background).toBe("#121212")
+    const adaptive = result.get("references/adaptive.url")
+    expect(adaptive?.facts?.background).toBe("#ffffff")
+    expect(adaptive?.dark?.facts?.background).toBe("#121212")
+    expect(readFileSync(path.join(cache, "same.url.dark.png"))).toEqual(
+      readFileSync(path.join(cache, "same.url.png")),
+    )
+    expect(result.get("references/partial.url")).toMatchObject({
+      status: "failed",
+      dark: { status: "ok" },
+    })
+    expect(result.get("references/media.url")?.original).toContain(".source.png")
+    expect(result.get("references/media.url")?.dark).toBeUndefined()
+  } finally {
+    vi.restoreAllMocks()
+    await browser.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 30000)

@@ -4,7 +4,14 @@ import { Effect, Option, Queue, Schema, Stream } from "effect"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import { type Anchor, type Project, Routes, ServerEvent } from "../shared/contract.ts"
+import {
+  type Anchor,
+  type Project,
+  type Reference,
+  Routes,
+  ServerEvent,
+  type Theme,
+} from "../shared/contract.ts"
 import { log } from "./log.ts"
 
 /** The app's atom registry. Plain TS (input, selection) reads and writes atoms through it. */
@@ -56,6 +63,17 @@ export const nowAtom = Atom.make((get) => {
   get.addFinalizer(() => window.clearInterval(timer))
   return Date.now()
 })
+
+export type PageMode = Theme | "compare"
+export const pageModesAtom = Atom.keepAlive(Atom.make(new Map<string, PageMode>()))
+export const pageMode = (item: Reference, modes: ReadonlyMap<string, PageMode>): PageMode => {
+  const capture = item.capture
+  if (!capture?.dark) return "light"
+  return (
+    modes.get(item.path) ??
+    (capture.status !== "ok" && capture.dark.status === "ok" ? "dark" : "light")
+  )
+}
 
 export interface Selected {
   readonly anchor: Anchor

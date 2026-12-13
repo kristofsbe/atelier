@@ -12,7 +12,7 @@ import { findProjectRoot } from "../project/discover.ts"
 import { templatesDir } from "../root.ts"
 import { runningServer } from "../server/main.ts"
 import { eventsFile, logDir, logLine } from "../server/SessionLog.ts"
-import { Routes, WorkAction } from "../shared/contract.ts"
+import { Routes, Theme, WorkAction } from "../shared/contract.ts"
 import {
   CommentStatusFilter,
   GuideTopic,
@@ -55,6 +55,10 @@ export const ViewTool = Tool.make("view", {
   parameters: Schema.Struct({
     path: Schema.String.annotate({
       description: "Path relative to design/, e.g. boards/01-home/opus.html",
+    }),
+    theme: Schema.optional(Theme).annotate({
+      description:
+        "Website references only. Use light (default) or dark for the saved browser preference.",
     }),
     selector: Schema.optional(Schema.String).annotate({
       description: "CSS selector to crop to, e.g. [data-name=hero]",
@@ -224,10 +228,11 @@ const Handlers = AtelierTools.toLayer(
           Effect.map((r) => r.text),
         ),
       overview: ({ project }) => run(project, { tool: "overview" }).pipe(Effect.map((r) => r.text)),
-      view: ({ path: p, selector, full, project }) =>
+      view: ({ path: p, selector, full, theme, project }) =>
         run(project, {
           tool: "view",
           path: p,
+          ...(theme === undefined ? {} : { theme }),
           ...(selector === undefined ? {} : { selector }),
           ...(full === undefined ? {} : { full }),
         }).pipe(Effect.map((r) => ({ text: r.text, png: png(r) }))),
