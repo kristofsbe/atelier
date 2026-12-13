@@ -144,6 +144,7 @@ export const Moment = Schema.Struct({
 }).check(Schema.makeFilter((m) => m.endMs === undefined || m.endMs > m.startMs))
 export type Moment = typeof Moment.Type
 export const Detail = Schema.Struct({
+  pagePath: Schema.optional(Schema.String),
   moment: Schema.optional(Moment),
   id: Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/)),
   box: Region,
@@ -218,6 +219,7 @@ const FunctionName = Schema.String.check(Schema.isPattern(functionNamePattern))
 export const Activity = Schema.Array(
   Schema.Struct({
     ms: Milliseconds,
+    document: Schema.optional(Schema.Int),
     calls: Schema.Array(
       Schema.Struct({
         name: FunctionName,
@@ -230,8 +232,21 @@ export const Activity = Schema.Array(
   }),
 )
 export type Activity = typeof Activity.Type
+// Markers and scroll offsets use the same clock as the visual tracks.
+export const PageMarker = Schema.Struct({
+  ms: Schema.Int,
+  document: Schema.Int,
+  path: Schema.String,
+  kind: Schema.Literals(["document", "route", "resume"]),
+})
+export type PageMarker = typeof PageMarker.Type
 export const Trace = Schema.Struct({
   activity: Schema.optional(Activity),
+  pages: Schema.optional(Schema.Array(PageMarker)),
+  /** Current page CSS origin of the recorded rectangle, including any area offset. */
+  scroll: Schema.optional(
+    Schema.Array(Schema.Struct({ ms: Schema.Int, x: Schema.Number, y: Schema.Number })),
+  ),
   pickedNode: Schema.optional(Schema.Int),
   navigationMs: Schema.optional(Schema.Int),
   documentMs: Schema.optional(Schema.Int),

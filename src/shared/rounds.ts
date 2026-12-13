@@ -57,7 +57,9 @@ export const anchorTheme = (a: Anchor, project: Project) => {
 export const labelOf = (a: Anchor, project: Project) => {
   const theme = anchorTheme(a, project)
   if (theme) {
-    const name = theme === "light" ? "Light" : "Dark"
+    const name = [theme === "light" ? "Light" : "Dark", a.kind === "item" && a.detail?.pagePath]
+      .filter(Boolean)
+      .join(" · ")
     if (a.kind !== "item" || !a.detail) return name
     if (a.detail.moment) return `${name} · ${momentLabel(a.detail.moment)}`
     const { box, motion } = a.detail

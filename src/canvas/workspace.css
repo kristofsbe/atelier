@@ -591,6 +591,11 @@
   border-radius: 5px;
   box-shadow: 0 0 0 1px var(--line);
 }
+.detail-meta .subpage {
+  max-width: 175px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .detail-meta {
   display: grid;
   margin: 0 10px;
@@ -682,6 +687,36 @@
 
 .replay .line select {
   min-width: min(190px, 65vw);
+}
+
+.replay .page-markers {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  width: 0;
+  min-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.ui .replay .page-markers button {
+  flex: none;
+  padding: 4px 8px;
+  max-width: min(270px, 72vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ui .replay .page-markers button[aria-current] {
+  background: #eae7ff;
+  color: #4e40bd;
+}
+.replay .page-position {
+  max-width: 80vw;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .replay pre {

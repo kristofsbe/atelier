@@ -173,6 +173,7 @@ const ReferenceEntry = ({
                 {Math.round((recording.detail.motion?.ms ?? 0) / 100) / 10}s
               </b>
               <small>
+                {recording.detail.pagePath ? `${recording.detail.pagePath} · ` : ""}
                 {recording.detail.element ||
                   (recording.detail.motion?.fromStart ? "First visit" : "Recording")}{" "}
                 · {new Date(recording.created).toLocaleTimeString()}

@@ -18,6 +18,7 @@ export const describeDetail = (a: Anchor) => {
   const region = (b: typeof box) => `${b.x},${b.y} ${b.width}×${b.height}`
   const params = { path: a.path, detail: id }
   return (
+    (a.detail.pagePath ? ` · captured on ${a.detail.pagePath}` : "") +
     ` · detail at ${region(box)} in page pixels · view(${JSON.stringify(params)})` +
     (moment
       ? ` · ${momentLabel(moment)} · view(${JSON.stringify({ ...params, startMs: moment.startMs, endMs: moment.endMs, targetId: moment.targetId, region: moment.region })}) for timed evidence`

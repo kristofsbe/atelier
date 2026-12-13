@@ -67,7 +67,7 @@ export const ViewTool = Tool.make("view", {
     }),
     region: Schema.optional(Region).annotate({
       description:
-        "With startMs, crop each frame to this fixed rectangle in page CSS pixels, within the recorded view.",
+        "With startMs, crop each frame to a fixed rectangle in the original recording box (CSS pixels). The result identifies its page position at each sampled time.",
     }),
     targetId: Schema.optional(Schema.Int).annotate({
       description: "Optional tracked element ID from comments or view.",

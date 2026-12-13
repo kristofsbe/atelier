@@ -49,21 +49,21 @@ On startup Atelier reuses saved captures and fills in missing themes. Chrome req
 
 ### Record a page load
 
-For an intro that disappears quickly, choose the theme and click **Record page load** above the screenshot. Atelier starts recording a blank viewport, then opens the saved URL once in a fresh Chrome window. Let the intro play. Press **Space** in Chrome to stop and save.
+For an intro that disappears quickly, choose the theme and click **Record page load** above the screenshot. Atelier starts recording a blank viewport, then opens the saved URL once in a fresh Chrome window. Let the intro play. The floating Chrome controls work from the first visit. Choose **Stop & save** or press **Space** in Chrome.
 
-Recordings include local HTML, CSS, sampled JavaScript activity and DOM history for the main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Automatic screenshots and opening **Inspect live** do not start this collection.
+Recordings include local HTML, CSS, sampled JavaScript activity and DOM history for each main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Automatic screenshots and opening **Inspect live** do not start this collection.
 
 ### Inspect a live detail
 
 1. Above the page, choose **Inspect live**. You can also draw a box first and choose **Inspect / record**. A separate Chrome window opens with the selected colour preference. Wait for delayed content if needed. No recording starts on open or selection.
-2. Click a highlighted element to lock it. **Parent** widens the target. For artwork without a usable element, drag a rectangle. **Use still** returns the selected pixels to Atelier. The original screenshot stays intact.
-3. Choose **Record area** for a fixed rectangle or **Record view** for the visible page, including movement outside the selection. **Record from start** opens a fresh session and records the first visit from the top. You can record the view without picking first.
-4. Trigger the effect yourself by hovering, clicking or dragging. The picker disappears. Press **Space** in Chrome to stop and save. The Chrome tab shows elapsed time and a countdown in the last minute. Recordings are silent. Atelier automatically saves at **six minutes or about 120 MB**, whichever comes first. The tab also warns when 12 MB remain. Replay explains any automatic stop. Wait for the window to close after saving. Closing it yourself cancels.
+2. **Browse** starts active. Scroll and follow same-origin links. Choose **Select** and click to lock an element, then **Parent** to widen the target or **Reselect** to try again. Choose **Area** to draw a rectangle. **Use still** returns the selected pixels. A subpage detail shows its shortened path and stays under the original reference.
+3. Choose **Record area** for a fixed rectangle on screen or **Record view** for the visible page. Both keep filming as you scroll and follow links. **Record from start** opens the current page from the top in a fresh session. You can record without picking first.
+4. Trigger the effect yourself. The picker disappears. The floating timer and controls stay outside the film. **Pause** lets you explore, then **Resume** continues the same clip without the wait. The site keeps running during a pause. Anything still present when you resume can be captured. Choose **Stop & save** or press **Space**, even while paused. Closing just the controls also saves. Keep the website open until saving finishes. Recordings are silent. Atelier warns near the limit and automatically saves at **six active minutes or about 120 MB**, whichever comes first.
 5. Find the recording under the page in **Brief**, even before you leave feedback. Closing Replay and pressing **C** adds a whole-clip note when the recording itself is selected.
 
 ### Annotate a moment
 
-Open **Replay**. Pause or scrub to the moment you want. Hover to see an outline and name. Click to lock the selection, or choose from the list. **Focus target** enlarges a tiny selection. Scroll or pinch over the video to zoom around the pointer up to 32×. Drag to pan, use **+** and **−** for steps, and choose **Fit** to see the whole recording. You can jump back to an element that has disappeared. **Clear target** removes the element selection.
+Open **Replay**. Pause or scrub to the moment you want. Click a page or resume marker to jump there. The current path and page coordinates update as you scrub. Hover to see an outline and name. Click to lock the selection, or choose from the list. **Focus target** enlarges a tiny selection. Scroll or pinch over the video to zoom around the pointer up to 32×. Drag to pan, use **+** and **−** for steps, and choose **Fit** to see the whole recording. You can jump back to an element that has disappeared. **Clear target** removes the element selection.
 
 For a detail inside a canvas or an older clip, choose **Mark area** and drag over the paused image. The amber rectangle stays fixed while the scene moves. You can combine it with a tracked element. **Clear area** removes just the rectangle. Agents receive the cropped frames.
 
@@ -75,7 +75,7 @@ New recordings use CSS pixels on Retina and standard displays. Older Retina reco
 
 **Private HTML and CSS history** in Replay shows the local file path. Open that JSON as text. Use the source node ID to follow an element through insertions, changes and removal. Keep both `design/.atelier/details/` and `design/.atelier/source/` with your project. The source archive is excluded from HTTP and automatic tool responses. Scripts, form contents and many attribute values are omitted. Redaction cannot guarantee removal of all personal information.
 
-Chrome blocks navigation, redirects, form entry and submissions during inspection. Position the viewport before recording. Frames and measurements are sampled. Very short effects, crowded pages, cross-origin content, shadow trees and canvas drawings may lack individual measurements. The [capture limits](docs/SPEC.md#recording-evidence) describe what is retained.
+Inspection allows ordinary links on the same HTTPS origin. Save other sites as separate references. Redirects, new tabs, downloads, form entry and submissions are blocked. Some sites need these features to work. Start a view or area within the first 6,000 page pixels. You can scroll further during recording. Frames and measurements are sampled. Very short effects, crowded pages, cross-origin content, shadow trees and canvas drawings may lack individual measurements. The [capture limits](docs/SPEC.md#recording-evidence) describe what is retained.
 
 ### Follow a design through four rounds
 

@@ -5,13 +5,22 @@ import { Activity, functionNamePattern, JS_WINDOW_MS, RECORD_MS } from "../share
 const stop = (cdp: CDPSession) => cdp.send("Profiler.stop")
 type Profile = Awaited<ReturnType<typeof stop>>["profile"]
 type Call = { name: string; caller?: string; line: number; column: number; count: number }
+type Sample = { wall: number; call: Omit<Call, "count"> }
+type ClockMap = (wall: number) => { ms: number; document: number } | undefined
+const budget = () => ({ nodes: 50000, samples: 100000 })
 
 // Keep a named HTTPS leaf and at most one named caller. The isolated world,
 // Chrome internals and dynamically evaluated scripts have no HTTPS script URL.
-export function summarize(profile: Profile, zeroUs: number, duration: number): Activity {
+function collect(
+  profile: Profile,
+  zeroUs: number,
+  remaining: ReturnType<typeof budget>,
+  out: Sample[],
+) {
   const functions = new Map<number, Omit<Call, "count">>()
   const parents = new Map<number, number>()
-  for (const { id, callFrame: f, children } of profile.nodes.slice(0, 50000)) {
+  for (const { id, callFrame: f, children } of profile.nodes.slice(0, remaining.nodes)) {
+    remaining.nodes--
     for (const child of children ?? []) if (parents.size < 50000) parents.set(child, id)
     if (
       !f.url.startsWith("https://") ||
@@ -34,34 +43,67 @@ export function summarize(profile: Profile, zeroUs: number, duration: number): A
       parent = parents.get(parent)
     }
   }
-  const windows = new Map<number, Map<string, Call>>()
   const { samples = [], timeDeltas = [] } = profile
   let us = profile.startTime - zeroUs
-  for (let i = 0; i < Math.min(100000, samples.length, timeDeltas.length); i++) {
+  const size = Math.min(remaining.samples, samples.length, timeDeltas.length)
+  remaining.samples -= size
+  for (let i = 0; i < size; i++) {
     us += timeDeltas[i] ?? 0
-    const ms = us / 1000
-    if (ms < 0 || ms > duration || ms > RECORD_MS) continue
     const call = functions.get(samples[i] ?? -1)
-    if (!call) continue
+    if (call) out.push({ wall: us / 1000, call })
+  }
+}
+
+// A document can change inside a 250ms window. Keep separate stacks even
+// when both pages use the same function and line numbers.
+function aggregate(
+  samples: Sample[],
+  epoch: number,
+  duration: number,
+  offset: number,
+  map?: ClockMap,
+): Activity {
+  const windows = new Map<
+    string,
+    { ms: number; document: number | undefined; calls: Map<string, Call> }
+  >()
+  for (const { wall, call } of samples) {
+    const mapped = map ? map(wall) : { ms: wall - epoch, document: undefined }
+    if (!mapped) continue
+    const ms = mapped.ms - offset
+    if (ms < 0 || ms > duration - offset || ms > RECORD_MS) continue
     const start = Math.floor(ms / JS_WINDOW_MS) * JS_WINDOW_MS
-    let bucket = windows.get(start)
-    if (!bucket) {
-      bucket = new Map()
-      windows.set(start, bucket)
+    const key = `${mapped.document}:${start}`
+    let window = windows.get(key)
+    if (!window) {
+      window = { ms: start, document: mapped.document, calls: new Map() }
+      windows.set(key, window)
     }
-    const key = `${call.caller ?? ""}:${call.name}:${call.line}:${call.column}`
-    const previous = bucket.get(key)
+    const label = `${call.caller ?? ""}:${call.name}:${call.line}:${call.column}`
+    const previous = window.calls.get(label)
     if (previous) previous.count++
-    else bucket.set(key, { ...call, count: 1 })
+    else window.calls.set(label, { ...call, count: 1 })
   }
   return Schema.decodeUnknownSync(Activity)(
-    [...windows]
-      .sort(([a], [b]) => a - b)
-      .map(([ms, calls]) => ({
+    [...windows.values()]
+      .sort((a, b) => a.ms - b.ms)
+      .map(({ ms, document, calls }) => ({
         ms,
+        document,
         calls: [...calls.values()].sort((a, b) => b.count - a.count).slice(0, 6),
       })),
   )
+}
+
+export function summarize(
+  profile: Profile,
+  zeroUs: number,
+  duration: number,
+  map?: ClockMap,
+): Activity {
+  const samples: Sample[] = []
+  collect(profile, zeroUs, budget(), samples)
+  return aggregate(samples, 0, duration, 0, map)
 }
 
 const optional = async <A>(promise: Promise<A>, ms: number) => {
@@ -98,13 +140,42 @@ export const sampleActivity = async (cdp: CDPSession, now: () => number) => {
     })(),
     1000,
   )
-  return (epoch: number, duration: number, offset: number) => {
-    if (origin === undefined) return Promise.resolve(undefined)
-    return optional(
-      stop(cdp).then(({ profile }) =>
-        summarize(profile, origin + (epoch + offset) * 1000, duration - offset),
-      ),
-      2000,
-    )
+  // Checkpoint before a renderer swap and stop sampling for pauses. Only
+  // sanitized calls survive a checkpoint. Bound the total work across segments.
+  const remaining = budget()
+  const samples: Sample[] = []
+  let running = origin !== undefined
+  let queue = Promise.resolve()
+  const run = (task: () => Promise<void>) => {
+    queue = queue.then(task)
+    return queue
   }
+  const pause = async () => {
+    if (!running || origin === undefined) return
+    running = false
+    const result = await optional(stop(cdp), 2000)
+    if (result) collect(result.profile, origin, remaining, samples)
+  }
+  const resume = async () => {
+    if (running || origin === undefined || !remaining.nodes || !remaining.samples) return
+    running = !!(await optional(
+      cdp.send("Profiler.start").then(() => true),
+      1000,
+    ))
+  }
+  const finish = async (epoch: number, duration: number, offset: number, map?: ClockMap) => {
+    await run(pause)
+    if (origin === undefined) return
+    return aggregate(samples, epoch, duration, offset, map)
+  }
+  return Object.assign(finish, {
+    pause: () => run(pause),
+    resume: () => run(resume),
+    checkpoint: () =>
+      run(async () => {
+        if (!running) return
+        await pause()
+        await resume()
+      }),
+  })
 }

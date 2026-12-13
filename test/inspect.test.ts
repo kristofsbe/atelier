@@ -61,6 +61,53 @@ const ready = async (page: Page) => {
   await page.waitForFunction("document.documentElement.lastElementChild?.tagName==='DIV'")
 }
 
+it("browses intentional SPA links and keeps picker clicks and form input out of the site", async () => {
+  const browser = await chromium.launch({ channel: "chrome" })
+  try {
+    const page = await browser.newPage()
+    const requests: string[] = []
+    await page.route("**/*", (route) => {
+      requests.push(route.request().url())
+      return route.fulfill({
+        contentType: "text/html",
+        body: `
+        <style>body{height:2400px}a,button,input{display:block;padding:10px;width:120px}</style>
+        <a id="spa" href="/story" onclick="event.preventDefault();history.pushState({},'',this.href)">Story</a>
+        <a id="outside" href="https://elsewhere.test/">Other site</a>
+        <a id="popup" target="_blank" href="/extra">New tab</a>
+        <a id="download" download href="/file">Download</a>
+        <form><input><button>Submit</button></form>
+        <script>window.clicks=0;addEventListener('click',()=>window.clicks++,true)</script>`,
+      })
+    })
+    const pending = inspectPage(page, await browser.newPage(), url)
+    await ready(page)
+    for (const selector of ["#outside", "#popup", "#download", "input", "form button"])
+      await page.locator(selector).click()
+    await page.keyboard.type("never enter this")
+    await page.evaluate("document.getElementById('spa').click()")
+    expect(await page.locator("input").inputValue()).toBe("")
+    expect(await page.evaluate("window.clicks")).toBe(0)
+    expect(await page.evaluate("typeof window.permit")).toBe("undefined")
+    await press(page, "Select")
+    await page.locator("#spa").click()
+    await press(page, "Parent")
+    await press(page, "Reselect")
+    expect(page.url()).toBe(url)
+    await press(page, "Browse")
+    await page.locator("#spa").click()
+    expect(new URL(page.url()).pathname).toBe("/story")
+    expect(await page.evaluate("window.clicks")).toBe(1)
+    await page.mouse.wheel(0, 350)
+    await page.waitForFunction("scrollY>250")
+    await press(page, "Cancel")
+    expect(await pending).toBeNull()
+    expect(requests).toEqual([url])
+  } finally {
+    await browser.close()
+  }
+}, 15000)
+
 it("isolates live element selection, manual rectangles, and viewport motion", async () => {
   const browser = await chromium.launch({ channel: "chrome" })
   try {
@@ -71,6 +118,7 @@ it("isolates live element selection, manual rectangles, and viewport motion", as
     await fixture(page)
     const pending = inspectPage(page, encoder, url)
     await ready(page)
+    await press(page, "Select")
     await page.mouse.click(310, 220)
     expect(await page.evaluate("window.clicks")).toBe(0)
     expect(page.url()).toBe(url)
@@ -83,6 +131,7 @@ it("isolates live element selection, manual rectangles, and viewport motion", as
     const motion = inspectPage(live, encoder, url)
     await ready(live)
     await live.waitForTimeout(500)
+    await press(live, "Area")
     await live.mouse.move(870, 80)
     await live.mouse.down()
     await live.mouse.move(910, 130)
@@ -125,6 +174,7 @@ it("tracks real SVG geometry through a first visit, clicks and drags, without co
       return page
     })
     await ready(first)
+    await press(first, "Select")
     await first.mouse.click(245, 350)
     expect(await first.evaluate("window.clicks")).toBe(0)
     expect(await encoder.evaluate("typeof window.appendFrame")).toBe("undefined")
@@ -215,6 +265,7 @@ it("saves a recording before feedback and reopens it after server restart via Br
     const live = await opened.promise
     await ready(live)
     expect(await live.evaluate("matchMedia('(prefers-color-scheme:dark)').matches")).toBe(true)
+    await press(live, "Select")
     await live.mouse.click(245, 350)
     await press(live, "Record view")
     await live.mouse.move(640, 400)
@@ -606,6 +657,7 @@ it.each([1, 2])(
         })
         expect(Buffer.from(raster.data, "base64").readUInt32BE(16)).toBe(48 * scale)
         const area = action === "Record area"
+        await press(live, area ? "Area" : "Select")
         if (area) {
           await live.mouse.move(1180, 520)
           await live.mouse.down()

@@ -29,7 +29,10 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
   const open = async (recordLoad = false) => {
     if (registry.get(inspecting)) return
     registry.set(inspecting, true)
-    if (recordLoad) toast(`Space in Chrome saves. Auto-save at ${recordingLimits}.`)
+    if (recordLoad)
+      toast(
+        `Use the floating controls to pause or save. Space saves. Auto-save at ${recordingLimits}.`,
+      )
     activateReference(path)
     try {
       const response = await fetch(Routes.inspect, {
@@ -61,7 +64,7 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
         disabled={busy}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => open()}
-        title="Pick a detail in Chrome. Recordings include local HTML, CSS and sampled JS activity."
+        title="Browse this site, select an element or mark an area. Recording includes local HTML, CSS and sampled JS activity."
       >
         {busy ? "Inspecting…" : box ? "Inspect / record" : "Inspect live"}
       </button>
@@ -207,6 +210,11 @@ export const DetailPreview = ({
         <b>
           {anchor.theme === "dark" ? "Dark" : "Light"} · {motion ? "Motion" : "Detail"}
         </b>
+        {anchor.detail.pagePath ? (
+          <small title={anchor.detail.pagePath} className="subpage">
+            From {anchor.detail.pagePath}
+          </small>
+        ) : null}
         <small>
           {box.x}, {box.y} · {box.width}×{box.height}
         </small>
@@ -214,7 +222,11 @@ export const DetailPreview = ({
       {motion ? (
         <Replay key={anchor.detail.id} anchor={anchor} detail={anchor.detail} />
       ) : (
-        <InspectButton path={anchor.path} theme={anchor.theme} box={box} />
+        <InspectButton
+          path={anchor.path}
+          theme={anchor.theme}
+          box={anchor.detail.pagePath ? undefined : box}
+        />
       )}
     </>
   )

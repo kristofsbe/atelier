@@ -15,7 +15,12 @@ import { designUrl } from "../shared/paths.ts"
 import {
   activitySummary,
   atTime,
+  markerLanding,
   momentLabel,
+  pageAt,
+  pagePosition,
+  pagesDuring,
+  pointerAt,
   recordingNotice,
   timecode,
   timelines,
@@ -37,19 +42,38 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   const [end, setEnd] = useState<number>()
   const [region, setRegion] = useState<Box>()
   const [marking, setMarking] = useState(false)
-  const [target, setTarget] = useState<number>()
+  const [selected, setTarget] = useState<number>()
   const [text, setText] = useState("")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [trace, setTrace] = useState<Trace>({ samples: [], frames: [], pointer: [] })
   const tracks = useMemo(() => timelines(trace, detail), [trace, detail])
-  const active = tracks.find((t) => t.id === target)
+  const from = end === undefined ? ms : (start ?? ms)
+  const pages = pagesDuring(trace, from, end ?? from)
+  // Scrubbing into another document must not attach an old element to a
+  // new time note. A marked range can still include the earlier selection.
+  const chosen = tracks.find((t) => t.id === selected)
+  const source = chosen?.states[0]
+  const doc = source && pageAt(trace, source.ms)?.document
+  const active = doc && !pages.some((p) => p.document === doc) ? undefined : chosen
+  const target = active?.id
   const sample = active && atTime(active, ms)
   const visible = visibleAt(tracks, ms)
   const elsewhere = tracks.filter((t) => t.states.length && !atTime(t, ms))
   const duration = detail.motion?.ms ?? 0
   const area = detail.motion?.box
-  const pointer = trace.pointer.findLast((s) => s.ms <= ms + (trace.frames[0] ?? 0))
+  const page = pageAt(trace, ms)
+  const markers = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!page) return
+    const row = markers.current
+    const current = row?.querySelector<HTMLButtonElement>('[aria-current="step"]')
+    if (!row || !current) return
+    const left = current.offsetLeft
+    const right = left + current.offsetWidth
+    if (left < row.scrollLeft) row.scrollLeft = left
+    else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth
+  }, [page])
   const seek = useCallback((time: number) => {
     const v = video.current
     if (!v) return
@@ -105,7 +129,9 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
     return () => controller.abort()
   }, [detail, open, trace.frames.length])
   if (!area) return null
-  const activity = activitySummary(trace.activity, end === undefined ? ms : (start ?? ms), end)
+  const activity = activitySummary(trace.activity, from, end, pages)
+  const origin = pagePosition(trace, area, ms, region ?? area)
+  const box = sample && pagePosition(trace, area, ms, sample.box)
   const moment: Moment = {
     region,
     startMs: start ?? ms,
@@ -152,7 +178,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
           region={region}
           setRegion={setRegion}
           visible={visible}
-          pointer={pointer}
+          pointer={pointerAt(trace, ms)}
           target={target}
           pick={setTarget}
           pause={() => video.current?.pause()}
@@ -204,6 +230,34 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
           />
           {timecode(duration)}
         </div>
+        {trace.pages && trace.pages.length > 1 ? (
+          <section className="page-markers" ref={markers} aria-label="Page timeline">
+            {trace.pages.map((marker, i) => {
+              const landing = markerLanding(trace, i, duration)
+              return (
+                <button
+                  type="button"
+                  key={`${marker.document}-${marker.ms}-${marker.kind}-${marker.path}`}
+                  aria-current={page === marker ? "step" : undefined}
+                  title={`Document ${marker.document} · ${marker.path}`}
+                  onClick={() => {
+                    seek(landing)
+                    if (start === undefined) setTarget(undefined)
+                  }}
+                >
+                  {timecode(landing)} · {marker.kind === "resume" ? "Resume · " : ""}
+                  {marker.path}
+                </button>
+              )
+            })}
+          </section>
+        ) : null}
+        {page ? (
+          <small className="page-position">
+            Document {page.document} · {region ? "Area" : "View"} at x {origin.x}, y {origin.y} on
+            page · {page.path}
+          </small>
+        ) : null}
         <div className="line">
           <select
             aria-label="Tracked element"
@@ -338,10 +392,10 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
                 unknown.
               </p>
             ) : null}
-            {sample ? (
+            {sample && box ? (
               <pre>
                 {[
-                  `At ${sample.ms} ms · x ${sample.box.x}, y ${sample.box.y} · ${sample.box.width}×${sample.box.height}`,
+                  `At ${ms} ms · page x ${box.x}, y ${box.y} · ${box.width}×${box.height}`,
                   ...Object.entries(sample.css).map(([k, v]) => `${k}: ${v}`),
                   ...sample.svg.map((s) => `${s.node} ${s.transform} ${s.d}`),
                 ].join("\n")}

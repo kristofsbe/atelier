@@ -29,7 +29,7 @@ export const stopReason = (
   stopped ? "manual" : ms >= RECORD_MS ? "time" : bytes >= RECORD_BYTES ? "size" : undefined
 
 // All image processing stays in a separate clean page. Never send screenshot bytes to a website.
-const SETUP = `({width,height})=>{
+const SETUP = `({width,height,x,y,raster})=>{
   const canvas=document.createElement('canvas')
   canvas.width=width
   canvas.height=height
@@ -57,9 +57,18 @@ const SETUP = `({width,height})=>{
     await img.decode()
     return img
   }
+  window.pauseVideo=paused=>{
+    if(paused && recorder.state==='recording')recorder.pause()
+    if(!paused && recorder.state==='paused')recorder.resume()
+  }
+  // Every frame is a full viewport raster. Keep the crop stationary on
+  // screen, including across page scrolls and native device scale changes.
+  const draw=(ctx,img,left,top,w,h)=>{
+    const sx=img.width/raster.width,sy=img.height/raster.height
+    ctx.drawImage(img,x*sx,y*sy,width*sx,height*sy,left,top,w,h)
+  }
   window.appendFrame=async data=>{
-    const img=await image(data)
-    canvas.getContext('2d').drawImage(img,0,0,width,height)
+    draw(canvas.getContext('2d'),await image(data),0,0,width,height)
     if(recorder.state==='inactive')recorder.start(500)
     return bytes
   }
@@ -69,13 +78,13 @@ const SETUP = `({width,height})=>{
     const ctx=out.getContext('2d')
     out.width=box.width
     out.height=box.height
-    ctx.drawImage(await image(poster),-box.x,-box.y,width,height)
+    draw(ctx,await image(poster),-box.x,-box.y,width,height)
     const png=out.toDataURL().split(',')[1]
     const scale=Math.min(480/width,320/height,4)
     const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale))
     out.width=w*3
     out.height=h*Math.ceil(frames.length/3)
-    for(let i=0;i<frames.length;i++)ctx.drawImage(await image(frames[i]),i%3*w,Math.floor(i/3)*h,w,h)
+    for(let i=0;i<frames.length;i++)draw(ctx,await image(frames[i]),i%3*w,Math.floor(i/3)*h,w,h)
     return {video:await done,sheet:out.toDataURL().split(',')[1],png}
   }
 }`
@@ -85,12 +94,18 @@ export const record = async (
   encoder: Page,
   area: Box,
   box: Box,
+  viewport: Box,
+  raster: { width: number; height: number },
   navigate: (() => Promise<void>) | undefined,
-  read: (bytes: number) => Promise<{ ms: number; stopped: boolean }>,
+  read: (
+    bytes: number,
+    ready: boolean,
+  ) => Promise<{ ms: number; stopped: boolean; paused: boolean }>,
   stop: (duration: number, offset: number) => Promise<void>,
 ) => {
   const crop = { ...box, x: box.x - area.x, y: box.y - area.y }
-  await encoder.evaluate(`(${SETUP})(${JSON.stringify(area)})`)
+  const screen = { ...area, raster, x: area.x - viewport.x, y: area.y - viewport.y }
+  await encoder.evaluate(`(${SETUP})(${JSON.stringify(screen)})`)
   let samples: string[] = []
   let stride = 1,
     last = "",
@@ -102,25 +117,36 @@ export const record = async (
     failures = 0
   do {
     const before = performance.now()
-    const [frame, state] = await Promise.all([
-      cdp
-        .send("Page.captureScreenshot", {
-          format: "jpeg",
-          quality: 90,
-          clip: { ...area, scale: 1 },
-          optimizeForSpeed: true,
-        })
-        .catch((error: unknown) => {
-          // Chrome may swap renderers between the blank page and first paint.
-          if (navigate && failures++ < 30 && String(error).includes("Unable to capture screenshot"))
-            return null
-          throw error
-        }),
-      navigate && !frames.length ? { ms: 0, stopped: false } : read(bytes),
-    ])
+    // Let the encoder start before consuming an immediate pause or stop.
+    // A paused inactive MediaRecorder cannot emit a playable first frame.
+    const state =
+      navigate && !frames.length
+        ? { ms: 0, stopped: false, paused: false }
+        : await read(bytes, frames.length >= 2)
     ms = Math.min(state.ms, RECORD_MS)
     endedBy = stopReason(ms, bytes, state.stopped)
-    if (endedBy && frames.length > 1) break
+    if (endedBy && frames.length) break
+    if (state.paused) {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      continue
+    }
+    const frame = await cdp
+      .send("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 90,
+        optimizeForSpeed: true,
+      })
+      .catch((error: unknown) => {
+        // Chrome may swap renderers across a link or the very first paint.
+        if (
+          failures++ < 30 &&
+          /Not attached to an active page|Unable to capture screenshot|surface.*available/i.test(
+            String(error),
+          )
+        )
+          return null
+        throw error
+      })
     if (!frame) {
       await new Promise((resolve) => setTimeout(resolve, 16))
       continue
@@ -159,7 +185,7 @@ export const record = async (
   }
   return {
     endedBy,
-    ms,
+    ms: Math.max(1, ms - (frames[0] ?? 0)),
     frames,
     video,
     sheet: Buffer.from(result.sheet, "base64"),

@@ -62,7 +62,8 @@ const fixture = `<!doctype html><style>
       ctx.stroke()
     }
     const start=performance.now()
-    while(performance.now()-start<5){}
+    // Span several 4 ms profiler samples even under concurrent Chrome load.
+    while(performance.now()-start<12){}
   }
   function renderWave(t){drawBands(t);requestAnimationFrame(renderWave)}
   requestAnimationFrame(renderWave)
@@ -141,6 +142,7 @@ it("keeps a fixed region on a zoomed and panned area recording through Review an
     const pending = inspectPage(live, encoder, url)
     await live.waitForURL(url)
     await live.locator("canvas").waitFor()
+    await press(live, "Area")
     await live.mouse.move(200, 120)
     await live.mouse.down()
     await live.mouse.move(1000, 620)

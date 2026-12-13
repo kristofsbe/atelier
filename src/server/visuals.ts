@@ -10,7 +10,7 @@ export const VISUALS = String.raw`
     if(!node.isConnected || node.closest('script,style,template,noscript,head,defs,clipPath,mask,symbol,pattern,input,textarea,select,option,[contenteditable],[hidden]'))return null
     const r=node.getBoundingClientRect()
     const a=window.area
-    const x=r.x+scrollX,y=r.y+scrollY
+    const x=r.x+window.baseX,y=r.y+window.baseY
     if(!r.width || !r.height || x>=a.x+a.width || y>=a.y+a.height || x+r.width<=a.x || y+r.height<=a.y)return null
     if(!node.checkVisibility({opacityProperty:true,visibilityProperty:true,contentVisibilityAuto:true}))return null
     // A zero-size wrapper can paint overflowing artwork. Only clip on axes
@@ -71,7 +71,7 @@ export const VISUALS = String.raw`
     window.limited=false
     const pending=new Set(),recent=new Map(),seen=new WeakMap(),tracked=new Set()
     const added=new WeakSet(),mutated=new WeakSet()
-    let bytes=0,last=-100,walker,canvasCount=0,canvasIndex=0
+    let bytes=0,last=-100,walker,canvasCount=0,canvasIndex=0, prevX,prevY
     const canvases=document.getElementsByTagName("canvas")
     const queue=el=>{
       if(!el)return
@@ -83,6 +83,7 @@ export const VISUALS = String.raw`
       pending.add(el)
     }
     const observer=new MutationObserver(records=>{
+      if(window.paused)return
       if(records.length>256)window.limited=true
       for(let i=0;i<Math.min(records.length,256);i++){
         const change=records[i]
@@ -178,6 +179,7 @@ export const VISUALS = String.raw`
     }
     const tick=()=>{
       if(window.stopped || bytes>=4000000){observer.disconnect();return}
+      if(window.paused){requestAnimationFrame(tick);return}
       const ms=window.elapsed()
       if(ms-last>=28){
         last=ms
@@ -209,7 +211,10 @@ export const VISUALS = String.raw`
           if(!node){walker=null;break}
           batch.add(node)
         }
-        for(const node of tracked)if(!node.isConnected)batch.add(node)
+        const moved=prevX!==scrollX || prevY!==scrollY
+        for(const node of tracked)if(moved || !node.isConnected)batch.add(node)
+        prevX=scrollX
+        prevY=scrollY
         for(const node of batch)inspect(node,ms,animated.has(node))
       }
       requestAnimationFrame(tick)
