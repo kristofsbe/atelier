@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import {
   existsSync,
   mkdirSync,
@@ -7,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { createServer } from "node:https"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { NodeServices } from "@effect/platform-node"
@@ -98,6 +100,103 @@ it("rejects unsafe inspection sites and redacts path identifiers", () => {
     expect(publicSite(new URL(s))).toBe(false)
   expect(pagePath("https://walk.test/article/123?a=secret#other")).toBe("/article/…")
 })
+
+it("checks each Chrome Critical-CH response and records each accepted document once", async () => {
+  // route.fulfill bypasses Chrome's Client Hints negotiation. Only the test
+  // browser resolves walk.test to the disposable loopback TLS server.
+  const dir = mkdtempSync(path.join(tmpdir(), "atelier-hints-"))
+  const browser = await chromium.launch({
+    channel: "chrome",
+    args: ["--host-resolver-rules=MAP * 127.0.0.1", "--no-proxy-server"],
+  })
+  const requests: string[] = []
+  const key = path.join(dir, "key.pem")
+  const cert = path.join(dir, "cert.pem")
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=walk.test",
+      "-keyout",
+      key,
+      "-out",
+      cert,
+    ],
+    { stdio: "ignore" },
+  )
+  const server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+    const path = req.url
+    const hint = path === "/next" ? "Sec-CH-UA-Platform-Version" : "Sec-CH-Prefers-Color-Scheme"
+    const retry = !!req.headers[hint.toLowerCase()]
+    requests.push(`${path} ${retry ? "retry" : "first"}`)
+    res.writeHead(path === "/redirect" && retry ? 302 : 200, {
+      "Accept-CH": hint,
+      "Critical-CH": hint,
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Disposition": path === "/download" && retry ? "attachment" : "inline",
+      ...(path === "/redirect" && retry ? { Location: "/unexpected" } : {}),
+    })
+    res.end(
+      `<!doctype html><link rel="icon" href="data:,"><main>${retry ? "Final" : "Initial"} ${path}</main><a href="/next">Next</a>`,
+    )
+  })
+  try {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const addr = server.address()
+    if (!addr || typeof addr === "string") throw Error("No port")
+    const base = `https://walk.test:${addr.port}`
+    for (const mode of ["browse", "record", "redirect", "download"]) {
+      requests.length = 0
+      const live = await browser.newPage({ ignoreHTTPSErrors: true, viewport })
+      live.setDefaultTimeout(6000)
+      const encoder = await browser.newPage()
+      const path = mode === "browse" || mode === "record" ? "/start" : `/${mode}`
+      const pending = inspectPage(
+        live,
+        encoder,
+        base + path,
+        undefined,
+        undefined,
+        mode === "record" ? {} : undefined,
+      )
+      if (path !== "/start") {
+        await expect(pending).rejects.toThrow(mode === "redirect" ? /redirects/ : /HTML page/)
+        expect(requests).toEqual([`${path} first`, `${path} retry`])
+      } else {
+        await Promise.race([live.getByText("Final /start").waitFor(), pending])
+        expect(requests).toEqual(["/start first", "/start retry"])
+        if (mode === "browse") {
+          await picker(live)
+          await press(live, "Cancel")
+          expect(await pending).toBeNull()
+        } else {
+          await live.getByText("Next").click()
+          await live.getByText("Final /next").waitFor()
+          await live.waitForTimeout(300)
+          await live.keyboard.press("Space")
+          const clip = (await pending)?.clip
+          expect(requests).toEqual(["/start first", "/start retry", "/next first", "/next retry"])
+          expect(clip?.trace.pages?.map((p) => p.document)).toEqual([1, 2])
+          expect(clip?.source.html).toContain("Final /start")
+          expect(clip?.source.documents?.[0]?.html).toContain("Final /next")
+        }
+      }
+      await live.close()
+      await encoder.close()
+    }
+  } finally {
+    await browser.close()
+    server.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 25000)
 
 it("browses before a still or recording and preserves subpage context", async () => {
   const browser = await chromium.launch({ channel: "chrome" })

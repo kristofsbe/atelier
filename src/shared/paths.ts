@@ -1,5 +1,26 @@
 import { type Reference, type ReferenceGroup, Routes } from "./contract.ts"
 
+/** Local parsing only. DNS and numeric address checks stay on the server. */
+export const websiteAddress = (raw: string) => {
+  const text = raw.trim()
+  const explicit = /^https:\/\//i.test(text)
+  const address = explicit ? text.slice(8) : text
+  if (!address || /^[/?#]/.test(address) || /[\s\\]/.test(address) || /^[^/?#]*@/.test(address))
+    return
+  const url = URL.parse(`https://${address}`)
+  if (!url || url.username || url.password) return
+  const host = url.hostname.replace(/\.$/, "")
+  if (host.startsWith("[") || /^\d+(\.\d+){3}$/.test(host)) return explicit ? url : undefined
+  if (
+    host.length > 253 ||
+    !host.includes(".") ||
+    /\.(localhost|local|internal|lan|home|arpa)$/.test(host) ||
+    !host.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+  )
+    return
+  return url
+}
+
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/")
 
 /** A design file, cache-busted by its version: /d/<path>?v=<version>. */

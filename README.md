@@ -30,7 +30,7 @@ In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools*
 
 ## Go from a brief to a system
 
-1. **Brief** — describe the project, audience and constraints. Save the brief or queue it with your first round. Upload or drop files, paste an image or GIF, or paste an HTTPS URL outside a text field. You can also enter a URL and press **Enter** or **Add**. Saving the link makes no visit. Choose what to collect from its card. GIFs play on the canvas. Imported videos have pause and seek controls. Agents see up to four frames together for either format. Add a screenshot if a site blocks Chrome. Click a reference to leave feedback. Your latest note appears under the matching thumbnail. Expand earlier notes or click a caption to jump to its pin or recorded moment.
+1. **Brief** — describe the project, audience and constraints. Save the brief or queue it with your first round. Upload or drop files, paste an image or GIF, or paste a domain or HTTPS URL outside a text field. You can also enter a URL and press **Enter** or **Add**. Saving the link makes no visit. Choose what to collect from its card. GIFs play on the canvas. Imported videos have pause and seek controls. Agents see up to four frames together for either format. Add a screenshot if a site blocks Chrome. Click a reference to leave feedback. Your latest note appears under the matching thumbnail. Expand earlier notes or click a caption to jump to its pin or recorded moment.
 2. **Plan first round** — choose one to four directions, edit the suggestions, and click **Queue round**. Atelier assigns distinct destinations. Click **Copy coordinator instruction** and paste it into T3 in the project folder. Alternatively, use **Copy job** for individual threads to choose a specific provider for each direction. You can run them in parallel.
 3. **Rounds** — watch saves arrive. **Compare** shows the overview. Under **Flip drafts**, choose a draft, zoom and scroll to a detail, then choose another to see the same part at the same scale. **Queued** means available. **Claimed** means an MCP worker reserved the job. **Finished** means it reported completion and the files exist. Atelier runs no model or shell command itself. If a worker stops, stop its thread first, then **Release claim** and copy the job again. Existing files stay in place.
 4. **Review** — click an element, or click a frame label to select everything. If you clicked a letter or an icon, **↑ Parent** steps out to the enclosing element. **Like** and **Dislike** give direction. **Pick** tells the next agent what to combine. Use **Comment** for a precise note. Review shows your picks first, with your notes on that exact frame or element. Click a pick or note to jump back. Resolved threads stay available to agents.
@@ -39,7 +39,7 @@ In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools*
 
 ### Save a link and choose what to collect
 
-Add, paste or drop an HTTPS address. Pick **Light** or **Dark** on the saved card. Each action works independently.
+Add, paste or drop a domain such as `example.com/work?sort=new#intro` or a full HTTPS address. Atelier adds `https://` when needed. New cards use Light for live visits. The **Light** and **Dark** buttons appear once a screenshot exists. You can inspect or record before taking any screenshots.
 
 - **Capture** saves both page screenshots with measured CSS colours and type. For a direct image link it keeps the original file, including GIF animation. You can still paste or drop image files directly.
 - **Inspect live** opens the site in Chrome. For a hover effect, choose **Area**, drag over the effect, click **Record area**, then hover and press **Space** to save. You can also save a still, colour or text style.
@@ -67,7 +67,7 @@ On startup Atelier reuses saved captures and fills in a missing theme on a previ
 
 ### Record a page load
 
-For an intro that disappears quickly, choose the theme and click **Record page load** on the card or above a saved screenshot. Atelier starts recording a blank viewport, then opens the saved URL once in a fresh Chrome window. Let the intro play. The floating Chrome controls work from the first visit. Choose **Stop & save** or press **Space** in Chrome.
+For an intro that disappears quickly, click **Record page load** on the card or above a saved screenshot. Atelier starts recording a blank viewport, then opens the saved URL in a fresh Chrome window. If Chrome retries to send the site your colour preference, the recording still shows one page visit. Let the intro play. The floating Chrome controls work from the first visit. Choose **Stop & save** or press **Space** in Chrome.
 
 Recordings include local HTML, CSS, sampled JavaScript activity and DOM history for each main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Opening **Inspect live**, sampling a style and clicking **Capture** do not start recording history.
 

@@ -479,7 +479,7 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     expect(state().rounds[5]?.feedback.filter((f) => f.picked)).toHaveLength(3)
     await page.evaluate(`(() => {
       const data = new DataTransfer()
-      data.setData("text/plain", "https://127.0.0.1:1/trail")
+      data.setData("text/plain", "https://walk.test/trail")
       document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data }))
     })()`)
     await click("Brief")

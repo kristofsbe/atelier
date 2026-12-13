@@ -53,11 +53,39 @@ export const pagePath = (url: string) =>
 
 const requestUrl = (value: string) => value.split("#")[0]
 
+const responseFailure = (status: number) => {
+  if (!status) return "Chrome could not load the site. Check the address and connection."
+  if (status >= 400)
+    return `The site returned HTTP ${status}. Check the address or try again later.`
+  if (status >= 300) return "This address redirects. Save the final HTTPS page directly."
+  return "Choose an HTML page to inspect. Use Capture for a direct image."
+}
+
 export async function protectNavigation(page: Page, cdp: CDPSession, saved: URL) {
   const context = page.context()
   const main = (await cdp.send("Page.getFrameTree")).frameTree.frame.id
   let approved = requestUrl(saved.href)
   let commit: (() => void) | undefined
+  let restart: { id: string; url: string } | undefined
+  let failure: string | undefined
+  const finish = () => {
+    restart = undefined
+    commit?.()
+    commit = undefined
+  }
+  // With Critical-CH, Chrome can present multiple Fetch responses for one GET.
+  // Network emits only the final response. During recording this listener runs
+  // before source collection assigns the response to its document.
+  cdp.on("Network.responseReceived", (e) => {
+    if (e.frameId === main && e.requestId === restart?.id) finish()
+  })
+  cdp.on("Network.loadingFailed", (e) => {
+    if (e.requestId === restart?.id) restart = undefined
+  })
+  // Browse doesn't enable Network.
+  cdp.on("Page.frameNavigated", ({ frame }) => {
+    if (frame.id === main && restart) finish()
+  })
   context.on("page", (other) => {
     if (other !== page) void other.close().catch(() => {})
   })
@@ -85,7 +113,12 @@ export async function protectNavigation(page: Page, cdp: CDPSession, saved: URL)
           .catch(() => false)
         hosts.set(u.hostname, safe)
       }
-      if (!(await safe)) return route.abort()
+      if (!(await safe)) {
+        if (req.isNavigationRequest())
+          failure =
+            "Cannot resolve a public address for this site. Check the domain and connection."
+        return route.abort()
+      }
     }
     return route.fallback()
   })
@@ -100,25 +133,34 @@ export async function protectNavigation(page: Page, cdp: CDPSession, saved: URL)
       const { requestId } = evt
       const headers = evt.responseHeaders ?? []
       const type = headers.find((h) => h.name.toLowerCase() === "content-type")?.value
-      const ok =
+      const retry = restart && restart.id === evt.networkId && restart.url === evt.request.url
+      const permitted =
         evt.frameId === main &&
         evt.request.method === "GET" &&
-        status >= 200 &&
-        status < 300 &&
-        status !== 204 &&
-        !headers.some(
-          (h) => h.name.toLowerCase() === "content-disposition" && /attachment/i.test(h.value),
-        ) &&
-        (!type || /^(text\/html|application\/xhtml\+xml)(;|$)/i.test(type)) &&
-        approved === evt.request.url
-      if (evt.frameId === main) approved = undefined
-      if (!ok) {
+        (approved === evt.request.url || retry)
+      const download = headers.some(
+        (h) => h.name.toLowerCase() === "content-disposition" && /attachment/i.test(h.value),
+      )
+      if (evt.frameId === main) {
+        approved = undefined
+        restart = undefined
+      }
+      if (
+        !permitted ||
+        status < 200 ||
+        status >= 300 ||
+        status === 204 ||
+        download ||
+        (type && !/^(text\/html|application\/xhtml\+xml)(;|$)/i.test(type))
+      ) {
+        if (permitted) failure = responseFailure(status)
         // A no-content response leaves the current document and recorder intact.
         await cdp.send("Fetch.fulfillRequest", { requestId, responseCode: 204, body: "" })
         return
       }
-      commit?.()
-      commit = undefined
+      if (evt.networkId && headers.some((h) => h.name.toLowerCase() === "critical-ch")) {
+        restart = { id: evt.networkId, url: evt.request.url }
+      } else finish()
       await cdp.send("Fetch.continueRequest", { requestId })
     }
     void check().catch(() =>
@@ -127,11 +169,14 @@ export async function protectNavigation(page: Page, cdp: CDPSession, saved: URL)
         .catch(() => {}),
     )
   })
-  return (value: string, onCommit?: () => void) => {
+  const allow = (value: string, onCommit?: () => void) => {
     const target = new URL(value)
     if (!publicSite(target) || target.origin !== saved.origin)
       throw Error("Choose a link on this website.")
+    restart = undefined
+    failure = undefined
     approved = requestUrl(target.href)
     commit = onCommit
   }
+  return { allow, failure: () => failure }
 }

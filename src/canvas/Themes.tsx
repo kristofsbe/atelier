@@ -8,7 +8,7 @@ export const Themes = ({ item, canvas = false }: { item: Reference; canvas?: boo
   const mode = pageMode(item, useAtomValue(pageModesAtom))
   const light = item.capture
   const dark = light?.dark
-  if (!dark || !light) return null
+  if (!dark || (!light.png && !dark.png)) return null
   const actions =
     light.png && dark.png ? (["light", "dark", "compare"] as const) : (["light", "dark"] as const)
   return (

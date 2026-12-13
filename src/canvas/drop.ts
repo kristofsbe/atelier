@@ -1,7 +1,8 @@
 // Dropping files and links into references/. Plain TS: listeners on the canvas and (forwarded)
-// on every frame document. Plain text must be an HTTPS URL.
+// on every frame document. Bare domains use HTTPS.
 import { Schema } from "effect"
 import { DropResult, Routes } from "../shared/contract.ts"
+import { websiteAddress } from "../shared/paths.ts"
 import { log } from "./log.ts"
 import { addedLinkAtom, registry, toast } from "./state.ts"
 
@@ -78,21 +79,16 @@ export const addFiles = async (files: File[], target: string) => {
     return
   }
 }
-const isLink = (text: string) => /^https:\/\/[^\s]+$/i.test(text.trim())
 
 const nativeText = (event: Event, dt: DataTransfer | null) =>
   !dt?.types.includes("Files") &&
   event.target instanceof HTMLElement &&
   !!event.target.closest("textarea,input,[contenteditable]")
 
-export const addLink = async (url: string, target: string) => {
-  if (!isLink(url) || !URL.canParse(url)) {
-    toast("Use a complete HTTPS address.")
-    return false
-  }
-  const parsed = new URL(url)
-  if (parsed.username || parsed.password) {
-    toast("Remove the username and password from the address.")
+export const addLink = async (text: string, target: string) => {
+  const url = websiteAddress(text)?.href
+  if (!url) {
+    toast("Enter a public domain or HTTPS address without credentials.")
     return false
   }
   const r = await settle(sendLink(url))
@@ -109,13 +105,13 @@ const transfer = (dt: DataTransfer, target: string) => {
     return
   }
   const url = firstUri(dt) ?? dt.getData("text/plain").trim()
-  if (isLink(url)) void addLink(url, target)
+  if (websiteAddress(url)) void addLink(url, target)
 }
 const paste = (event: ClipboardEvent) => {
   const dt = event.clipboardData
   if (!dt) return
   if (nativeText(event, dt)) return
-  if (!dt.files.length && !isLink(firstUri(dt) ?? dt.getData("text/plain"))) return
+  if (!dt.files.length && !websiteAddress(firstUri(dt) ?? dt.getData("text/plain"))) return
   event.preventDefault()
   transfer(dt, "paste")
 }

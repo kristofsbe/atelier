@@ -12,7 +12,44 @@ import { injectStylesheet } from "../src/server/inject.ts"
 import { renderMarkdownPage } from "../src/server/markdown.ts"
 import { bearerAllowed, hostAllowed, originAllowed } from "../src/server/security.ts"
 import type { Reference } from "../src/shared/contract.ts"
-import { referenceGroups, referenceLabel } from "../src/shared/paths.ts"
+import { referenceGroups, referenceLabel, websiteAddress } from "../src/shared/paths.ts"
+
+it("adds HTTPS to bare domains without treating other schemes, local names or credentials as websites", async () => {
+  const { parseHttpUrl } = await import("../src/server/Http.ts")
+  expect(websiteAddress(" vercel.com ")?.href).toBe("https://vercel.com/")
+  expect(websiteAddress("WWW.example.org:8443/path?q=one%20two#item")?.href).toBe(
+    "https://www.example.org:8443/path?q=one%20two#item",
+  )
+  expect(websiteAddress("https://EXAMPLE.org/?email=a@b.test")?.href).toBe(
+    "https://example.org/?email=a@b.test",
+  )
+  expect(parseHttpUrl("bücher.test/post")?.href).toBe("https://xn--bcher-kva.test/post")
+  for (const raw of [
+    "http://example.org",
+    "file:///example.com",
+    "javascript:alert(1)",
+    "//example.org",
+    "example.org bad",
+    "user@example.org",
+    "https://a:b@example.org",
+    "example.org@other.test",
+    "127.1",
+    "0x7f000001",
+    "localhost:3000",
+    "intranet",
+    "a.internal.",
+    "bad..test",
+    "-bad.test",
+  ])
+    expect(websiteAddress(raw), raw).toBeUndefined()
+  for (const raw of [
+    "https://127.1",
+    "https://[::1]/",
+    "https://192.168.10.3",
+    "https://app.localhost/",
+  ])
+    expect(parseHttpUrl(raw), raw).toBeUndefined()
+})
 
 it("groups only loose website pages by hostname and keeps folder and media paths", () => {
   const link = (name: string, page: string): Reference => ({

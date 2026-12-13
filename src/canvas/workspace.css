@@ -180,7 +180,7 @@
   margin: 14px 0 6px;
 }
 .ui textarea,
-.ui input[type="url"],
+.ui input[inputmode="url"],
 .ui select {
   resize: vertical;
   display: block;
@@ -238,7 +238,7 @@
 .ui form {
   margin-bottom: 10px;
 }
-.ui form input[type="url"] {
+.ui form input[inputmode="url"] {
   padding: 7px 10px;
 }
 .rail h4 {

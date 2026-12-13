@@ -23,6 +23,7 @@ import {
   StudioAction,
   ThreadStatus,
 } from "../shared/contract.ts"
+import { websiteAddress } from "../shared/paths.ts"
 import { outputs } from "../shared/rounds.ts"
 import { Capture, MAX_DROP_BYTES } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
@@ -121,12 +122,10 @@ export const safeFileName = (raw: string) => {
 }
 
 export const parseHttpUrl = (raw: string) => {
-  try {
-    const url = new URL(raw.trim())
-    return url.protocol === "http:" || url.protocol === "https:" ? url : undefined
-  } catch {
-    return undefined
-  }
+  // Legacy HTTP shortcuts remain readable, but cannot be visited.
+  if (/^http:\/\//i.test(raw.trim())) return URL.parse(raw) ?? undefined
+  const url = websiteAddress(raw)
+  return url && publicSite(url) ? url : undefined
 }
 
 /** <host>-<slug>.url (SPEC §3 "Dropping references"). */
@@ -446,7 +445,7 @@ export const HttpLive = HttpRouter.use((router) =>
           const body = yield* decodeJson(request, DropLink)
           const url = body._tag === "Some" ? parseHttpUrl(body.value.url) : undefined
           if (!url || url.username || url.password)
-            return jsonError(400, "Choose a website address without credentials.")
+            return jsonError(400, "Enter a public domain or HTTPS address without credentials.")
           const rel = yield* saveReference(
             linkFileName(url),
             new TextEncoder().encode(`${url.href}\n`),

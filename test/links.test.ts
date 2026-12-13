@@ -28,6 +28,7 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
   let server: ReturnType<typeof start> | undefined
   let opened = Promise.withResolvers<Page>()
   const visits: string[] = []
+  const releaseCapture = Promise.withResolvers<void>()
   let fail = true
   try {
     await Effect.runPromise(initProject(root).pipe(Effect.provide(NodeServices.layer)))
@@ -51,8 +52,9 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
         const context = chrome.newContext.bind(chrome)
         vi.spyOn(chrome, "newContext").mockImplementation(async (settings) => {
           const ctx = await context(settings)
-          await ctx.route("https://**/*", (route) => {
+          await ctx.route("https://**/*", async (route) => {
             visits.push(`capture ${settings?.colorScheme}`)
+            await releaseCapture.promise
             return route.fulfill({ contentType: "text/html", status: fail ? 503 : 200, body: page })
           })
           return ctx
@@ -89,20 +91,27 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
       await live.waitForURL(url)
       if (!load)
         await live.waitForFunction("document.documentElement.lastElementChild?.tagName==='DIV'")
-      expect(await live.evaluate("matchMedia('(prefers-color-scheme:dark)').matches")).toBe(true)
+      expect(await live.evaluate("matchMedia('(prefers-color-scheme:dark)').matches")).toBe(false)
       return live
     }
     await restart()
     await owner.evaluate(`(()=>{
     const data=new DataTransfer()
-    data.setData("text/plain","https://saved.test/hero")
+    data.setData("text/plain","saved.test/hero?sort=top#tile")
     document.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data}))
     const drop=new DataTransfer()
-    drop.setData("text/uri-list","https://saved.test/image.gif")
+    drop.setData("text/uri-list","saved.test/image.gif")
     document.dispatchEvent(new DragEvent("drop",{dataTransfer:drop}))
   })()`)
     await owner.getByText("References · 2").waitFor()
-    await owner.getByLabel("Website URL").fill(url)
+    expect((await project()).references.flatMap((g) => g.items.map((r) => r.url)).sort()).toEqual([
+      "https://saved.test/hero?sort=top#tile",
+      "https://saved.test/image.gif",
+    ])
+    await owner.getByLabel("Website URL").fill("example.test")
+    await button("Add").click()
+    await owner.locator('.reference-entry[title="https://example.test/"]').waitFor()
+    await owner.getByLabel("Website URL").fill("studio.test/type")
     await owner.getByLabel("Website URL").press("Enter")
     await row.locator('.reference-entry[aria-current="true"]').waitFor()
     expect(await card.locator("button").allTextContents()).toEqual([
@@ -110,8 +119,8 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
       "Inspect live",
       "Record page load",
     ])
-    expect(await row.getByText("Compare").count()).toBe(0)
-    expect(await owner.locator(".link-card").count()).toBe(3)
+    expect(await owner.locator(".themes").count()).toBe(0)
+    expect(await owner.locator(".link-card").count()).toBe(4)
     expect((await website())?.capture).toEqual({ status: "idle", dark: { status: "idle" } })
     expect(
       (await owner.request.post(base + Routes.capture, { data: { path: ref } })).status(),
@@ -126,7 +135,7 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
     ).toBe(400)
     await restart()
     await row.locator(".reference-entry").click()
-    await row.getByText("Dark", { exact: true }).click()
+    expect(await owner.locator(".themes").count()).toBe(0)
     expect(visits).toEqual([])
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     const font = await open()
@@ -139,7 +148,7 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
     await owner.locator(".sample-meta").filter({ hasText: "Missing Sans" }).waitFor()
     const sample = (await website())?.details?.[0]
     if (!sample) throw Error("Missing sample")
-    expect(sample.theme).toBe("dark")
+    expect(sample.theme).toBe("light")
     expect(sample.detail.pagePath).toBe("/news")
     expect(sample.detail.sample).toMatchObject({ kind: "font", hex: "#6677ff", tracking: "1.5px" })
     expect(JSON.stringify(sample)).not.toContain("private")
@@ -155,8 +164,8 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
     const palette = await open()
     await press(palette, "Palette")
     await owner.locator(".swatches").waitFor()
-    await owner.getByLabel("Copy #102030").click()
-    expect(await owner.evaluate("navigator.clipboard.readText()")).toBe("#102030")
+    await owner.getByLabel("Copy #ffeedd").click()
+    expect(await owner.evaluate("navigator.clipboard.readText()")).toBe("#ffeedd")
     const bar = await owner.locator(".review-bar").boundingBox()
     const toasts = await owner.locator(".toasts").boundingBox()
     if (!bar || !toasts) throw Error("Missing sample controls")
@@ -198,7 +207,7 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
     await owner.locator(".review-bar .crop img").waitFor()
     const fontView = {
       name: "view",
-      arguments: { path: ref, detail: sample.detail.id, theme: "dark" },
+      arguments: { path: ref, detail: sample.detail.id, theme: "light" },
     }
     const clipView = {
       name: "view",
@@ -209,7 +218,7 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
       { name: "view", arguments: { path: ref } },
       fontView,
       clipView,
-      { name: "view", arguments: { ...fontView.arguments, theme: "light" } },
+      { name: "view", arguments: { ...fontView.arguments, theme: "dark" } },
     ])
     for (const result of results.slice(0, 3)) {
       expect(result?.content[0]?.text).toContain('"tracking":"1.5px"')
@@ -221,12 +230,17 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
     expect(results[4]?.isError).toBe(true)
     expect(visits).toHaveLength(6)
     await card.getByText("Capture", { exact: true }).click()
+    await row.getByText("Capturing…").waitFor()
+    expect(await owner.locator(".themes").count()).toBe(0)
+    expect(await card.getByText("Record page load").isEnabled()).toBe(true)
+    releaseCapture.resolve()
     await expect
       .poll(async () => (await website())?.capture?.dark?.status, { timeout: 10000 })
       .toBe("failed")
     await restart()
     await row.locator(".reference-entry").click()
     await card.getByText(/Capture failed/).waitFor()
+    expect(await owner.locator(".themes").count()).toBe(0)
     expect(visits.slice(6)).toEqual(["capture light", "capture dark"])
     await row.locator('[data-kind="font"] .saved-detail').click()
     await owner.locator(".sample-meta").waitFor()
@@ -234,6 +248,8 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
     fail = false
     await card.getByText("Capture", { exact: true }).click()
     await row.getByText("Compare", { exact: true }).waitFor()
+    await owner.locator(".page-actions .themes").getByText("Dark").click()
+    await row.locator('.themes button[aria-pressed="true"]').filter({ hasText: "Dark" }).waitFor()
     await restart()
     await button("Review").click()
     await owner.locator(".entry").filter({ hasText: "Keep the spacing" }).click()
@@ -268,6 +284,7 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
       "capture dark",
     ])
   } finally {
+    releaseCapture.resolve()
     vi.restoreAllMocks()
     await browser.close()
     if (server) await Effect.runPromise(Fiber.interrupt(server))

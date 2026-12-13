@@ -78,9 +78,10 @@ export const Brief = ({
         }}
       >
         <input
-          type="url"
+          type="text"
+          inputMode="url"
           aria-label="Website URL"
-          placeholder="https://…"
+          placeholder="example.com"
           value={link}
           onChange={(e) => setLink(e.target.value)}
           required
@@ -143,6 +144,7 @@ const ReferenceEntry = ({
       Math.min(0, r.top - bounds.top - 8) + Math.max(0, r.bottom - bounds.bottom + 8)
   }, [active, item.path, detail])
   const dark = light?.dark
+  const uncaptured = dark && !light.png && !dark.png
   const capture = mode === "dark" ? dark : light
   const thumb = item.kind === "image" ? item.path : (capture?.original ?? capture?.png)
   const label = referenceLabel(item, site)
@@ -175,7 +177,15 @@ const ReferenceEntry = ({
         ) : null}
         <span>
           <b>{label}</b>
-          {capture?.status === "idle" ? <small>Saved link</small> : null}
+          {uncaptured ? (
+            <small>
+              {light.status === "pending" || dark.status === "pending"
+                ? "Capturing…"
+                : light.status === "failed" || dark.status === "failed"
+                  ? "Capture failed"
+                  : "Saved link"}
+            </small>
+          ) : null}
           {!dark ? <small>{capture?.error ?? capture?.status ?? item.kind}</small> : null}
         </span>
       </button>
@@ -187,7 +197,7 @@ const ReferenceEntry = ({
             a.kind === "item" &&
             !a.detail?.motion &&
             !item.details?.some((d) => d.detail.id === a.detail?.id) &&
-            (!dark || mode === "compare" || (a.theme ?? "light") === mode),
+            (!dark || uncaptured || mode === "compare" || (a.theme ?? "light") === mode),
         )}
       />
       {item.details?.map((saved) => (

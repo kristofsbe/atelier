@@ -82,7 +82,7 @@ export const inspectPage = async (
       source: `if(window===window.top){${source}\n}`,
     })
   await install(`${GUARDS}${SOURCE}${VISUALS}${TRACKER}\nwindow.picker=${PICKER}`)
-  const allow = await protectNavigation(page, cdp, saved)
+  const { allow, failure } = await protectNavigation(page, cdp, saved)
   const depart = async (value: string, onCommit?: () => void) => {
     allow(value, onCommit)
     const changed = page
@@ -92,12 +92,16 @@ export const inspectPage = async (
     await changed
   }
   const navigate = async () => {
-    const response = await page.goto(url, {
-      waitUntil: firstVisit ? "commit" : "domcontentloaded",
-      timeout: 25000,
-    })
+    const response = await page
+      .goto(url, {
+        waitUntil: firstVisit ? "commit" : "domcontentloaded",
+        timeout: 25000,
+      })
+      .catch(() => null)
     if (!response?.ok() || new URL(page.url()).origin !== saved.origin)
-      throw Error("Cannot inspect this saved page. Check its address and redirects.")
+      throw Error(
+        failure() ?? "Chrome could not open this page. Check the HTTPS address and try again.",
+      )
   }
   const choose = async () => {
     await navigate()
