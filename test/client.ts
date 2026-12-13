@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import path from "node:path"
+import type { Page } from "playwright-core"
 
 const cli = path.resolve(import.meta.dirname, "../src/cli.ts")
 export const waitFor = async (check: () => boolean, ms: number) => {
@@ -70,3 +71,34 @@ export const mcpSession = async (
     await close()
   }
 }
+
+export const scrub = async (owner: Page, ms: number) => {
+  const slider = owner.getByRole("slider", { name: "Replay time" })
+  await slider.evaluate((node, v) => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), "value")?.set?.call(
+      node,
+      String(v),
+    )
+    node.dispatchEvent(new Event("input", { bubbles: true }))
+  }, ms)
+  await owner.waitForFunction(
+    `(()=>{
+        const video=document.querySelector(".film video")
+        return video && !video.seeking && video.paused && video.readyState>=2 && Math.abs(video.currentTime*1000-${ms})<10
+      })()`,
+  )
+}
+
+// Both fixtures have a red or blue marker in the centre. Check decoded pixels, not just the slider.
+export const frameColor = (owner: Page, png?: string) =>
+  owner.evaluate<string>(`(async()=>{
+    const media=${png === undefined ? 'document.querySelector(".film video")' : "new Image()"}
+    if(media instanceof Image){
+      media.src="data:image/png;base64,${png}"
+      await media.decode()
+    }
+    const ctx=document.createElement("canvas").getContext("2d")
+    ctx.drawImage(media,0,0,100,100)
+    const [r,g,b]=ctx.getImageData(50,50,1,1).data
+    return r>200 && b<40 && g<40?"red":b>200 && r<40 && g<40?"blue":JSON.stringify([r,g,b])
+  })()`)

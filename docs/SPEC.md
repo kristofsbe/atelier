@@ -100,6 +100,7 @@ Follow [the workflow in the README](../README.md) and [the validation plan](PLAN
   - State-changing routes (studio, drop upload, comments, selection, inspect) need `Origin` to equal the server's origin.
   - The tool API and health check need the bearer token from `server.json`.
 - **Design content:**
+  - Serve local WebM and MP4 files with `Accept-Ranges: bytes`. Stream a single requested byte interval with HTTP 206 and its inclusive content range. Return HTTP 416 and the file size for an invalid or unsatisfiable byte interval. Apply the same path and security checks as for full files. Agent frame requests wait for the requested seek to finish and report a failure if the decoder cannot reach it.
   - Every `/d/*` response gets the script-blocking CSP and `nosniff`. Frames and markdown pages render in `sandbox="allow-same-origin"` iframes without `allow-scripts`.
   - Verified in Chrome 158 on the Mac by both reviewers: no script runs, the parent can read the DOM and receives real pointer, click, wheel and key events through capture listeners, and `preventDefault` stops navigation.
   - Markdown is converted with raw HTML disabled.

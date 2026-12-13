@@ -61,6 +61,51 @@ const MIME: Record<string, string> = {
 const mimeOf = (file: string) =>
   MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream"
 
+// HTTP byte positions are inclusive. Keep large positions exact until the file bounds are known.
+const videoRange = (range: string, size: bigint) => {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(range)
+  if (!match || (!match[1] && !match[2]) || !size) return
+  const last = size - 1n
+  if (!match[1]) {
+    const suffix = BigInt(match[2] ?? 0)
+    if (suffix === 0n) return
+    return { start: suffix >= size ? 0n : size - suffix, end: last }
+  }
+  const start = BigInt(match[1])
+  const end = match[2] ? BigInt(match[2]) : last
+  if (start >= size || end < start) return
+  return { start, end: end > last ? last : end }
+}
+
+const serveVideo = Effect.fn(function* (
+  file: string,
+  size: bigint,
+  range: string | undefined,
+  validator: string | undefined,
+) {
+  const headers = { ...designHeaders, "content-type": mimeOf(file), "accept-ranges": "bytes" }
+  // Ignore unsupported units and multipart ranges. A stale If-Range needs the complete file.
+  if (!range || !/^bytes=/i.test(range) || range.includes(","))
+    return yield* HttpServerResponse.file(file, { headers })
+  if (validator !== undefined) {
+    const full = yield* HttpServerResponse.file(file, { headers })
+    if (validator !== full.headers.etag && validator !== full.headers["last-modified"]) return full
+  }
+  const bounds = videoRange(range, size)
+  if (!bounds)
+    return HttpServerResponse.empty({
+      status: 416,
+      headers: { ...headers, "content-range": `bytes */${size}`, "content-length": "0" },
+    })
+  const { start, end } = bounds
+  return yield* HttpServerResponse.file(file, {
+    status: 206,
+    offset: start,
+    bytesToRead: end - start + 1n,
+    headers: { ...headers, "content-range": `bytes ${start}-${end}/${size}` },
+  })
+})
+
 /** A dropped file's name, made safe: no folders, no leading dots, no control characters. */
 export const safeFileName = (raw: string) => {
   const base = raw.split(/[\\/]/).pop() ?? ""
@@ -128,13 +173,18 @@ export const HttpLive = HttpRouter.use((router) =>
         if (isInside(path.join(design, ".atelier", "source"), real.value)) return undefined
         if (real.value === path.join(design, ".atelier", "server.json")) return undefined
         const info = yield* fs.stat(real.value).pipe(Effect.option)
-        return info._tag === "Some" && info.value.type === "File" ? real.value : undefined
+        return info._tag === "Some" && info.value.type === "File"
+          ? { file: real.value, size: info.value.size }
+          : undefined
       })
 
-    const serveDesign = (rel: string) =>
+    const serveDesign = (rel: string, range: string | undefined, validator: string | undefined) =>
       Effect.gen(function* () {
-        const file = yield* resolveDesignFile(rel)
-        if (!file) return textError(404, `Not found in design/: ${rel}`)
+        const resolved = yield* resolveDesignFile(rel)
+        if (!resolved) return textError(404, `Not found in design/: ${rel}`)
+        const { file, size } = resolved
+        if (mimeOf(file).startsWith("video/"))
+          return yield* serveVideo(file, size, range, validator)
         if (file.toLowerCase().endsWith(".html")) {
           const html = yield* fs.readFileString(file)
           const { styles, studio } = yield* state.current
@@ -157,7 +207,7 @@ export const HttpLive = HttpRouter.use((router) =>
 
     const serveMarkdown = (rel: string) =>
       Effect.gen(function* () {
-        const file = yield* resolveDesignFile(rel)
+        const file = (yield* resolveDesignFile(rel))?.file
         const ext = file ? path.extname(file).toLowerCase() : ""
         if (!file || (ext !== ".md" && ext !== ".txt"))
           return textError(404, `No markdown or text note at ${rel}`)
@@ -293,8 +343,12 @@ export const HttpLive = HttpRouter.use((router) =>
         const p = url.pathname
         const method = request.method.toUpperCase()
 
-        if (method === "GET" && p.startsWith(Routes.designPrefix))
-          return yield* serveDesign(decodeURIComponent(p.slice(Routes.designPrefix.length)))
+        if ((method === "GET" || method === "HEAD") && p.startsWith(Routes.designPrefix))
+          return yield* serveDesign(
+            decodeURIComponent(p.slice(Routes.designPrefix.length)),
+            method === "GET" ? headers.range : undefined,
+            headers["if-range"],
+          )
         if (method === "GET" && p.startsWith(Routes.markdownPrefix))
           return yield* serveMarkdown(decodeURIComponent(p.slice(Routes.markdownPrefix.length)))
         if (method === "GET" && p === Routes.project)

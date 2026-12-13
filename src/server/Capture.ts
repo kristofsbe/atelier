@@ -123,20 +123,30 @@ export class Capture extends Context.Service<
                 const data = await page.evaluate<string>(`(async()=>{
                   const video=document.querySelector('video')
                   video.pause()
-                  const seek=time=>Promise.race([
-                    new Promise(resolve=>{video.onseeked=resolve;video.currentTime=time}),
-                    new Promise(resolve=>setTimeout(resolve,1500))
-                  ])
-                  if(!Number.isFinite(video.duration))await seek(1e8)
+                  const seek=time=>new Promise((resolve,reject)=>{
+                    const fail=()=>reject(Error("Could not seek to the requested video frame."))
+                    const timer=setTimeout(fail,10000)
+                    video.onerror=fail
+                    video.onseeked=()=>{
+                      clearTimeout(timer)
+                      const expected=Number.isFinite(video.duration)?Math.min(time,video.duration):time
+                      if(video.readyState<2 || Math.abs(video.currentTime-expected)>.01) fail()
+                      else resolve()
+                    }
+                    video.currentTime=time
+                  })
                   const times=${JSON.stringify(shot.times ?? [])}
-                  const count=times.length || (Number.isFinite(video.duration) && video.duration>0 ? 4 : 1)
+                  // MediaRecorder may omit duration. Only a contact sheet needs to discover the end.
+                  if(!times.length && !Number.isFinite(video.duration))await seek(1e8)
+                  const count=times.length || 4
                   const scale=count===1?1:Math.min(1,720/video.videoWidth,720/video.videoHeight)
                   const w=Math.max(1,Math.round(video.videoWidth*scale)),h=Math.max(1,Math.round(video.videoHeight*scale))
                   const canvas=document.createElement('canvas')
                   canvas.width=w*Math.min(count,2)
                   canvas.height=h*Math.min(count,2)
                   for(let i=0;i<count;i++){
-                    await seek(times.length?Math.min(times[i]/1000,Math.max(0,video.duration-.001)):count===1?0:i*video.duration/count)
+                    const time=times.length?times[i]/1000:i*video.duration/count
+                    await seek(Number.isFinite(video.duration)?Math.min(time,Math.max(0,video.duration-.001)):time)
                     canvas.getContext("2d").drawImage(video,(i%2)*w,Math.floor(i/2)*h,w,h)
                   }
                   return canvas.toDataURL().split(",")[1]

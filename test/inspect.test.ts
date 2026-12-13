@@ -23,7 +23,7 @@ import { stopReason } from "../src/server/motion.ts"
 import { SOURCE } from "../src/server/source.ts"
 import { RECORD_BYTES, RECORD_MS, sameTarget } from "../src/shared/contract.ts"
 import { momentLabel, timelines, visibleAt } from "../src/shared/timeline.ts"
-import { mcpSession, waitFor } from "./client.ts"
+import { frameColor, mcpSession, scrub, waitFor } from "./client.ts"
 
 const url = "https://motion.test/page"
 const fixture = async (page: Page) => {
@@ -35,6 +35,7 @@ const fixture = async (page: Page) => {
   i {position:absolute;left:880px;top:90px;width:19px;height:28px;background:#0f0;pointer-events:none;animation:arrive 300ms both}
   @keyframes arrive{from{transform:translateX(100px)}to{transform:none}}</style>
   <a href="/elsewhere"></a>
+  <div id="marker" style="position:absolute;left:680px;top:410px;width:80px;height:80px;background:red"></div>
   <svg style="position:absolute;left:1090px;top:370px;pointer-events:none" width="10" height="10"><g data-visit><path d="M0 0H5V3H0Z"/><g transform="translate(2 1)"><path d="M0 0H1V1H0Z"/></g></g></svg>
   <input value="never-log-this"><svg class="st-man-art" width="600" height="300" style="position:absolute;left:200px;top:300px;pointer-events:none">
   <g data-man="never-log-this" transform="translate(30,40)" style="opacity:.8;transition:opacity 160ms;translate:3px 0"><path d="M0 0H30V24H0Z"/></g></svg>
@@ -47,6 +48,7 @@ const fixture = async (page: Page) => {
     link.onpointerenter=()=>man.style.opacity='.2'
     link.onpointerleave=()=>man.style.opacity='.8'
     document.addEventListener('click',e=>{
+      document.querySelector('#marker').style.background='blue'
       man.setAttribute('transform','translate(80,60)')
       man.querySelector('path').setAttribute('d','M0 0H38V24H0Z')
     })
@@ -303,27 +305,12 @@ it("saves a recording before feedback and reopens it after server restart via Br
     )
     await replay.click()
     const slider = owner.getByRole("slider", { name: "Replay time" })
-    const scrub = async (ms: number) => {
-      await slider.evaluate((node, v) => {
-        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), "value")?.set?.call(
-          node,
-          String(v),
-        )
-        node.dispatchEvent(new Event("input", { bubbles: true }))
-      }, ms)
-      await owner.waitForFunction(
-        `(t)=>{
-        const video=document.querySelector(".film video")
-        return video && !video.seeking && video.paused && video.readyState>=2 && Math.abs(video.currentTime*1000-t)<10
-      }`,
-        ms,
-      )
-    }
     await owner
       .locator(".replay option")
       .filter({ hasText: "g[data-man]" })
       .waitFor({ state: "attached" })
-    await scrub(400)
+    await scrub(owner, 400)
+    expect(await frameColor(owner)).toBe("red")
     expect(await slider.inputValue()).toBe("400")
     const film = owner.locator(".pick-frame")
     const rect = await film.boundingBox()
@@ -367,7 +354,8 @@ it("saves a recording before feedback and reopens it after server restart via Br
     const targetId = Number(await selected.inputValue())
     expect(targetId).toBeGreaterThan(0)
     await owner.getByText("Mark start", { exact: true }).click()
-    await scrub(900)
+    await scrub(owner, 900)
+    expect(await frameColor(owner)).toBe("blue")
     await owner.getByText("Mark end", { exact: true }).click()
     const note = owner.getByPlaceholder("Comment on this moment")
     await note.fill("Walk across")
@@ -375,7 +363,7 @@ it("saves a recording before feedback and reopens it after server restart via Br
     await owner.locator(".time-note").filter({ hasText: "Walk across" }).waitFor()
     await owner.getByText("Clear range").click()
     await owner.getByText("Clear target").click()
-    await scrub(550)
+    await scrub(owner, 550)
     await note.fill("Before the turn")
     await owner.getByText("Save note", { exact: true }).click()
     await owner.locator(".time-note").filter({ hasText: "Before the turn" }).waitFor()
@@ -390,6 +378,7 @@ it("saves a recording before feedback and reopens it after server restart via Br
     await owner.waitForFunction(
       "document.querySelector('.film video')?.readyState>=2 && Math.abs(document.querySelector('.film video').currentTime-.4)<.01",
     )
+    expect(await frameColor(owner)).toBe("red")
     await owner.locator(".time-note").filter({ hasText: "Before the turn" }).click()
     expect(await slider.inputValue()).toBe("550")
     expect(await selected.inputValue()).toBe("")
@@ -406,7 +395,10 @@ it("saves a recording before feedback and reopens it after server restart via Br
         arguments: { path: ref, detail: saved.id, startMs: 400, endMs: 900, targetId },
       },
       { name: "view", arguments: { path: ref, detail: saved.id, startMs: 550 } },
+      { name: "view", arguments: { path: ref, detail: saved.id, startMs: 900 } },
     ])
+    expect(await frameColor(owner, timed.results[2]?.content[1]?.data ?? "")).toBe("red")
+    expect(await frameColor(owner, timed.results[3]?.content[1]?.data ?? "")).toBe("blue")
     expect(timed.results[0]?.content[0]?.text).toContain("0:00.400–0:00.900")
     expect(timed.results[1]?.content[0]?.text).toContain("translate(80,60)")
     expect(timed.results[1]?.content[0]?.text).toContain("source node")
