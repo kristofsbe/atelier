@@ -20,6 +20,7 @@ import { ProjectRoot } from "./ProjectRoot.ts"
 import { ProjectState } from "./ProjectState.ts"
 import { ServerConfig } from "./ServerConfig.ts"
 import { SessionLog } from "./SessionLog.ts"
+import { StudioStore } from "./Studio.ts"
 import { Styles } from "./Styles.ts"
 import { Tools } from "./Tools.ts"
 
@@ -96,6 +97,7 @@ export const startServer = Effect.fn("startServer")(function* (cwd: string) {
     Layer.provideMerge(ProjectState.layer),
     Layer.provideMerge(LinkCaptures.layer),
     Layer.provideMerge(Comments.layer),
+    Layer.provideMerge(StudioStore.layer),
     Layer.provideMerge(Capture.layer),
     Layer.provideMerge(Styles.layer),
     Layer.provideMerge(SessionLog.layer),

@@ -3,7 +3,17 @@
 // The CSS is rebuilt BEFORE the new project is published. Comments and link captures are merged in.
 
 import path from "node:path"
-import { Context, Duration, Effect, FileSystem, Layer, Ref, Stream, SubscriptionRef } from "effect"
+import {
+  Context,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Ref,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect"
 import { type FileVersion, type ScanResult, scanProject } from "../project/model.ts"
 import { DESIGN_DIR, isRuntimePath, isTempFile } from "../project/paths.ts"
 import type { FrameState, Project, Styles as StylesState } from "../shared/contract.ts"
@@ -11,6 +21,7 @@ import { Comments } from "./Comments.ts"
 import { LinkCaptures } from "./LinkCaptures.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
+import { StudioStore } from "./Studio.ts"
 import { Styles } from "./Styles.ts"
 
 const SNAPSHOT = /^(boards|system)\/.*\.(html|css|md)$/
@@ -35,6 +46,8 @@ export class ProjectState extends Context.Service<
       const fs = yield* FileSystem.FileSystem
       const root = yield* ProjectRoot
       const styles = yield* Styles
+      const studio = yield* StudioStore
+      const lock = yield* Semaphore.make(1)
       const comments = yield* Comments
       const captures = yield* LinkCaptures
       const log = yield* SessionLog
@@ -76,7 +89,13 @@ export class ProjectState extends Context.Service<
               return c ? { ...r, capture: c } : r
             }),
           }))
-          return { ...scan.project, references, styles: s, comments: threads } satisfies Project
+          return {
+            ...scan.project,
+            references,
+            styles: s,
+            comments: threads,
+            studio: yield* studio.current,
+          } satisfies Project
         })
 
       let versions: ReadonlyMap<string, FileVersion> = new Map()
@@ -147,7 +166,7 @@ export class ProjectState extends Context.Service<
           return !isRuntimePath(rel) && !isTempFile(path.basename(rel))
         }),
         Stream.debounce(Duration.millis(100)),
-        Stream.runForEach(() => refresh),
+        Stream.runForEach(() => lock.withPermit(refresh)),
         Effect.catchCause((cause) =>
           log
             .event("watcher.stopped", { cause: String(cause) })
@@ -157,7 +176,7 @@ export class ProjectState extends Context.Service<
       )
       // Finished link captures are merged in without a rescan.
       yield* captures.updates.pipe(
-        Stream.runForEach(() => republish),
+        Stream.runForEach(() => lock.withPermit(republish)),
         Effect.forkScoped,
       )
 
@@ -173,8 +192,8 @@ export class ProjectState extends Context.Service<
             ),
           ),
         frameStates: Ref.get(frameStates),
-        refresh,
-        republish,
+        refresh: lock.withPermit(refresh),
+        republish: lock.withPermit(republish),
       })
     }),
   )

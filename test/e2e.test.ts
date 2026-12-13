@@ -20,61 +20,7 @@ const cli = path.join(repo, "src", "cli.ts")
 let project = ""
 let server: ChildProcess | undefined
 
-const waitFor = async (check: () => boolean, ms: number) => {
-  const end = Date.now() + ms
-  while (Date.now() < end) {
-    if (check()) return true
-    await new Promise((r) => setTimeout(r, 100))
-  }
-  return false
-}
-
-type Content = { type: string; text?: string; data?: string }
-const mcpSession = async (
-  cwd: string,
-  calls: ReadonlyArray<{ name: string; arguments: Record<string, unknown> }>,
-) => {
-  const child = spawn(process.execPath, [cli, "mcp"], { cwd, stdio: ["pipe", "pipe", "pipe"] })
-  let buf = ""
-  const junk: Array<string> = []
-  const pending = new Map<
-    number,
-    (m: { result?: { content: Array<Content>; isError?: boolean; instructions?: string } }) => void
-  >()
-  child.stdout.on("data", (d) => {
-    buf += d
-    for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
-      const line = buf.slice(0, i)
-      buf = buf.slice(i + 1)
-      try {
-        const m = JSON.parse(line)
-        pending.get(m.id)?.(m)
-      } catch {
-        junk.push(line)
-      }
-    }
-  })
-  let id = 0
-  const rpc = (method: string, params: unknown) =>
-    new Promise<{ result?: { content: Array<Content>; isError?: boolean; instructions?: string } }>(
-      (resolve) => {
-        const n = ++id
-        pending.set(n, resolve)
-        child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`)
-      },
-    )
-  const init = await rpc("initialize", {
-    protocolVersion: "2025-11-25",
-    capabilities: {},
-    clientInfo: { name: "e2e", version: "0" },
-  })
-  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`)
-  const results = []
-  for (const c of calls) results.push((await rpc("tools/call", c)).result)
-  child.stdin.end()
-  await new Promise((r) => child.on("exit", r))
-  return { instructions: init.result?.instructions ?? "", results, junk }
-}
+import { mcpSession, waitFor } from "./client.ts"
 
 const checkCanvasReview = async (base: string, file: string, html: string) => {
   const browser = await chromium.launch({ channel: "chrome" })
@@ -84,7 +30,8 @@ const checkCanvasReview = async (base: string, file: string, html: string) => {
     // Start with an empty board in the disposable fixture, then add its first frame.
     rmSync(file)
     await page.goto(base)
-    await page.getByText("design/boards/01-home/ink.html").waitFor()
+    await page.getByRole("button", { name: "Plan first round" }).waitFor()
+    await page.locator(".boards iframe").waitFor({ state: "detached" })
     writeFileSync(file, html)
     await page.getByText(/Press 3 for Boards/).waitFor()
     // Keep a draft open on a left-aligned heading while the agent saves.

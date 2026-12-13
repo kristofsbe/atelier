@@ -1,18 +1,16 @@
 # AGENTS.md: rules for agents working on Atelier
 
-Atelier is a minimal, local, MIT-licensed Paper-like canvas for one project folder. Agents design in HTML + CSS files, and the human watches, selects, comments and drops in references. Read these before writing code:
-- `docs/SPEC.md` (v2.1): what to build, including the 5 MCP tools
-- `docs/PLAN.md`: spikes and milestones
-- `docs/DECISIONS.md`: why
-
-An older, larger design was cut down to this one (SPEC §11). Don't bring its features back.
+Atelier is a local, MIT-licensed design workspace for one project folder. Agents create distinct HTML/CSS and inline SVG mockups. The owner collects references, directs rounds, annotates and combines picks, and iterates a design system with one agent. Read these before writing code.
+- `docs/SPEC.md` (v3) describes the product and six MCP tools.
+- `docs/PLAN.md` covers validation.
+- `docs/DECISIONS.md` records the corrected scope and earlier history.
 
 ## Ground rules
-1. **Minimal first (V-1).**
+1. **Keep the review loop focused.**
    - Don't add a feature, option, flag, file or dependency the spec doesn't ask for.
    - If something seems missing, ask the owner. Don't build it on a hunch.
 2. **The spec is the source of truth.** If you must deviate, update `docs/SPEC.md` and `docs/DECISIONS.md` in the same change. "(owner)" decisions need the owner's approval.
-3. **Follow `docs/PLAN.md` in order.** No M1 code before the M0 spike reports exist in `docs/spikes/`.
+3. **Validate the loop in `docs/PLAN.md`.** Historical spike reports live in `docs/spikes/`.
 4. **Honest reporting.** Only say a check passed if you ran it. End each session with: **Changed / Checks run / Not working or not tested / Decisions made.**
 5. **Licences: clean room.**
    - Never copy code from AGPL projects (Doop, Straye, Stagewise) or PolyForm projects (Agentation). Reading them for ideas is fine.
@@ -37,7 +35,7 @@ An older, larger design was cut down to this one (SPEC §11). Don't bring its fe
   - `FileSystem.watch` needs `recursive: true`, and its events can reorder
 - **The MCP bridge's stdout carries protocol only.** Effect's default logger writes to stdout, so replace it with a stderr logger in the bridge.
 - **Atelier never writes design files** (frames, system files, assets). It writes only:
-  - `comments.json`
+  - `comments.json` and `rounds.json`
   - dropped references and URL captures
   - `design/.atelier/`
   - the starter files on init

@@ -1,13 +1,15 @@
 // Screenshots for `view` (SPEC §5): one headless system Chrome (playwright-core, channel "chrome"), launched on first use.
 import { Context, Effect, Layer, Schema } from "effect"
-import { type Browser, chromium } from "playwright-core"
+import { type Browser, chromium, type Response } from "playwright-core"
 import type { LinkFacts } from "../shared/contract.ts"
+import { GIF_PREVIEW } from "./gif.ts"
 import { LINK_FACTS_SCRIPT } from "./linkFacts.ts"
 
 export class CaptureError extends Schema.TaggedError<CaptureError>()("CaptureError", {
   message: Schema.String,
 }) {}
 
+export const MAX_DROP_BYTES = 300_000_000
 export const MAX_WIDTH = 1440
 export const MAX_HEIGHT = 6000
 
@@ -21,13 +23,29 @@ export interface Shot {
   /** Full page (capped at MAX_HEIGHT) instead of the first viewport. */
   readonly full: boolean
   /** Show `url` as media in a blank page and screenshot just that element (references). */
-  readonly media?: "img" | "video" | undefined
+  readonly media?: "img" | "gif" | "video" | undefined
 }
 
 const message = (e: unknown) =>
   (e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "unknown error"
 
+export const imageFormats = ["gif", "png", "jpg", "webp", "avif"] as const
+type ImageFormat = (typeof imageFormats)[number]
+
+/** Use the actual navigation response, including extensionless image URLs and redirects. */
+export const originalImage = async (response: Response) => {
+  const mime = response.headers()["content-type"]?.split(";")[0]?.trim().toLowerCase()
+  const format = imageFormats.find((ext) => mime === `image/${ext === "jpg" ? "jpeg" : ext}`)
+  if (!format) return
+  if (Number(response.headers()["content-length"]) > MAX_DROP_BYTES)
+    throw new Error("Image exceeds 300 MB")
+  const bytes = await response.body()
+  if (bytes.length > MAX_DROP_BYTES) throw new Error("Image exceeds 300 MB")
+  return { format, bytes }
+}
+
 export interface LinkShot {
+  readonly original?: { format: ImageFormat; bytes: Uint8Array } | undefined
   readonly png: Uint8Array
   readonly facts: LinkFacts
 }
@@ -69,6 +87,11 @@ export class Capture extends Context.Service<
             })
             try {
               const page = await context.newPage()
+              if (shot.media === "gif") {
+                const response = await page.goto(shot.url, { waitUntil: "load", timeout: 20_000 })
+                if (!response?.ok()) throw new Error("Cannot open local GIF")
+                return Buffer.from(await page.evaluate<string>(GIF_PREVIEW), "base64")
+              }
               if (shot.media) {
                 const tag =
                   shot.media === "img"
@@ -136,7 +159,9 @@ export class Capture extends Context.Service<
             })
             try {
               const page = await context.newPage()
-              await page.goto(url, { waitUntil: "load", timeout: 30_000 })
+              const response = await page.goto(url, { waitUntil: "load", timeout: 30_000 })
+              if (!response?.ok()) throw new Error(`HTTP ${response?.status() ?? "error"}`)
+              const original = await originalImage(response)
               await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined)
               await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined)
               await page.waitForTimeout(500)
@@ -153,7 +178,7 @@ export class Capture extends Context.Service<
                   height: Math.max(200, Math.min(height, MAX_HEIGHT)),
                 },
               })
-              return { png: new Uint8Array(png), facts }
+              return { png: new Uint8Array(png), facts, original }
             } finally {
               await context.close()
             }

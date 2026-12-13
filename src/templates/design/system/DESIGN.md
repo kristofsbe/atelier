@@ -1,6 +1,6 @@
 # DESIGN.md
 
-> **Neutral starter.** Nothing here comes from a reference yet. Replace every section from the references (`guide` topic `design-system`), and keep Values in sync with `theme.css`.
+> **Neutral starter.** Nothing here comes from a reference yet. Queued systems have their own edition folders. See `guide` topic `design-system`.
 
 ## Feels
 Plain, calm and readable: black ink on near-white, one sans-serif, lots of room.
@@ -21,8 +21,8 @@ Plain, calm and readable: black ink on near-white, one sans-serif, lots of room.
 | surface | `--card`, `--muted` | `oklch(1 0 0)`, `oklch(0.96 0 0)` |
 | accent | `--primary` | `oklch(0.21 0 0)` (no colour accent yet) |
 | line | `--border` | `oklch(0.91 0 0)` |
-| display | `--font-display` | Inter 600 |
-| body | `--font-sans` | Inter 400 / 500 |
+| display | `--font-display` | System sans 600 |
+| body | `--font-sans` | System sans 400 / 500 |
 | type scale | `--text-display` · `h1` · `h2` · `h3` · `lead` · base | 72 · 48 · 32 · 22 · 20 · 16 px |
 | radius | `--radius` | 10 px |
 | page width | `--container-page` | 1152 px |

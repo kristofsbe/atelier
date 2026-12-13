@@ -110,6 +110,9 @@ export const position = () => ({ x: cam.x, y: cam.y })
 /** Zooms by `factor` keeping the point under (px, py) in viewport coordinates still. */
 export const zoomAt = (px: number, py: number, factor: number) => {
   const z = clampZoom(cam.z * factor)
+  const origin = viewport?.getBoundingClientRect()
+  px -= origin?.left ?? 0
+  py -= origin?.top ?? 0
   const wx = (px - cam.x) / cam.z
   const wy = (py - cam.y) / cam.z
   cam.x = px - wx * z
@@ -152,9 +155,10 @@ export const focus = (r: Rect, pad = 40, top = 0) => {
 /** An element's box in world coordinates (the viewport sits at the page origin). */
 export const rectOf = (el: Element): Rect => {
   const r = el.getBoundingClientRect()
+  const origin = viewport?.getBoundingClientRect()
   return {
-    x: (r.left - cam.x) / cam.z,
-    y: (r.top - cam.y) / cam.z,
+    x: (r.left - (origin?.left ?? 0) - cam.x) / cam.z,
+    y: (r.top - (origin?.top ?? 0) - cam.y) / cam.z,
     w: r.width / cam.z,
     h: r.height / cam.z,
   }

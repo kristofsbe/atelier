@@ -12,7 +12,7 @@ import { findProjectRoot } from "../project/discover.ts"
 import { templatesDir } from "../root.ts"
 import { runningServer } from "../server/main.ts"
 import { eventsFile, logDir, logLine } from "../server/SessionLog.ts"
-import { Routes } from "../shared/contract.ts"
+import { Routes, WorkAction } from "../shared/contract.ts"
 import {
   CommentStatusFilter,
   GuideTopic,
@@ -42,7 +42,7 @@ export const GuideTool = Tool.make("guide", {
 
 export const OverviewTool = Tool.make("overview", {
   description:
-    "The Atelier project at a glance: boards and frames (agent, size, title, last change, 'uses vh?'), references, design system files and any Tailwind compile error.",
+    "The Atelier project at a glance: brief, rounds, queue, choices, boards and frames (agent, size, title, last change, 'uses vh?'), references, design system files and any Tailwind compile error.",
   parameters: Schema.Struct({ project }),
   success: Schema.String,
   failure: AtelierError,
@@ -51,7 +51,7 @@ export const OverviewTool = Tool.make("overview", {
 
 export const ViewTool = Tool.make("view", {
   description:
-    "A PNG of a frame, system page or reference, rendered like the canvas shows it (path relative to design/, e.g. boards/01-home/opus.html). Use selector (e.g. [data-name=hero]) to see one section at readable size.",
+    "A PNG of a frame, system page or reference, rendered like the canvas shows it (path relative to design/, e.g. boards/01-home/opus.html). GIFs show up to four frames in reading order. Use selector (e.g. [data-name=hero]) to see one section at readable size.",
   parameters: Schema.Struct({
     path: Schema.String.annotate({
       description: "Path relative to design/, e.g. boards/01-home/opus.html",
@@ -71,7 +71,7 @@ export const ViewTool = Tool.make("view", {
 
 export const CommentsTool = Tool.make("comments", {
   description:
-    "Start each turn with this. Returns the owner's current selection on the canvas first (path, selector, data-name, outerHTML and a cropped PNG), then the comment threads (id, anchor, the element's HTML when commented, messages). status: open (default), resolved or all. path: only threads on that file.",
+    "Check for new feedback before finishing. Returns the owner's current selection on the canvas first (path, selector, data-name, outerHTML and a cropped PNG), then the comment threads (id, anchor, the element's HTML when commented, messages). status: open (default), resolved or all. path: only threads on that file.",
   parameters: Schema.Struct({
     status: Schema.optional(CommentStatusFilter),
     path: Schema.optional(Schema.String).annotate({
@@ -86,7 +86,7 @@ export const CommentsTool = Tool.make("comments", {
 
 export const ReplyTool = Tool.make("reply", {
   description:
-    "Reply to a comment thread after you fixed what it asks, and resolve it in the same call with resolve: true. agent is your agent label (e.g. opus).",
+    "Reply to a comment thread after you fixed what it asks, and set resolve: true only if the owner asked you to resolve it. agent is your agent label (e.g. opus).",
   parameters: Schema.Struct({
     agent: Schema.String.annotate({ description: "Your agent label, e.g. opus" }),
     id: Schema.String.annotate({ description: "Thread id (e.g. c-1a2b3c4d) or its pin number" }),
@@ -99,7 +99,23 @@ export const ReplyTool = Tool.make("reply", {
   dependencies: [McpSchema.McpRequestContext],
 })
 
-export const AtelierTools = Toolkit.make(GuideTool, OverviewTool, ViewTool, CommentsTool, ReplyTool)
+export const WorkTool = Tool.make("work", {
+  description:
+    "Claim a queued Atelier assignment before writing. Supply action claim, round number, unique agent label and optional job ID. Returns the brief, exact outputs and history. After verifying with view, use action finish with the same round, job and agent.",
+  parameters: Schema.Struct({ ...WorkAction.fields, project }),
+  success: Schema.String,
+  failure: AtelierError,
+  dependencies: [McpSchema.McpRequestContext],
+})
+
+export const AtelierTools = Toolkit.make(
+  WorkTool,
+  GuideTool,
+  OverviewTool,
+  ViewTool,
+  CommentsTool,
+  ReplyTool,
+)
 
 /** When no server answers, the bridge writes the failure to the session log itself (if it found the project). */
 const logDirect = (
@@ -201,6 +217,8 @@ const Handlers = AtelierTools.toLayer(
     const png = (r: { png?: string | undefined }) =>
       new Uint8Array(Buffer.from(r.png ?? "", "base64"))
     return {
+      work: ({ project, ...input }) =>
+        run(project, { tool: "work", ...input }).pipe(Effect.map((r) => r.text)),
       guide: ({ topic, project }) =>
         run(project, topic === undefined ? { tool: "guide" } : { tool: "guide", topic }).pipe(
           Effect.map((r) => r.text),
@@ -241,7 +259,7 @@ const startGuide = (() => {
 
 export const BridgeLive = McpServer.layerStdio({
   name: "atelier",
-  version: "0.2.0",
+  version: "0.3.0",
   instructions: startGuide,
   protocols: [
     McpProtocol.v2025_11_25,

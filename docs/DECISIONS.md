@@ -1,6 +1,22 @@
-# Decisions (v2.1)
+# Decisions · v3
 
-Entries marked "(owner)" need the owner's approval to change. The earlier design's decisions (D-1 to D-33) are not kept in the repo; SPEC §11 maps what was kept and what was cut.
+The owner's corrected brief supersedes the v2 scope limits in V-1, V-4, V-7 and V-9. The original log below records the starting point. The following decisions take precedence for rounds.
+
+| Decision | Reason |
+|---|---|
+| Direct the design process from a small sidebar over the live canvas. | The owner needs to start from a brief and references, critique alternatives and synthesize a system. A blank board and filename convention hid those steps. |
+| Keep the queue, choices and round snapshots in versioned `rounds.json`. Keep existing threads in `comments.json`. | Old projects require no migration. Every worker sees earlier decisions and resolved discussion. The existing session log is private runtime evidence and may be deleted. |
+| Provide a coordinator instruction and one MCP work operation with claim and finish. | Workers can use different providers concurrently in one checkout. Only a client can claim a job. No provider credentials or command execution enter the canvas. A label coordinates collaborators without authenticating individual workers. |
+| Compare one active row by default and let the owner expand to all boards. | In a disposable Fieldwork run the canvas log measured starter pages at 2,758 and 3,662 px tall in an 860 × 700 panel. Fitting the entire project obscures the actual work. |
+| Assign standalone HTML with embedded CSS to new mockups. Preserve injected Tailwind on free-form files. | A baseline fixture session logged a single full CSS build at version 1 and served the board with that shared link. Later theme changes would restyle the evidence for earlier choices. The workflow test compares earlier PNGs after a theme change. |
+| Allocate a complete four-file system edition per synthesis or revision, with one writer. | Components and specimen share real tokens without competing edits. Keeping the earlier directory preserves old page and selector anchors. Shared assets still need stable filenames. |
+| A pick and a positive reaction have distinct meanings. | A reviewer can like several alternatives while keeping only one specific detail. A round retains its original choices even as live choices change. |
+| Use local starter fonts and keep HTTPS captures explicit. | A fresh project can be opened offline. Existing projects keep their own stylesheets. |
+| Keep original raster responses alongside the PNG for linked images. | The original preserves GIF motion even for links without a file extension. Agents see a sequence of frames in one PNG. |
+| Select the enclosing element with Parent. | The portfolio trial required picking an entire wordmark when the first click hit a nested span. The session log shows the selection moving up to the named heading. |
+| Include the project path in copied tool instructions and use the overview already returned by a claim. | The trial ran in a separate temporary project. Both workers requested an overview before receiving the same information again in their claims. |
+
+## Historical v2.1 decisions
 
 | # | Decision | Why |
 |---|---|---|

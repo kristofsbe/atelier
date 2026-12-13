@@ -6,13 +6,14 @@ import { Context, Effect, FileSystem, Layer, PubSub, Queue, Ref, Schema, Stream 
 import { writeAtomic } from "../project/atomic.ts"
 import { DESIGN_DIR } from "../project/paths.ts"
 import { type LinkCapture, LinkFacts } from "../shared/contract.ts"
-import { Capture } from "./Capture.ts"
+import { Capture, imageFormats } from "./Capture.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
 
 const Stored = Schema.Struct({
   url: Schema.String,
   status: Schema.Literals(["ok", "failed"]),
+  format: Schema.optional(Schema.Literals(imageFormats)),
   facts: Schema.optional(LinkFacts),
   error: Schema.optional(Schema.String),
 })
@@ -62,7 +63,14 @@ export class LinkCaptures extends Context.Service<
       const pngRel = (p: string) => `.atelier/captures/${captureName(p)}.png`
       const fromStored = (p: string, s: Stored): LinkCapture =>
         s.status === "ok"
-          ? { status: "ok", png: pngRel(p), ...(s.facts ? { facts: s.facts } : {}) }
+          ? {
+              status: "ok",
+              png: pngRel(p),
+              ...(s.format
+                ? { original: `.atelier/captures/${captureName(p)}.source.${s.format}` }
+                : {}),
+              ...(s.facts ? { facts: s.facts } : {}),
+            }
           : { status: "failed", ...(s.error ? { error: s.error } : {}) }
 
       const set = (p: string, entry: Entry | undefined) =>
@@ -101,8 +109,28 @@ export class LinkCaptures extends Context.Service<
         const name = captureName(link.path)
         let stored: Stored
         if (result._tag === "Success") {
-          yield* fs.writeFile(path.join(dir, `${name}.png`), result.success.png).pipe(Effect.ignore)
-          stored = { url: link.url, status: "ok", facts: result.success.facts }
+          const { original, png, facts } = result.success
+          const saved = yield* Effect.gen(function* () {
+            if (original)
+              yield* writeAtomic(
+                path.join(dir, `${name}.source.${original.format}`),
+                original.bytes,
+              )
+            yield* writeAtomic(path.join(dir, `${name}.png`), png)
+          }).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.result)
+          stored =
+            saved._tag === "Success"
+              ? {
+                  url: link.url,
+                  status: "ok",
+                  // Chrome's image viewer has its own background and fonts.
+                  ...(original ? { format: original.format } : { facts }),
+                }
+              : {
+                  url: link.url,
+                  status: "failed",
+                  error: "Could not save the capture. Check design/.atelier/captures permissions.",
+                }
         } else {
           stored = { url: link.url, status: "failed", error: result.failure.message }
         }

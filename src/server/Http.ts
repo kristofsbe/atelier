@@ -2,7 +2,7 @@
 // SSE, frame-state, health and the tool API. One catch-all route so every request passes the same checks.
 
 import path from "node:path"
-import { Effect, FileSystem, type Layer, Schema, Stream } from "effect"
+import { Effect, FileSystem, type Layer, Schema, Semaphore, Stream } from "effect"
 import { Sse } from "effect/encoding"
 import { HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { ToolRequest } from "../mcp/protocol.ts"
@@ -17,8 +17,11 @@ import {
   OwnerReply,
   Routes,
   SelectionBody,
+  StudioAction,
   ThreadStatus,
 } from "../shared/contract.ts"
+import { outputs } from "../shared/rounds.ts"
+import { MAX_DROP_BYTES } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
 import { injectStylesheet } from "./inject.ts"
 import { renderMarkdownPage } from "./markdown.ts"
@@ -26,6 +29,7 @@ import { ProjectRoot } from "./ProjectRoot.ts"
 import { ProjectState } from "./ProjectState.ts"
 import { ServerConfig } from "./ServerConfig.ts"
 import { SessionLog } from "./SessionLog.ts"
+import { StudioStore } from "./Studio.ts"
 import { bearerAllowed, designHeaders, hostAllowed, originAllowed } from "./security.ts"
 import { Tools } from "./Tools.ts"
 
@@ -53,8 +57,6 @@ const MIME: Record<string, string> = {
 }
 const mimeOf = (file: string) =>
   MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream"
-
-export const MAX_DROP_BYTES = 300_000_000
 
 /** A dropped file's name, made safe: no folders, no leading dots, no control characters. */
 export const safeFileName = (raw: string) => {
@@ -98,6 +100,8 @@ export const HttpLive = HttpRouter.use((router) =>
     const fs = yield* FileSystem.FileSystem
     const root = yield* ProjectRoot
     const state = yield* ProjectState
+    const studio = yield* StudioStore
+    const uploads = yield* Semaphore.make(1)
     const tools = yield* Tools
     const comments = yield* Comments
     const log = yield* SessionLog
@@ -122,7 +126,13 @@ export const HttpLive = HttpRouter.use((router) =>
         if (!file) return textError(404, `Not found in design/: ${rel}`)
         if (file.toLowerCase().endsWith(".html")) {
           const html = yield* fs.readFileString(file)
-          const { styles } = yield* state.current
+          const { styles, studio } = yield* state.current
+          // New artwork owns its CSS. Legacy boards keep automatic Tailwind injection.
+          if (studio?.rounds.some((r) => outputs(r).includes(normalizeDesignPath(rel) ?? "")))
+            return HttpServerResponse.text(html, {
+              contentType: MIME[".html"],
+              headers: designHeaders,
+            })
           return HttpServerResponse.text(injectStylesheet(html, styles.version), {
             contentType: MIME[".html"],
             headers: designHeaders,
@@ -204,15 +214,22 @@ export const HttpLive = HttpRouter.use((router) =>
       })
 
     const saveReference = (name: string, bytes: Uint8Array) =>
-      Effect.gen(function* () {
-        yield* fs.makeDirectory(path.join(design, "references"), { recursive: true })
-        const rel = yield* freeReferencePath(name)
-        yield* writeAtomic(path.join(design, rel), bytes).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-        )
-        yield* state.refresh
-        return rel
-      })
+      uploads.withPermit(
+        Effect.gen(function* () {
+          yield* fs.makeDirectory(path.join(design, "references"), { recursive: true })
+          if (
+            (yield* fs.realPath(path.join(design, "references"))) !==
+            path.join(design, "references")
+          )
+            return yield* Effect.fail(new Error("Cannot upload through a symlink."))
+          const rel = yield* freeReferencePath(name)
+          yield* writeAtomic(path.join(design, rel), bytes).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+          )
+          yield* state.refresh
+          return rel
+        }),
+      )
 
     const commentResult = <E extends { message: string }>(effect: Effect.Effect<unknown, E>) =>
       effect.pipe(
@@ -266,6 +283,11 @@ export const HttpLive = HttpRouter.use((router) =>
           p !== Routes.tool
         ) {
           return jsonError(403, "Origin not allowed")
+        }
+        if (method === "POST" && p === Routes.studio) {
+          const body = yield* decodeJson(request, StudioAction)
+          if (body._tag === "None") return jsonError(400, "Invalid studio action.")
+          return yield* commentResult(studio.change(body.value, yield* state.current))
         }
         if (method === "POST" && p === Routes.selection) {
           const body = yield* decodeJson(request, SelectionBody)

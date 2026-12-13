@@ -44,7 +44,7 @@ export const FrameView = ({ frame, name }: { frame: Frame; name: string }) => {
     [doc],
   )
   return (
-    <div className="item">
+    <div className="item" data-path={frame.path}>
       <Label
         name={name}
         title={frame.title}

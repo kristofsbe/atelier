@@ -1,26 +1,18 @@
 # Atelier
 
-Compare homepage drafts on one local canvas. Point at the exact headline, photo or button you want changed and leave a pin. Your coding agent edits the HTML and CSS in `design/`. You see each save alongside the other drafts.
+A local design workspace for exploring alternatives with AI agents. Collect references, compare mockups side by side, and pick a layout from one version and a detail from another. Give those choices to one agent to build a design system. You can keep commenting and revising it on the same canvas.
 
-![A phone headline gets a comment. The desktop and phone layouts update, the agent replies and the reviewer resolves the pin.](docs/images/redesign.gif)
+![Opus and Astra mockups of a fictional engineer’s homepage. The wordmark on the left and contact button on the right are picked.](docs/images/rounds/portfolio.png)
 
-[Open the review at full size](docs/images/review.png) · [See the whole canvas](docs/images/canvas-overview.png)
+**One brief, two agents.** Opus explored a type-led portfolio. Astra drew a transit map. On the canvas, we picked the serif wordmark on the left and the “Work with me” button on the right. Opus then used both picks and their notes to build a single design system.
 
-The demo shows a fictional portfolio on the live canvas. The two HTML files were edited directly. A local MCP client read the comment and posted the reply. Zooms and captions were added afterwards.
+[See the combined homepage](docs/images/rounds/portfolio-system.png) · [Inspect the button states](docs/images/rounds/portfolio-components.png)
 
-## Try one decision
+Atelier runs locally. Your AI tools run the agents. Send one instruction to a coordinator in T3 Code, or copy a job to each provider yourself. The agents share a project folder and can see each other’s work, including feedback on earlier versions.
 
-**Personal site** — Should the work or the bio come first? Compare both with the same copy, then check the stronger layout at phone width.
+## Start locally
 
-**Company site** — Should the first screen explain the service or ask for a quote? In this trial, the revised draft combined the bindery’s 50–500 copy range with the three details needed for a quote.
-
-![Two drafts for a fictional bindery, one leading with a quote request and one with the 50–500 copy range](docs/images/company.png)
-
-Use Atelier to choose layout, copy and visual direction. Once you know what to build, switch to the site’s development server. Scripts are blocked in frames. Test navigation, forms and responsive behaviour in the implementation.
-
-## First run
-
-The target is macOS with Node.js 24+, pnpm 12 and Google Chrome. From the Atelier checkout, build once and start in a disposable folder.
+Use Node.js 24+, pnpm 12 and Google Chrome. From the Atelier checkout, build once and start in a disposable project.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -32,79 +24,51 @@ pwd
 "$ATELIER"
 ```
 
-Open the printed URL in a browser or T3 Code’s browser panel. Leave the terminal running. **The Boards area starts empty.** Each HTML file under `design/boards/<board>/` becomes a frame.
+Open the printed loopback address in a browser or T3 Code panel. Keep that terminal running. For real work, run the same CLI in your project folder. Existing projects keep their boards, shared theme, assets and threads.
 
-<details>
-<summary>Try a frame without setting up an agent</summary>
+In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools**. Use the absolute CLI path printed by `echo` as the command and `mcp` as its only argument. Keep the checkout in place for templates. Restart the MCP connection after upgrading so the client sees the new `work` tool. All agents need file access to the **same project checkout**.
 
-Open another terminal in the folder printed by `pwd`.
+## Go from a brief to a system
 
-```sh
-mkdir -p design/boards/01-home
-cat > design/boards/01-home/ink.html <<'HTML'
-<!doctype html>
-<html lang="en"><head>
-<meta name="atelier:size" content="1440x900">
-<title>Work first</title></head>
-<body class="p-16">
-  <h1 class="text-display" data-name="headline">Transit maps for print.</h1>
-  <p class="mt-6 text-lead">I draw cities for guidebooks and posters.</p>
-</body></html>
-HTML
-```
+1. **Brief** — describe the project, audience and constraints. Save the brief or queue it with your first round. Upload or drop files, paste an image or GIF, or paste an HTTPS URL outside a text field. You can also enter a URL and click **Capture**. Websites get a screenshot and a font and colour summary. GIFs play on the canvas. Agents see up to four frames together. Add a screenshot if a site blocks Chrome. Click a reference to leave feedback.
+2. **Plan first round** — choose one to four directions, edit the suggestions, and click **Queue round**. Atelier assigns distinct destinations. Click **Copy coordinator instruction** and paste it into T3 in the project folder. Alternatively, use **Copy job** for individual threads to choose a specific provider for each direction. You can run them in parallel.
+3. **Rounds** — watch saves arrive. **Queued** means available. **Claimed** means an MCP worker reserved the job. **Finished** means it reported completion and the files exist. Atelier runs no model or shell command itself. If a worker stops, stop its thread first, then **Release claim** and copy the job again. Existing files stay in place.
+4. **Review** — click an element, or click a frame label to select everything. If you clicked a letter or an icon, **↑ Parent** steps out to the enclosing element. **Like** and **Dislike** give direction. **Pick** tells the next agent what to combine. Use **Comment** for a precise note. Open choices or threads from Review to jump back. Resolved threads stay available to agents.
+5. **Next round** — specify what to change. Every worker receives the saved choices, earlier briefs, all threads and paths to earlier work. Use the round selector to revisit any version.
+6. **Create system** — after picking at least one frame or element, queue the system and paste its single instruction into T3. The worker produces semantic tokens, type, spacing, reusable components and states, a specimen and written usage and source notes. Annotate the resulting pages, then **Revise system** for another edition.
 
-Press **3** and double-click the frame. Click the heading, press **C**, type a change and press **Enter**. Edit the heading in the file and save. Click the pin to read the original request.
+### Follow a design through four rounds
 
-</details>
+[Brief](docs/images/rounds/brief.png) → [Two directions](docs/images/rounds/compare.png) → [Mixed picks](docs/images/rounds/review.png) → [Combined design](docs/images/rounds/combined.png) → [System](docs/images/rounds/system.png) → [Revised accent](docs/images/rounds/revision.png)
 
-## Work with an agent
+![Fieldwork specimen and component states shown side by side](docs/images/rounds/system.png)
 
-In T3 Code’s **Settings → Tools**, add a stdio MCP server named `atelier`. The command is the absolute CLI path printed by `echo` above. Set the single argument to `mcp`. Keep the checkout in place for the guides and templates.
+Fieldwork is a walking journal used in the automated test. It uses fixed artwork so we can verify that later edits leave previous rounds intact. The portfolio screenshots above come from a separate trial with live agents using a local stdio MCP client.
 
-1. **Collect the brief.** Drop screenshots and a Markdown note onto the canvas. They go into `design/references/`. Put approved artwork in `design/assets/`.
-2. **Ask for drafts.** Start one agent in the project folder. Multiple agents need distinct filenames in the same checkout.
-
-   > Call Atelier’s `guide`, then `overview`. Read the brief and `design/system/DESIGN.md`. In `design/boards/01-home/`, write `ink.html` with the project first and `ink-v2.html` with the bio first. Keep the copy identical. Name the headline with `data-name="headline"`. Check each hero with `view`. Leave the site code alone.
-
-3. **Pin a change.** Press **3** for Boards. Click an element, press **C**, type and press **Enter**. Posting a pin doesn’t start an agent. Ask it to call `comments`, make the edit, verify with `view` and `reply`. A selected element gives it a crop when available. Threads keep the original HTML snapshot.
-4. **Check phone width.** Request `ink-mobile.html` with `<meta name="atelier:size" content="402x874">`. It’s a separate file. Ask for edits on both sizes and check the first screen with `view` using `full: false`.
-5. **Hand off the choice.** Click the winning labels to copy their paths. Give the implementer both frames, the approved assets, `design/system/theme.css` and `design/system/DESIGN.md`. Record the chosen styles and any open questions in the design system. Opening HTML from disk misses the stylesheet Atelier injects.
-
-Stop with **Ctrl+C**. For real work, run the same CLI in each site’s own folder. The bridge discovers `design/atelier.json` in the current folder or a parent. Pass the absolute project folder as `project` if needed.
-
-## Canvas shortcuts
+## Inspect and hand off
 
 | Input | Action |
 |---|---|
-| `1` / `2` / `3` | References / Design system / Boards |
-| `F` / double-click a frame | Fit everything / focus one frame |
 | Scroll or Space + drag | Pan |
 | Pinch or ⌘ + scroll | Zoom at the pointer |
-| Click an element or reference, then `C` | Start a comment |
-| Enter / Shift + Enter / Esc | Send / new line / close or clear |
-| `R` | Show or hide resolved pins |
+| Double-click a frame | Read at frame width |
+| F or All | Fit the whole project |
+| 1 / 2 / 3 | References / system / boards |
+| Click a frame label / Shift-click it | Select the frame / copy its path |
+| C or Enter with a selection | Start a thread |
+| Enter / Shift + Enter / Esc | Send / new line / close |
+| R | Toggle resolved pins |
 
-## How it works
+Mockups are scriptless HTML and CSS with optional inline SVG. Give the implementer the selected board files and one complete `design/system/round-…/` directory. Each edition contains `theme.css`, `DESIGN.md`, `specimen.html` and `components.html`. Existing unassigned boards still use the shared Tailwind v4 and Basecoat build. Test real interaction in the implementation.
 
-```mermaid
-flowchart LR
-  A[Agent] -->|writes HTML and CSS| D[design folder]
-  A <-->|stdio| B[atelier mcp]
-  B <-->|tool calls| S[Local Atelier server]
-  D -->|file changes| S
-  S -->|comments and drops| D
-  S <-->|live updates and feedback| C[Browser canvas]
-  S <-->|screenshots| H[Headless Chrome]
-```
+## Storage and privacy
 
-One server per project compiles Tailwind v4 and Basecoat before sending updates to the React canvas. Frames grow to fit, so avoid `vh` heights. Tool paths start inside `design/`.
+Everything lives in `design/`. Back up the entire folder, including `rounds.json`, `comments.json`, references and assets. Each round uses fresh files. Manually editing or deleting old files or shared assets changes what can be reviewed. Use version control for recovery.
 
-**Privacy.** The server binds to `127.0.0.1`, checks the host, validates the origin on canvas writes and authenticates the bridge. For local-only assets, remove the Google Fonts import from `design/system/theme.css` before opening the canvas and avoid remote images and HTTPS link captures. Connected agents can receive screenshots and comments.
-
-**Git.** `design/.atelier/` ignores itself. It holds runtime state and a session log with tool results, snapshots and PNGs. Check references, assets and `design/comments.json` before committing.
+Atelier listens on loopback, checks Host and Origin, and authenticates the bridge. The git-ignored `.atelier/` directory contains runtime credentials, captures and detailed session logs including tool results, snapshots and PNGs. Keep it private. Connected agents can receive project material. HTTPS capture visits the site in a fresh Chrome context. Remote resources in your files can also make network requests. New starters use local fonts. Stop the server with Ctrl+C.
 
 ## Development
 
-`pnpm test` builds the canvas and runs Vitest, including a temporary project outside the checkout, the stdio bridge and a Chrome comment round trip. Run `pnpm lint`, `pnpm typecheck` and `pnpm build` before submitting changes.
+Run `pnpm typecheck`, `pnpm lint`, `pnpm build` and `pnpm test`. The suite runs real Chrome and stdio bridges in temporary projects. To reproduce the Fieldwork screenshots, run `ATELIER_MEDIA="$(mktemp -d)"` and then `ATELIER_MEDIA="$ATELIER_MEDIA" pnpm test`. The output is in `$ATELIER_MEDIA`.
 
-[Design spec](docs/SPEC.md) · [Decisions](docs/DECISIONS.md) · [Plan](docs/PLAN.md) · [Contributing rules](AGENTS.md) · [MIT licence](LICENSE)
+[Spec](docs/SPEC.md) · [Decisions](docs/DECISIONS.md) · [Validation](docs/PLAN.md) · [Contributing](AGENTS.md) · [MIT](LICENSE)

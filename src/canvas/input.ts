@@ -74,7 +74,13 @@ const isEditable = (target: EventTarget | null) =>
   (target.isContentEditable || target.localName === "textarea" || target.localName === "input")
 
 const onKeyDown = (e: KeyboardEvent) => {
-  if (isEditable(e.target)) return
+  if (
+    isEditable(e.target) ||
+    (e.target instanceof HTMLElement &&
+      (e.target.localName === "select" ||
+        (e.target.closest("button") && ["Enter", " "].includes(e.key))))
+  )
+    return
   if (e.key === " ") {
     e.preventDefault()
     if (!spaceDown) setSpace(true)
