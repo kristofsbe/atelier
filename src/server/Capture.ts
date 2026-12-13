@@ -89,7 +89,11 @@ export class Capture extends Context.Service<
                   await page.locator(shot.media).screenshot({ timeout: 10_000 }),
                 )
               }
-              await page.goto(shot.url, { waitUntil: "load", timeout: 20_000 })
+              const response = await page.goto(shot.url, { waitUntil: "load", timeout: 20_000 })
+              if (!response?.ok())
+                throw new Error(
+                  `HTTP ${response?.status() ?? "error"} loading the design. Call overview to check the path.`,
+                )
               await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined)
               if (shot.selector) {
                 const target = page.locator(shot.selector).first()

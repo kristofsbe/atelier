@@ -93,6 +93,10 @@ One infinite canvas, auto-arranged into three zones from left to right. You can'
 └───────────────────────┘ └─────────────────────────┘ └─────────────────────────────────────────┘
 ```
 
+While Boards is empty, the canvas suggests a first frame path. When the first frame arrives, a temporary hint explains how to find it. The camera stays where the reviewer left it.
+
+[References and design system](images/references-system.png) · [Multiple boards](images/boards-view.png) · [Comment thread](images/comments-workflow.png)
+
 ### References zone
 - One group per subfolder of `references/`, plus "Loose" for files at the top level. Items are laid out as masonry.
 - **Images** (png, jpg, webp, avif, svg) show as they are, and **GIFs** animate. SVGs are shown with `<img>`, so their scripts never run.
@@ -149,7 +153,8 @@ There's no toolbar.
 The camera position is saved in `localStorage`. T3's panel can be maximized for a bigger view.
 
 ### Comments
-- **Pins:** a comment shows as a numbered pin just outside its target's top-left corner. Click a pin to see the thread; the card opens beside the pin so the target stays visible.
+- **Pins:** a comment shows as a numbered pin just outside its target's top-left corner. Click a pin to see the thread; the card opens beside the pin. The camera pans just enough to reveal a clipped composer or thread on open and as it grows.
+- **Live selection:** After a frame swap, resolve the selector in the new document and refresh the outline and MCP selection. Keep the comment draft and saved snapshots intact.
 - **Replying:** the human can reply in the thread, and agents reply through MCP.
 - **Resolved threads** are hidden behind the `R` key.
 - **Element anchors** (frames and system pages) store:
@@ -290,7 +295,7 @@ The camera position is saved in `localStorage`. T3's panel can be maximized for 
 ## 7. Using it with T3 Code
 **One-time setup:**
 1. Clone the repo and run `pnpm install && pnpm build`.
-2. Put the CLI on your PATH with `ln -sf "$PWD/dist/cli.js" ~/.local/bin/atelier`. `pnpm link --global` doesn't exist in pnpm 12.
+2. Use the absolute path to `dist/cli.js` or put the CLI on your PATH with `ln -s "$PWD/dist/cli.js" ~/.local/bin/atelier` if that directory exists and the name is free. `pnpm link --global` doesn't exist in pnpm 12.
 3. In T3 → **Settings → Tools**, add a stdio MCP server named `atelier` with command `atelier` and args `["mcp"]`. T3 reads the login shell's PATH. If that fails, use absolute paths. All agents in every project then get the tools.
 
 **Per project:**
@@ -330,7 +335,7 @@ The camera position is saved in `localStorage`. T3's panel can be maximized for 
 | Screenshots | `playwright-core` driving the installed Google Chrome (`channel: "chrome"`), one persistent browser |
 | Canvas app | Vite + React 19 + `@effect/atom-react` (owner preference, V-16). The camera, gestures and frame event forwarding are plain TS outside React state |
 | Markdown | `marked` with raw HTML disabled |
-| Tests | Vitest + `@effect/vitest`. One end-to-end test runs a fixture `design/` folder **outside** the Atelier repo |
+| Tests | Vitest + `@effect/vitest`. `pnpm test` builds the canvas and runs a fixture **outside** the Atelier repo, including a Chrome review across a live save |
 
 Things deliberately not used: parse5 patching, idiomorph, effect/rpc WebSockets, postcss, a database, tldraw or xyflow.
 

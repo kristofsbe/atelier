@@ -1,10 +1,10 @@
 import { useCallback, useState } from "react"
 import type { ElementAnchor, Frame } from "../shared/contract.ts"
+import { designUrl } from "../shared/paths.ts"
 import { postFrameState } from "./frameState.ts"
 import { Label } from "./Label.tsx"
 import { log } from "./log.ts"
 import { Overlay } from "./Overlay.tsx"
-import { designUrl } from "./paths.ts"
 import { boxOf, resolve } from "./selection.ts"
 import { useLiveFrame } from "./useLiveFrame.ts"
 

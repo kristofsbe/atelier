@@ -1,9 +1,9 @@
 import type { Frame, Reference } from "../shared/contract.ts"
+import { fileName, markdownUrl } from "../shared/paths.ts"
 import { DocView } from "./DocView.tsx"
 import { FrameView } from "./FrameView.tsx"
 import { Label } from "./Label.tsx"
 import { Overlay } from "./Overlay.tsx"
-import { fileName, markdownUrl } from "./paths.ts"
 
 const LEADING = new Set(["specimen.html", "components.html"])
 

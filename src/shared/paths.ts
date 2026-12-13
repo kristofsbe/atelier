@@ -1,4 +1,4 @@
-import { Routes } from "../shared/contract.ts"
+import { Routes } from "./contract.ts"
 
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/")
 

@@ -1,115 +1,110 @@
 # Atelier
 
-A minimal, local, Paper-like infinite canvas where AI agents design in plain HTML and CSS inside one project folder.
+Compare homepage drafts on one local canvas. Point at the exact headline, photo or button you want changed and leave a pin. Your coding agent edits the HTML and CSS in `design/`. You see each save alongside the other drafts.
 
-![Atelier canvas showing References, Design system, and Boards side by side](docs/images/canvas-overview.png)
+![A phone headline gets a comment. The desktop and phone layouts update, the agent replies and the reviewer resolves the pin.](docs/images/redesign.gif)
 
-## What it does
+[Open the review at full size](docs/images/review.png) · [See the whole canvas](docs/images/canvas-overview.png)
 
-- **Plain files, live canvas.** Agents write HTML and CSS in `design/` with Tailwind v4 and shadcn-style Basecoat classes. Saves show up live on the canvas with no manual editing UI.
-- **Multiple agents side by side.** Each `.html` file in a board folder becomes a labelled frame (`opus.html`, `gemini.html`, `sol.html`), with desktop and mobile sizes side by side.
-- **Point-and-comment feedback.** Click any element in a frame (or a reference), press `C`, and leave a numbered pin. Agents receive the exact element, its HTML snapshot, and a cropped PNG.
-- **References and link captures.** Drop images, videos, notes, or links onto the canvas (or into `design/references/`). Links are screenshotted with their fonts and colours measured.
-- **Shared design system.** `design/system/theme.css` compiles automatically and updates every open frame in place alongside `specimen.html`, `components.html`, and `DESIGN.md`.
+The demo shows a fictional portfolio on the live canvas. The two HTML files were edited directly. A local MCP client read the comment and posted the reply. Zooms and captions were added afterwards.
 
-![Boards zone with multiple agent directions across home and about pages](docs/images/boards-view.png)
+## Try one decision
 
-## How it works
+**Personal site** — Should the work or the bio come first? Compare both with the same copy, then check the stronger layout at phone width.
 
-Atelier runs one local server per project folder (`atelier`) and a thin stdio MCP bridge (`atelier mcp`) that forwards tool calls from your agents to that server. Agents edit design files directly with their own file tools; Atelier never rewrites your HTML or CSS.
+**Company site** — Should the first screen explain the service or ask for a quote? In this trial, the revised draft combined the bindery’s 50–500 copy range with the three details needed for a quote.
 
-```
-design/
-  atelier.json        project name
-  references/         moodboards, notes, and links (subfolders become groups)
-  system/             theme.css, DESIGN.md, specimen.html, components.html
-  assets/             images used by designs
-  boards/01-home/     one folder per board, one .html file per agent
-  comments.json       comment threads (written by the server)
-  .atelier/           compiled styles.css, server.json, link captures, session log
-```
+![Two drafts for a fictional bindery, one leading with a quote request and one with the 50–500 copy range](docs/images/company.png)
 
-The MCP server exposes 5 tools:
+Use Atelier to choose layout, copy and visual direction. Once you know what to build, switch to the site’s development server. Scripts are blocked in frames. Test navigation, forms and responsive behaviour in the implementation.
 
-| Tool | What it does |
-|---|---|
-| `guide` | Returns Atelier's design rules (`start` or `design-system`). |
-| `overview` | Lists boards, frames, references (with measured link facts), system files, Tailwind errors, and open comment count. |
-| `view` | Renders a PNG of a frame, system page, or reference. Accepts a CSS `selector` (e.g. `[data-name=hero]`) to crop to one section. |
-| `comments` | Returns the currently selected element (selector, HTML, cropped PNG) followed by comment threads. |
-| `reply` | Posts an agent reply to a thread and optionally resolves it. |
+## First run
 
-![Element selection outline, numbered comment pins, and an open comment thread](docs/images/comments-workflow.png)
+The target is macOS with Node.js 24+, pnpm 12 and Google Chrome. From the Atelier checkout, build once and start in a disposable folder.
 
-![References zone with captured links, notes, and moodboard cards next to the design system specimen](docs/images/references-system.png)
-
-## Requirements
-
-- macOS
-- Node >= 24
-- Google Chrome
-
-## Install (once)
-
-```bash
-pnpm install && pnpm build
-ln -sf "$PWD/dist/cli.js" ~/.local/bin/atelier
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+ATELIER="$PWD/dist/cli.js"
+echo "$ATELIER"
+cd "$(mktemp -d)" || exit
+pwd
+"$ATELIER"
 ```
 
-Then in T3 Code → **Settings → Tools**, add a stdio MCP server named `atelier`:
+Open the printed URL in a browser or T3 Code’s browser panel. Leave the terminal running. **The Boards area starts empty.** Each HTML file under `design/boards/<board>/` becomes a frame.
 
-- **Command:** `atelier`
-- **Args:** `mcp`
+<details>
+<summary>Try a frame without setting up an agent</summary>
 
-## Use (per project)
+Open another terminal in the folder printed by `pwd`.
 
-1. In your project folder, run `atelier`. On the first run it creates `design/` with a starter design system, starts the local server, and prints `http://127.0.0.1:<port>`. Keep it running; `Ctrl+C` stops it.
-2. Open that URL in T3 Code's browser panel (maximize the panel for room).
-3. Start your agents in the **same checkout** (not worktrees). Give each one its label and board, and tell it to call the atelier `guide` tool first:
-   > You're `opus`. Design the home page in `design/boards/01-home/opus.html`. Call the atelier `guide` tool first.
-4. **Comment:** click an element in a frame (or a reference), press `C` or `Enter`, type, and press `Enter`. A numbered pin appears; agents read it with `comments` and answer with `reply`. Click a pin to view, reply, or resolve.
-5. **Add references:** drop files or links onto the canvas, or place them in `design/references/` (subfolders become groups). Links are captured in headless Chrome with their fonts and colours measured.
+```sh
+mkdir -p design/boards/01-home
+cat > design/boards/01-home/ink.html <<'HTML'
+<!doctype html>
+<html lang="en"><head>
+<meta name="atelier:size" content="1440x900">
+<title>Work first</title></head>
+<body class="p-16">
+  <h1 class="text-display" data-name="headline">Transit maps for print.</h1>
+  <p class="mt-6 text-lead">I draw cities for guidebooks and posters.</p>
+</body></html>
+HTML
+```
 
-## Keyboard and gestures
+Press **3** and double-click the frame. Click the heading, press **C**, type a change and press **Enter**. Edit the heading in the file and save. Click the pin to read the original request.
 
-There is no toolbar.
+</details>
+
+## Work with an agent
+
+In T3 Code’s **Settings → Tools**, add a stdio MCP server named `atelier`. The command is the absolute CLI path printed by `echo` above. Set the single argument to `mcp`. Keep the checkout in place for the guides and templates.
+
+1. **Collect the brief.** Drop screenshots and a Markdown note onto the canvas. They go into `design/references/`. Put approved artwork in `design/assets/`.
+2. **Ask for drafts.** Start one agent in the project folder. Multiple agents need distinct filenames in the same checkout.
+
+   > Call Atelier’s `guide`, then `overview`. Read the brief and `design/system/DESIGN.md`. In `design/boards/01-home/`, write `ink.html` with the project first and `ink-v2.html` with the bio first. Keep the copy identical. Name the headline with `data-name="headline"`. Check each hero with `view`. Leave the site code alone.
+
+3. **Pin a change.** Press **3** for Boards. Click an element, press **C**, type and press **Enter**. Posting a pin doesn’t start an agent. Ask it to call `comments`, make the edit, verify with `view` and `reply`. A selected element gives it a crop when available. Threads keep the original HTML snapshot.
+4. **Check phone width.** Request `ink-mobile.html` with `<meta name="atelier:size" content="402x874">`. It’s a separate file. Ask for edits on both sizes and check the first screen with `view` using `full: false`.
+5. **Hand off the choice.** Click the winning labels to copy their paths. Give the implementer both frames, the approved assets, `design/system/theme.css` and `design/system/DESIGN.md`. Record the chosen styles and any open questions in the design system. Opening HTML from disk misses the stylesheet Atelier injects.
+
+Stop with **Ctrl+C**. For real work, run the same CLI in each site’s own folder. The bridge discovers `design/atelier.json` in the current folder or a parent. Pass the absolute project folder as `project` if needed.
+
+## Canvas shortcuts
 
 | Input | Action |
 |---|---|
-| Two-finger scroll, or Space + drag | Pan |
-| Pinch, or `⌘` + scroll | Zoom around the pointer |
-| `F` | Fit everything |
-| `1` `2` `3` | Jump to References, Design system, or Boards |
-| Double-click a frame | Zoom to that frame |
-| Click a frame's label | Copy its path (e.g. `boards/01-home/opus.html`) |
-| Click an element or reference | Select it |
-| `C` or `Enter` (with a selection) | Write a comment |
-| `R` | Show or hide resolved threads |
-| `Esc` | Close the open thread or clear the selection |
-| Drop files or links | Save into `design/references/` |
+| `1` / `2` / `3` | References / Design system / Boards |
+| `F` / double-click a frame | Fit everything / focus one frame |
+| Scroll or Space + drag | Pan |
+| Pinch or ⌘ + scroll | Zoom at the pointer |
+| Click an element or reference, then `C` | Start a comment |
+| Enter / Shift + Enter / Esc | Send / new line / close or clear |
+| `R` | Show or hide resolved pins |
 
-## Security
+## How it works
 
-- Binds to `127.0.0.1` only, checks `Host` on every request, and requires same-origin `Origin` on state-changing routes.
-- Scripts never run in frames: design files and rendered Markdown are served with `Content-Security-Policy: script-src 'none'; object-src 'none'; base-uri 'none'` inside `sandbox="allow-same-origin"` iframes, with realpath containment to `design/`.
-- The tool API requires a per-run bearer token stored in `design/.atelier/server.json` (mode `0600`).
-
-## Session log
-
-Every session is recorded under `design/.atelier/log/` (`events.ndjson` for tool calls, file changes, CSS builds, comments, drops, and canvas events; `snapshots/` for saved design files; `views/` for PNGs returned to agents). `design/.atelier/` ignores itself from git.
-
-## Develop
-
-```bash
-pnpm test       # Vitest unit and end-to-end tests
-pnpm lint       # Biome check
-pnpm typecheck  # TypeScript check (server + canvas)
-pnpm build      # Emit dist/cli.js and dist/canvas/
-pnpm atelier    # Run the CLI directly from src/cli.ts
+```mermaid
+flowchart LR
+  A[Agent] -->|writes HTML and CSS| D[design folder]
+  A <-->|stdio| B[atelier mcp]
+  B <-->|tool calls| S[Local Atelier server]
+  D -->|file changes| S
+  S -->|comments and drops| D
+  S <-->|live updates and feedback| C[Browser canvas]
+  S <-->|screenshots| H[Headless Chrome]
 ```
 
-Docs: [`docs/SPEC.md`](docs/SPEC.md) · [`docs/PLAN.md`](docs/PLAN.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) · [`AGENTS.md`](AGENTS.md)
+One server per project compiles Tailwind v4 and Basecoat before sending updates to the React canvas. Frames grow to fit, so avoid `vh` heights. Tool paths start inside `design/`.
 
-## Licence
+**Privacy.** The server binds to `127.0.0.1`, checks the host, validates the origin on canvas writes and authenticates the bridge. For local-only assets, remove the Google Fonts import from `design/system/theme.css` before opening the canvas and avoid remote images and HTTPS link captures. Connected agents can receive screenshots and comments.
 
-MIT. See [`LICENSE`](LICENSE).
+**Git.** `design/.atelier/` ignores itself. It holds runtime state and a session log with tool results, snapshots and PNGs. Check references, assets and `design/comments.json` before committing.
+
+## Development
+
+`pnpm test` builds the canvas and runs Vitest, including a temporary project outside the checkout, the stdio bridge and a Chrome comment round trip. Run `pnpm lint`, `pnpm typecheck` and `pnpm build` before submitting changes.
+
+[Design spec](docs/SPEC.md) · [Decisions](docs/DECISIONS.md) · [Plan](docs/PLAN.md) · [Contributing rules](AGENTS.md) · [MIT licence](LICENSE)
