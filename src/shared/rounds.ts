@@ -1,4 +1,5 @@
 import type { Anchor, Project, Round } from "./contract.ts"
+import { momentLabel } from "./timeline.ts"
 
 export const directions = [
   "Editorial — build a strong type hierarchy with generous space and an unexpected crop.",
@@ -32,6 +33,7 @@ export const labelOf = (a: Anchor, project: Project) => {
   if (theme) {
     const name = theme === "light" ? "Light" : "Dark"
     if (a.kind !== "item" || !a.detail) return name
+    if (a.detail.moment) return `${name} · ${momentLabel(a.detail.moment)}`
     const { box, motion } = a.detail
     return `${name} · ${motion ? "Motion" : "Detail"} · ${box.x}, ${box.y} · ${box.width}×${box.height}`
   }

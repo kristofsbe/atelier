@@ -30,6 +30,7 @@ export interface Shot {
   /** Full page (capped at MAX_HEIGHT) instead of the first viewport. */
   readonly full: boolean
   /** Show `url` as media in a blank page and screenshot just that element (references). */
+  readonly times?: readonly number[]
   readonly media?: "img" | "gif" | "video" | undefined
 }
 
@@ -127,14 +128,15 @@ export class Capture extends Context.Service<
                     new Promise(resolve=>setTimeout(resolve,1500))
                   ])
                   if(!Number.isFinite(video.duration))await seek(1e8)
-                  const count=Number.isFinite(video.duration) && video.duration>0 ? 4 : 1
-                  const scale=Math.min(1,720/video.videoWidth,720/video.videoHeight)
+                  const times=${JSON.stringify(shot.times ?? [])}
+                  const count=times.length || (Number.isFinite(video.duration) && video.duration>0 ? 4 : 1)
+                  const scale=count===1?1:Math.min(1,720/video.videoWidth,720/video.videoHeight)
                   const w=Math.max(1,Math.round(video.videoWidth*scale)),h=Math.max(1,Math.round(video.videoHeight*scale))
                   const canvas=document.createElement('canvas')
                   canvas.width=w*Math.min(count,2)
                   canvas.height=h*Math.min(count,2)
                   for(let i=0;i<count;i++){
-                    await seek(count===1?0:i*video.duration/count)
+                    await seek(times.length?Math.min(times[i]/1000,Math.max(0,video.duration-.001)):count===1?0:i*video.duration/count)
                     canvas.getContext("2d").drawImage(video,(i%2)*w,Math.floor(i/2)*h,w,h)
                   }
                   return canvas.toDataURL().split(",")[1]

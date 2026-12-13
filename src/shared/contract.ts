@@ -121,18 +121,33 @@ export const Region = Schema.Struct({
       b.y + b.height <= 6000,
   ),
 )
+export const Milliseconds = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 300000 }))
+export const Moment = Schema.Struct({
+  startMs: Milliseconds,
+  endMs: Schema.optional(Milliseconds),
+  targetId: Schema.optional(Schema.Int),
+  name: Schema.optional(Schema.String.check(Schema.isMaxLength(160))),
+}).check(Schema.makeFilter((m) => m.endMs === undefined || m.endMs > m.startMs))
+export type Moment = typeof Moment.Type
 export const Detail = Schema.Struct({
+  moment: Schema.optional(Moment),
   id: Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/)),
   box: Region,
   source: Schema.Literals(["page", "still"]),
   element: Schema.optional(Schema.String),
   motion: Schema.optional(
-    Schema.Struct({ box: Region, ms: Schema.Int, fromStart: Schema.Boolean }),
+    Schema.Struct({
+      box: Region,
+      ms: Schema.Int,
+      fromStart: Schema.Boolean,
+      history: Schema.optional(Schema.Literals(["saved", "partial"])),
+    }),
   ),
 })
 export type Detail = typeof Detail.Type
 export const detailPath = (d: Detail) => `.atelier/details/${d.id}.png`
 export const Inspect = Schema.Struct({
+  recordLoad: Schema.optional(Schema.Boolean),
   path: Schema.String,
   theme: Theme,
   box: Schema.optional(Region),
@@ -152,6 +167,7 @@ export const cardBox = (box: Box) => {
 export const motionPath = (d: Detail) => `.atelier/details/${d.id}.webm`
 export const sheetPath = (d: Detail) => `.atelier/details/${d.id}.frames.png`
 
+export const sourcePath = (d: Detail) => `.atelier/source/${d.id}.json`
 export const tracePath = (d: Detail) => `.atelier/details/${d.id}.trace.json`
 export const Sample = Schema.Struct({
   ms: Schema.Int,
@@ -162,7 +178,26 @@ export const Sample = Schema.Struct({
   ),
 })
 export type Sample = typeof Sample.Type
+/** Sparse changes in recording time. A null box ends a visible interval. */
+export const Track = Schema.Struct({
+  nodeId: Schema.optional(Schema.Int),
+  id: Schema.Int,
+  name: Schema.String,
+  changes: Schema.Array(
+    Schema.Struct({
+      ms: Schema.Int,
+      box: Schema.optional(Schema.NullOr(Box)),
+      css: Schema.optional(Sample.fields.css),
+      svg: Schema.optional(Sample.fields.svg),
+    }),
+  ),
+})
 export const Trace = Schema.Struct({
+  pickedNode: Schema.optional(Schema.Int),
+  navigationMs: Schema.optional(Schema.Int),
+  documentMs: Schema.optional(Schema.Int),
+  tracks: Schema.optional(Schema.Array(Track)),
+  limited: Schema.optional(Schema.Boolean),
   samples: Schema.Array(Sample),
   pointer: Schema.Array(
     Schema.Struct({ ms: Schema.Int, x: Schema.Number, y: Schema.Number, buttons: Schema.Int }),
@@ -259,6 +294,9 @@ export const sameTarget = (a: Anchor, b: Anchor) =>
   (a.kind === "item"
     ? b.kind === "item" &&
       a.detail?.id === b.detail?.id &&
+      a.detail?.moment?.startMs === b.detail?.moment?.startMs &&
+      a.detail?.moment?.endMs === b.detail?.moment?.endMs &&
+      a.detail?.moment?.targetId === b.detail?.moment?.targetId &&
       (a.theme ?? "light") === (b.theme ?? "light")
     : b.kind === "element" && a.selector === b.selector)
 

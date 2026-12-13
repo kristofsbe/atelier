@@ -241,7 +241,11 @@ export const Overlay = ({ path, place, theme }: OverlayProps) => {
           const spot = spotOf(f.anchor, place)
           return (
             <At
-              key={f.anchor.kind === "item" ? (f.anchor.detail?.id ?? "whole") : f.anchor.selector}
+              key={
+                f.anchor.kind === "item"
+                  ? (JSON.stringify(f.anchor.detail) ?? "whole")
+                  : f.anchor.selector
+              }
               spot={spot}
             >
               <div

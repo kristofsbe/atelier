@@ -53,36 +53,49 @@ export const record = async (
   encoder: Page,
   area: Box,
   box: Box,
-  firstVisit: boolean,
+  navigate: (() => Promise<void>) | undefined,
   read: () => Promise<{ ms: number; stopped: boolean }>,
 ) => {
   const crop = { ...box, x: box.x - area.x, y: box.y - area.y }
-  const setup = encoder.evaluate(`(${SETUP})(${JSON.stringify(area)})`)
+  await encoder.evaluate(`(${SETUP})(${JSON.stringify(area)})`)
   let samples: string[] = []
   let stride = 1,
     last = "",
     poster = ""
   const frames: number[] = []
-  let ms = 0
+  let ms = 0,
+    failures = 0
   do {
     const before = performance.now()
     const [frame, state] = await Promise.all([
-      cdp.send("Page.captureScreenshot", {
-        format: "jpeg",
-        quality: 90,
-        clip: { ...area, scale: 1 },
-        optimizeForSpeed: true,
-      }),
-      read(),
-      setup,
+      cdp
+        .send("Page.captureScreenshot", {
+          format: "jpeg",
+          quality: 90,
+          clip: { ...area, scale: 1 },
+          optimizeForSpeed: true,
+        })
+        .catch((error: unknown) => {
+          // Chrome may swap renderers between the blank page and first paint.
+          if (navigate && failures++ < 30 && String(error).includes("Unable to capture screenshot"))
+            return null
+          throw error
+        }),
+      navigate && !frames.length ? { ms: 0, stopped: false } : read(),
     ])
     ms = state.ms
     if (state.stopped && frames.length > 1) break
+    if (!frame) {
+      await new Promise((resolve) => setTimeout(resolve, 16))
+      continue
+    }
+    failures = 0
     last = frame.data
-    if (!poster || (firstVisit && ms < 450)) poster = last
+    if (!poster || (navigate && (ms < 450 || frames.length === 1))) poster = last
     const bytes = await encoder.evaluate<number>(`window.appendFrame("${last}")`)
     if (frames.length % stride === 0) samples.push(last)
     frames.push(ms)
+    if (frames.length === 1) await navigate?.()
     if (samples.length > 24) {
       samples = samples.filter((_, i) => i % 2 === 0)
       stride *= 2

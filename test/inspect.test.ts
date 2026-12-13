@@ -5,6 +5,8 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -14,8 +16,11 @@ import { Effect, Fiber } from "effect"
 import { chromium, type Page } from "playwright-core"
 import { expect, it, vi } from "vitest"
 import { initProject } from "../src/project/init.ts"
+import { cleanAnchor } from "../src/server/Comments.ts"
 import { inspectPage } from "../src/server/inspect.ts"
 import { startServer } from "../src/server/main.ts"
+import { sameTarget } from "../src/shared/contract.ts"
+import { momentLabel, timelines, visibleAt } from "../src/shared/timeline.ts"
 import { mcpSession, waitFor } from "./client.ts"
 
 const url = "https://motion.test/page"
@@ -95,6 +100,9 @@ it("isolates live element selection, manual rectangles, and viewport motion", as
     await live.waitForTimeout(500)
     await live.keyboard.press("Space")
     const recording = await motion
+    expect(recording?.clip?.source.html).toBeUndefined()
+    expect(recording?.clip?.source.events.some((e) => e.ms === 0 && e.tag === "g")).toBe(true)
+    expect(JSON.stringify(recording?.clip?.source)).not.toContain("never-log-this")
     expect(recording?.detail.box).toEqual({ x: 870, y: 80, width: 40, height: 50 })
     expect(recording?.detail.motion?.box).toEqual({ x: 0, y: 0, width: 1440, height: 900 })
     expect(recording?.clip?.video.subarray(0, 4).toString("hex")).toBe("1a45dfa3")
@@ -192,7 +200,7 @@ it("saves a recording before feedback and reopens it after server restart via Br
     writeFileSync(path.join(root, "design", ref), url)
     // Run the extra Chrome in headless mode for CI. Only the network response is a fixture.
     const launch = chromium.launch.bind(chromium)
-    const opened = Promise.withResolvers<Page>()
+    let opened = Promise.withResolvers<Page>()
     vi.spyOn(chromium, "launch").mockImplementation(async (options) => {
       const chrome = await launch({ ...options, headless: true })
       if (options?.headless === false) {
@@ -269,10 +277,253 @@ it("saves a recording before feedback and reopens it after server restart via Br
     }
     expect(results[2]?.content[0]?.text).toContain("translate(80,60)")
     expect(results[2]?.content[1]?.data).toBeTruthy()
+    const archive = `.atelier/source/${detail}.json`
+    const privateFile = path.join(root, "design", archive)
+    expect(statSync(privateFile).mode & 0o777).toBe(0o600)
+    symlinkSync(privateFile, path.join(root, "design/alias.json"))
+    expect((await owner.request.get(`${await base()}/d/alias.json`)).status()).toBe(404)
+    expect((await owner.request.get(`${await base()}/d/${archive}`)).status()).toBe(404)
+    await owner.getByRole("button", { name: "Brief", exact: true }).click()
+    await owner.locator(`.reference-entry[title="${url}"]`).click()
+    opened = Promise.withResolvers<Page>()
+    await owner.locator(".page-actions").getByText("Record page load").click()
+    const direct = await opened.promise
+    await direct.waitForURL(url)
+    expect(await direct.evaluate("matchMedia('(prefers-color-scheme:dark)').matches")).toBe(true)
+    await direct.waitForTimeout(600)
+    await direct.mouse.click(520, 510)
+    await direct.waitForTimeout(600)
+    await direct.keyboard.press("Space")
+    await owner.waitForFunction("document.querySelectorAll('.recording').length===2")
+    await owner.waitForFunction(
+      "document.querySelector('.replay b')?.textContent.includes('First visit')",
+    )
+    await replay.click()
+    const slider = owner.getByRole("slider", { name: "Replay time" })
+    const scrub = async (ms: number) => {
+      await slider.evaluate((node, v) => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), "value")?.set?.call(
+          node,
+          String(v),
+        )
+        node.dispatchEvent(new Event("input", { bubbles: true }))
+      }, ms)
+      await owner.waitForFunction(
+        `(t)=>{
+        const video=document.querySelector(".film video")
+        return video && !video.seeking && video.paused && video.readyState>=2 && Math.abs(video.currentTime*1000-t)<10
+      }`,
+        ms,
+      )
+    }
+    await owner
+      .locator(".replay option")
+      .filter({ hasText: "g[data-man]" })
+      .waitFor({ state: "attached" })
+    await scrub(400)
+    expect(await slider.inputValue()).toBe("400")
+    const film = owner.locator(".pick-frame")
+    const rect = await film.boundingBox()
+    if (!rect) throw new Error("Missing frame")
+    await film.click({ position: { x: (245 * rect.width) / 1440, y: (350 * rect.height) / 900 } })
+    await owner.locator(".track").waitFor()
+    const selected = owner.getByRole("combobox", { name: "Tracked element" })
+    const targetId = Number(await selected.inputValue())
+    expect(targetId).toBeGreaterThan(0)
+    await owner.getByText("Mark start", { exact: true }).click()
+    await scrub(900)
+    await owner.getByText("Mark end", { exact: true }).click()
+    const note = owner.getByPlaceholder("Comment on this moment")
+    await note.fill("Walk across")
+    await owner.getByText("Save note", { exact: true }).click()
+    await owner.locator(".time-note").filter({ hasText: "Walk across" }).waitFor()
+    await owner.getByText("Clear range").click()
+    await owner.getByText("Clear target").click()
+    await scrub(550)
+    await note.fill("Before the turn")
+    await owner.getByText("Save note", { exact: true }).click()
+    await owner.locator(".time-note").filter({ hasText: "Before the turn" }).waitFor()
+    await owner.reload()
+    await owner.getByRole("button", { name: "Review" }).click()
+    const range = owner.locator(".entry").filter({ hasText: "Walk across" })
+    expect(await range.textContent()).toContain("0:00.400–0:00.900")
+    await range.click()
+    await owner.locator(".track").waitFor()
+    expect(await selected.inputValue()).toBe(String(targetId))
+    expect(await slider.inputValue()).toBe("400")
+    await owner.waitForFunction(
+      "document.querySelector('.film video')?.readyState>=2 && Math.abs(document.querySelector('.film video').currentTime-.4)<.01",
+    )
+    await owner.locator(".time-note").filter({ hasText: "Before the turn" }).click()
+    expect(await slider.inputValue()).toBe("550")
+    expect(await selected.inputValue()).toBe("")
+    const threads = JSON.parse(
+      readFileSync(path.join(root, "design/comments.json"), "utf8"),
+    ).threads
+    const saved = threads[1].anchor.detail
+    expect(saved.moment).toEqual({ startMs: 400, endMs: 900, targetId, name: "g[data-man]" })
+    expect(threads[2].anchor.detail.moment).toEqual({ startMs: 550 })
+    const timed = await mcpSession(root, [
+      { name: "comments", arguments: {} },
+      {
+        name: "view",
+        arguments: { path: ref, detail: saved.id, startMs: 400, endMs: 900, targetId },
+      },
+      { name: "view", arguments: { path: ref, detail: saved.id, startMs: 550 } },
+    ])
+    expect(timed.results[0]?.content[0]?.text).toContain("0:00.400–0:00.900")
+    expect(timed.results[1]?.content[0]?.text).toContain("translate(80,60)")
+    expect(timed.results[1]?.content[0]?.text).toContain("source node")
+    expect(timed.results[2]?.content[0]?.text).toContain("g[data-man]")
+    expect(Buffer.from(timed.results[2]?.content[1]?.data ?? "", "base64").readUInt32BE(16)).toBe(
+      1440,
+    )
   } finally {
     vi.restoreAllMocks()
     await browser.close()
     if (server) await Effect.runPromise(Fiber.interrupt(server))
     rmSync(root, { recursive: true, force: true })
   }
-}, 40000)
+}, 60000)
+
+it("arms before a single page load and keeps transient visual and private source evidence", async () => {
+  const browser = await chromium.launch({ channel: "chrome" })
+  try {
+    const live = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const encoder = await browser.newPage()
+    let visits = 0
+    const slow = Promise.withResolvers<void>()
+    await live.route("https://motion.test/slow", async (r) => {
+      await slow.promise
+      await r.abort()
+    })
+    await live.route("https://motion.test/style.css", (r) =>
+      r.fulfill({ contentType: "text/css", body: ".wave { filter: blur(1px) }" }),
+    )
+    await live.route(url, async (r) => {
+      visits++
+      expect(await encoder.evaluate("typeof window.appendFrame")).toBe("function")
+      await r.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en"><head><link rel="stylesheet" href="/style.css">
+      <style>@keyframes wave{from{clip-path:inset(5%)}to{clip-path:inset(15%)}}
+      .wave{position:absolute;left:0;top:0;width:180px;height:120px;background:red;animation:wave 500ms linear}
+      </style></head><body class="home"><div class="wave">Intro</div>
+      <input value="never-log-this"><textarea>never-log-this</textarea>
+      <div style="width:0;height:0"><svg aria-hidden="true" style="position:absolute;top:200px;left:200px;pointer-events:none" width="600" height="250">
+      <g data-man="never-log-this"><path d="M0 0H20V30H0Z"/></g><g data-word transform="translate(60,0)"><path d="M0 0H12V18H0Z"/></g>
+      <g data-invisible style="display:none"><path d="M0 0H10V10Z"/></g></svg></div>
+      <script>
+      const intro=document.querySelector('.wave')
+      intro.classList.add('ready');intro.classList.add('shown')
+      setTimeout(()=>{
+        intro.firstChild.data='Hi'
+        document.styleSheets[0].insertRule('.late{opacity:.7}',0)
+        document.querySelector('[data-man]').setAttribute('transform','translate(40,20)')
+        document.querySelector('[data-word] path').setAttribute('d','M0 0H16V18H0Z')
+        document.querySelector('style').append('.ready{color:navy}')
+      },250)
+      setTimeout(()=>intro.remove(),520)
+      </script><img src="/slow"></body></html>`,
+      })
+    })
+    const pending = inspectPage(live, encoder, url, undefined, undefined, {})
+    await live.waitForFunction("document.querySelector('.shown')")
+    await live.waitForFunction("!document.querySelector('.shown')")
+    expect(await live.evaluate("document.readyState")).not.toBe("complete")
+    await live.waitForTimeout(200)
+    slow.resolve()
+    await live.keyboard.press("Space")
+    const result = await pending
+    expect(visits).toBe(1)
+    const clip = result?.clip
+    if (!clip || !result) throw new Error("Missing first visit")
+    const { source, trace } = clip
+    expect(trace.frames[0]).toBe(0)
+    expect(trace.documentMs).toBeGreaterThanOrEqual(trace.navigationMs ?? 0)
+    const tracks = timelines(trace, result.detail)
+    const wave = tracks.find((t) => t.name.includes("wave"))
+    expect(
+      wave?.states.some(
+        (s) =>
+          s.sample?.css.clipPath?.includes("inset") &&
+          s.sample.css.filter?.includes("blur") &&
+          s.sample.css["animation 1"]?.includes('"duration":500'),
+      ),
+    ).toBe(true)
+    expect(wave?.states.at(-1)?.sample).toBeNull()
+    const mid = wave?.states[1]?.ms ?? 0
+    const pixel = await encoder.evaluate<number[]>(`(async()=>{
+      const v=document.createElement("video")
+      v.src="data:video/webm;base64,${clip.video.toString("base64")}"
+      await new Promise(resolve=>v.onloadeddata=resolve)
+      v.currentTime=${((trace.documentMs ?? 0) + 300) / 1000}
+      await new Promise(resolve=>v.onseeked=resolve)
+      const ctx=document.createElement("canvas").getContext("2d")
+      ctx.drawImage(v,0,0)
+      return Array.from(ctx.getImageData(85,65,1,1).data)
+    })()`)
+    expect(pixel[0]).toBeGreaterThan(200)
+    expect(pixel[1]).toBeLessThan(50)
+    expect(trace.frames.some((ms) => ms > 0 && ms < mid + 100)).toBe(true)
+    expect(tracks.find((t) => t.name === "g[data-man]")?.states.at(-1)?.sample?.box.x).toBe(240)
+    expect(tracks.find((t) => t.name === "g[data-word]")?.states.at(-1)?.sample?.svg[1]?.d).toBe(
+      "M0 0H16V18H0Z",
+    )
+    expect(JSON.stringify(trace)).not.toContain("invisible")
+    expect(source.html).toContain('class="home"')
+    expect(source.html).toContain('class="wave"')
+    expect(source.styles.some((s) => s.text.includes("blur(1px)"))).toBe(true)
+    expect(source.styles.some((s) => s.text.includes("@keyframes wave"))).toBe(true)
+    expect(source.events.some((e) => e.op === "rule" && e.value?.includes(".late"))).toBe(true)
+    expect(source.events.some((e) => e.op === "text" && e.value === "Hi")).toBe(true)
+    const events = source.events.filter((e) => e.id === wave?.nodeId)
+    expect(events.filter((e) => e.op === "insert")).toHaveLength(1)
+    expect(events.filter((e) => e.key === "class").map((e) => e.value)).toEqual([
+      "wave ready",
+      "wave ready shown",
+    ])
+    expect(events.at(-1)?.op).toBe("remove")
+    expect(JSON.stringify({ trace, source })).not.toContain("never-log-this")
+  } finally {
+    await browser.close()
+  }
+}, 20000)
+
+it("keeps older traces usable and distinguishes times, ranges and targets on the same recording", () => {
+  const box = { x: 10, y: 15, width: 30, height: 40 }
+  const detail = {
+    id: "a".repeat(32),
+    box,
+    source: "still" as const,
+    motion: { box, ms: 60000, fromStart: false },
+  }
+  const item = { kind: "item" as const, path: "references/a.url", point: null, detail }
+  const range = {
+    ...item,
+    detail: { ...detail, moment: { startMs: 44000, endMs: 51000, targetId: 1 } },
+  }
+  expect(momentLabel(range.detail.moment)).toBe("0:44.000–0:51.000")
+  expect(sameTarget(item, range)).toBe(false)
+  for (const change of [{ startMs: 45000 }, { endMs: 52000 }, { targetId: 2 }]) {
+    expect(
+      sameTarget(range, {
+        ...item,
+        detail: { ...detail, moment: { ...range.detail.moment, ...change } },
+      }),
+    ).toBe(false)
+  }
+  expect(
+    cleanAnchor({ ...item, detail: { ...detail, moment: { startMs: 60001 } } }),
+  ).toBeUndefined()
+  const old = {
+    samples: [{ ms: 100, box, css: { opacity: "1" }, svg: [] }],
+    frames: [70, 100],
+    pointer: [],
+  }
+  const tracks = timelines(old, detail)
+  expect(visibleAt(tracks, 29)).toHaveLength(0)
+  expect(visibleAt(tracks, 30)[0]?.sample.box).toEqual(box)
+  expect(visibleAt(tracks, 431)).toHaveLength(0)
+  expect(timelines({ ...old, samples: [] }, detail)).toEqual([])
+})

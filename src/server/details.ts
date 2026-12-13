@@ -1,7 +1,14 @@
 import path from "node:path"
 import { Effect, FileSystem, Schema } from "effect"
 import { writeAtomic } from "../project/atomic.ts"
-import { detailPath, motionPath, Recording, sheetPath, tracePath } from "../shared/contract.ts"
+import {
+  detailPath,
+  motionPath,
+  Recording,
+  sheetPath,
+  sourcePath,
+  tracePath,
+} from "../shared/contract.ts"
 import type { Inspection } from "./inspect.ts"
 
 // A recording manifest is the final write, so an interrupted capture never appears in Brief.
@@ -22,6 +29,15 @@ export const saveDetail = Effect.fn("saveDetail")(function* (
   const { detail, png, clip } = result
   yield* save(detailPath(detail), png)
   if (clip) {
+    const privateDir = path.join(runtime, "source")
+    yield* fs.makeDirectory(privateDir, { recursive: true })
+    if ((yield* fs.realPath(privateDir)) !== privateDir)
+      return yield* Effect.fail(new Error("Invalid source folder."))
+    yield* writeAtomic(
+      path.join(design, sourcePath(detail)),
+      JSON.stringify(clip.source, null, 2),
+      { mode: 0o600 },
+    )
     yield* save(motionPath(detail), clip.video)
     yield* save(sheetPath(detail), clip.sheet)
     yield* save(tracePath(detail), JSON.stringify(clip.trace))

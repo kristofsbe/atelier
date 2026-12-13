@@ -20,7 +20,12 @@ export const MAX_HTML = 4096
 export const cleanAnchor = (anchor: Anchor): Anchor | undefined => {
   const p = normalizeDesignPath(anchor.path)
   if (!p) return undefined
-  if (anchor.kind === "item") return { ...anchor, path: p }
+  if (anchor.kind === "item") {
+    const m = anchor.detail?.moment
+    if (m && (!anchor.detail?.motion || (m.endMs ?? m.startMs) > anchor.detail.motion.ms))
+      return undefined
+    return { ...anchor, path: p }
+  }
   const html =
     anchor.html.length > MAX_HTML ? `${anchor.html.slice(0, MAX_HTML - 1)}…` : anchor.html
   return { ...anchor, path: p, html }

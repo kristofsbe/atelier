@@ -28,12 +28,17 @@ export const GUARDS = `
       e.stopImmediatePropagation()
     },{capture:true,passive:false})
   }
-  window.begin=()=>{
-    window.began=performance.now()
+  window.begin=(area,epoch)=>{
+    window.area=area||{x:0,y:0,width:innerWidth,height:innerHeight}
+    window.began=epoch===undefined?performance.now():epoch-performance.timeOrigin
+    if(epoch!==undefined)window.documentMs=window.elapsed()
+    window.watchSource()
+    window.followChanges()
     window.recording=true
     let bytes=0,previous=''
     const update=()=>{
-      if(window.stopped || bytes>10000000)return
+      if(window.stopped)return
+      if(bytes>10000000){window.limited=true;return}
       const value=window.sample?.()
       if(value){
         const ms=window.elapsed()
@@ -59,29 +64,9 @@ export const TRACKER = `
     window.sample=()=>{
       if(!node?.isConnected && selector)node=document.querySelector(selector)
       if(!node || !node.isConnected)return null
-      const {x,y,width,height}=node.getBoundingClientRect()
-      const style=getComputedStyle(node)
-      const css={}
-      for(const key of ['transform','transformOrigin','translate','rotate','scale','opacity','transition','animation','color','backgroundColor','fill','stroke']){
-        const value=style[key]
-        if(value && !/url\\(|["']/.test(value))css[key]=value.slice(0,200)
-      }
-      for(const [i,a] of node.getAnimations().slice(0,3).entries()){
-        const timing=a.effect?.getComputedTiming()
-        if(!timing)continue
-        const {duration,delay,easing,progress}=timing
-        css['animation '+(i+1)]=JSON.stringify({property:a.transitionProperty,duration,delay,easing,progress,ms:a.currentTime})
-      }
-      const svg=[]
-      for(const el of [node,...node.querySelectorAll('g[transform],path')]){
-        if(!(el instanceof SVGElement))continue
-        const transform=el.getAttribute('transform')||''
-        const d=el.getAttribute('d')||''
-        svg.push({node:el.localName,transform:/^[a-zA-Z0-9.,() +_-]+$/.test(transform)?transform.slice(0,120):'',
-          d:/^[mMlLhHvVcCsSqQtTaAzZeE0-9., +_-]+$/.test(d)?d.slice(0,256):''})
-        if(svg.length===6)break
-      }
-      return {box:{x:x+scrollX,y:y+scrollY,width,height},css,svg}
+      window.pickedNode??=window.nodeId(node)
+      const box=window.visibleBox(node)
+      return box?window.visual(node,box,true):null
     }
   }
 `
@@ -107,11 +92,7 @@ export const PICKER = `(initial) => new Promise(resolve => {
     return width>0 && height>0 ? {x:x+scrollX,y:y+scrollY,width,height}:null
   }
   const screen=()=>toRect({left:0,top:0,right:innerWidth,bottom:innerHeight})
-  const describe=el=>{
-    const names=[...el.classList].filter(s=>/^[a-z][a-z-]{0,30}$/.test(s)).slice(0,2)
-    const data=el.getAttributeNames().filter(s=>/^data-[a-z-]{1,24}$/.test(s)).slice(0,2)
-    return el.localName+names.map(s=>'.'+s).join('')+data.map(s=>'['+s+']').join('')
-  }
+  const describe=window.describe
   const selector=el=>{
     const named=describe(el)
     if(/^[a-z][a-z0-9-]*$/.test(el.localName)){
@@ -136,7 +117,7 @@ export const PICKER = `(initial) => new Promise(resolve => {
     if(r) Object.assign(outline.style,{left:(r.x-scrollX)+'px',top:(r.y-scrollY)+'px',width:r.width+'px',height:r.height+'px'})
     const text=locked ? (node?describe(node)+' · ':'')+locked.width+'×'+locked.height :
       scrollY>=6000?'Outside first 6000 px':'Click an element or drag a box'
-    label.textContent=text+'\\nInteract while recording · Space to stop'
+    label.textContent=text+'\\nVideo + local HTML/CSS · Space to stop'
     still.hidden=area.hidden=!locked
     reset.hidden=!locked && !node
     parent.hidden=!node || !node.parentElement
@@ -152,7 +133,7 @@ export const PICKER = `(initial) => new Promise(resolve => {
     if(done || (action!=='cancel' && !screen()))return
     done=true
     host.remove()
-    if(action==='area' || action==='view')window.begin()
+    if(action==='area' || action==='view')window.begin(action==='area'?locked:screen())
     if(node)window.track(node,selector(node))
     resolve(action==='cancel'?null:{action,box:locked||screen(),viewport:screen(),
       element:node?describe(node):undefined,selector:node?selector(node):undefined})

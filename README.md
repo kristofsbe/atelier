@@ -47,15 +47,29 @@ Pinch or ⌘-scroll over a detail to zoom up to 64×. Scroll or Space-drag to pa
 
 On startup Atelier reuses saved captures and fills in missing themes. Chrome requests each colour scheme separately. Sites that ignore the preference can look identical. If one fails, the other stays available. Chrome captures up to 1,440 × 6,000 px, so upload a full-page screenshot yourself if the footer falls beyond that limit.
 
+### Record a page load
+
+For an intro that disappears quickly, choose the theme and click **Record page load** above the screenshot. Atelier starts recording a blank viewport, then opens the saved URL once in a fresh Chrome window. Let the intro play. Press **Space** in Chrome to stop and save.
+
+Recordings include local HTML, CSS and DOM history for the main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Automatic screenshots and opening **Inspect live** do not start this collection.
+
 ### Inspect a live detail
 
 1. Above the page, choose **Inspect live**. You can also draw a box first and choose **Inspect / record**. A separate Chrome window opens with the selected colour preference. Wait for delayed content if needed. No recording starts on open or selection.
 2. Click a highlighted element to lock it. **Parent** widens the target. For artwork without a usable element, drag a rectangle. **Use still** returns the selected pixels to Atelier. The original screenshot stays intact.
 3. Choose **Record area** for a fixed rectangle or **Record view** for the visible page, including movement outside the selection. **Record from start** opens a fresh session and records the first visit from the top. You can record the view without picking first.
 4. Trigger the effect yourself by hovering, clicking or dragging. The picker disappears. Press **Space** in Chrome to stop and save. Recording is silent and limited to two minutes or about 40 MB. The window closes after capture. Closing it yourself cancels.
-5. Find the recording under the page in **Brief**, even before you leave feedback. Select it, choose **Replay** to see motion and any tracked element, then close playback and press **C** to annotate. Agents can inspect the crop, frames and visual measurements.
+5. Find the recording under the page in **Brief**, even before you leave feedback. Closing Replay and pressing **C** adds a whole-clip note when the recording itself is selected.
 
-Use public HTTPS pages that work without signing in. The inspector blocks navigation, redirects, form entry and submissions. Some sites depend on those features. Position the viewport before recording. Tracking follows a selected node while it exists and tries to find it again after reload. A rectangle has no element styles. The video and measurements are samples and can miss brief changes. Keep the private `design/.atelier/details/` folder with your project for replay.
+### Annotate a moment
+
+Open **Replay**. Pause or scrub to the moment you want. Click the artwork in the video to select a tracked element, or choose from the list. You can jump back to an element that has disappeared. **Clear target** leaves just the time. Older clips also support time notes.
+
+Type a comment and choose **Save note**. For a sequence, choose **Mark start**, scrub forward, then **Mark end** before saving. Choose **Clear range** to return to a single time. **Review** reopens the recording paused at the saved start, with its theme and target. Agents can request matching frames and measurements.
+
+**Private HTML and CSS history** in Replay shows the local file path. Open that JSON as text. Use the source node ID to follow an element through insertions, changes and removal. Keep both `design/.atelier/details/` and `design/.atelier/source/` with your project. The source archive is excluded from HTTP and automatic tool responses. Scripts, form contents and many attribute values are omitted. Redaction cannot guarantee removal of all personal information.
+
+Chrome blocks navigation, redirects, form entry and submissions during inspection. Position the viewport before recording. Frames and measurements are sampled. Very short effects, crowded pages, cross-origin content, shadow trees and canvas drawings may lack individual measurements. The [capture limits](docs/SPEC.md#recording-evidence) describe what is retained.
 
 ### Follow a design through four rounds
 

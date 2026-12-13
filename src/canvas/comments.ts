@@ -26,8 +26,7 @@ const failed = (what: string, error: unknown) => {
 }
 
 /** Starts a thread on the current selection. Resolves null on failure (after a toast). */
-export const create = async (text: string) => {
-  const anchor = Selection.anchorNow()
+export const create = async (text: string, anchor = Selection.anchorNow()) => {
   if (!anchor) return null
   try {
     const thread = await post(Routes.comments, { anchor, text })

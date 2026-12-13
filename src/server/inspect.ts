@@ -11,6 +11,8 @@ import {
 } from "../shared/contract.ts"
 import { record } from "./motion.ts"
 import { GUARDS, PICKER, TRACKER } from "./picker.ts"
+import { collectSource, SOURCE, type SourceHistory } from "./source.ts"
+import { VISUALS } from "./visuals.ts"
 
 const Pick = Schema.NullOr(
   Schema.Struct({
@@ -24,7 +26,7 @@ const Pick = Schema.NullOr(
 export interface Inspection {
   detail: Detail
   png: Buffer
-  clip?: { video: Buffer; sheet: Buffer; trace: Trace }
+  clip?: { video: Buffer; sheet: Buffer; trace: Trace; source: SourceHistory }
 }
 
 export const inspectPage = async (
@@ -55,39 +57,81 @@ export const inspectPage = async (
     if (!req.isNavigationRequest()) return route.fallback()
     if (!first || !exact(req.url()) || req.frame() !== page.mainFrame()) return route.abort()
     first = false
-    const response = await route.fetch({ maxRedirects: 0, timeout: 20000 }).catch(() => null)
-    if (!response?.ok()) return route.abort()
-    return route.fulfill({ response })
+    return route.fallback()
   })
   await context.routeWebSocket("**/*", (socket) => socket.close())
   // Install guards before site scripts can register click handlers. No page-to-host binding.
   const worldName = "AtelierPicker"
   await cdp.send("Page.enable")
   await cdp.send("Runtime.enable")
+  const documentReady = Promise.withResolvers<void>()
   const worlds = new Map<string, number>()
   cdp.on("Runtime.executionContextCreated", ({ context }) => {
-    if (context.name === worldName) worlds.set(String(context.auxData?.frameId), context.id)
+    if (context.name === worldName) {
+      worlds.set(String(context.auxData?.frameId), context.id)
+      documentReady.resolve()
+    }
   })
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
-    worldName,
-    source:
-      GUARDS +
-      TRACKER +
-      (firstVisit
-        ? `window.begin();window.track(null,${JSON.stringify(firstVisit.selector ?? "")})`
-        : ""),
+  // Check document response headers before following redirects without buffering the body.
+  await cdp.send("Fetch.enable", {
+    patterns: [{ resourceType: "Document", requestStage: "Response" }],
   })
-  const response = await page.goto(url, {
-    waitUntil: firstVisit ? "commit" : "domcontentloaded",
-    timeout: 25000,
+  cdp.on("Fetch.requestPaused", (evt) => {
+    const status = evt.responseStatusCode ?? 0
+    const params = { requestId: evt.requestId }
+    const result =
+      exact(evt.request.url) && status >= 200 && status < 300
+        ? cdp.send("Fetch.continueRequest", params)
+        : cdp.send("Fetch.failRequest", { ...params, errorReason: "BlockedByClient" })
+    void result.catch(() => {})
   })
-  const matches = () => exact(page.url())
-  if (!response?.ok() || !matches())
-    throw new Error("Cannot inspect this saved page. Check its address and redirects.")
   const { frameTree } = await cdp.send("Page.getFrameTree")
-  const contextId = worlds.get(frameTree.frame.id)
-  if (!contextId) throw new Error("Cannot start the isolated picker.")
+  const matches = () => exact(page.url())
+  const clock = () => performance.timeOrigin + performance.now()
+  let epoch = 0,
+    navigationMs: number | undefined
+  const source = () =>
+    collectSource(cdp, encoder, !!firstVisit, () =>
+      epoch ? Math.max(0, Math.round(clock() - epoch)) : 0,
+    )
+  let finishSource = firstVisit ? await source() : undefined
+  let failure: unknown
+  let navigation: Promise<void> | undefined
+  const navigate = async () => {
+    epoch = clock()
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      worldName,
+      source:
+        "if (window === window.top) {" +
+        GUARDS +
+        SOURCE +
+        VISUALS +
+        TRACKER +
+        (firstVisit
+          ? `window.begin(undefined,${epoch});window.track(null,${JSON.stringify(firstVisit.selector ?? "")})`
+          : "") +
+        "}",
+    })
+    navigationMs = Math.round(clock() - epoch)
+    navigation = page
+      .goto(url, { waitUntil: firstVisit ? "commit" : "domcontentloaded", timeout: 25000 })
+      .then((response) => {
+        if (!response?.ok() || !matches())
+          throw new Error("Cannot inspect this saved page. Check its address and redirects.")
+      })
+      .catch((error) => {
+        failure = error
+      })
+    if (firstVisit) await Promise.race([documentReady.promise, navigation])
+    if (!firstVisit) {
+      await navigation
+      if (failure) throw failure
+    }
+  }
+  if (!firstVisit) await navigate()
   const run = async (expression: string) => {
+    const contextId = worlds.get(frameTree.frame.id)
+    if (!contextId) throw new Error("Cannot start the isolated picker.")
     const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", {
       expression,
       contextId,
@@ -105,7 +149,7 @@ export const inspectPage = async (
   const { viewport, box, action, element } = picked
   const local = (b: Box) => {
     if (
-      !matches() ||
+      (!firstVisit && !matches()) ||
       b.x < viewport.x ||
       b.y < viewport.y ||
       b.x + b.width > viewport.x + viewport.width ||
@@ -127,28 +171,55 @@ export const inspectPage = async (
     return result && png ? { ...result, png, detail: { ...result.detail, box } } : result
   }
   if (action === "still") return { detail, png: await page.screenshot({ clip, timeout: 5000 }) }
+  if (!finishSource) {
+    epoch = clock() - (await run("window.elapsed()"))
+    finishSource = await source()
+  }
   const area = action === "view" ? viewport : box
   const { ms, png, video, sheet, frames } = await record(
     cdp,
     encoder,
     area,
     box,
-    !!firstVisit,
+    firstVisit ? navigate : undefined,
     async () => {
+      if (failure) throw failure
+      if (firstVisit && (!worlds.has(frameTree.frame.id) || !matches())) {
+        if (clock() - epoch > 26000) throw new Error("Cannot start the isolated page recorder.")
+        return { ms: Math.round(clock() - epoch), stopped: false }
+      }
       const state = await run("({ms:window.elapsed(),stopped:window.stopped,x:scrollX,y:scrollY})")
       if (!matches() || state.y !== viewport.y || state.x !== viewport.x)
         throw new Error("The selected page moved during recording.")
       return state
     },
   )
+  await navigation
+  if (failure) throw failure
+  if (!matches()) throw new Error("The selected page moved during recording.")
   const trace = Schema.decodeUnknownSync(Trace)({
-    ...(await run("({samples:window.samples,pointer:window.pointer})")),
+    navigationMs: firstVisit ? navigationMs : undefined,
+    ...(await run(
+      "window.stopped=true;({documentMs:window.documentMs,pickedNode:window.pickedNode,samples:window.samples,pointer:window.pointer,tracks:window.tracks,limited:window.limited})",
+    )),
     frames,
   })
+  const raw = await run(
+    "({events:window.sourceEvents,limited:window.sourceLimited||window.rulesLimited})",
+  )
+  const history = await finishSource(raw.events, !!raw.limited, ms, frames[0] ?? 0)
   return {
-    detail: { ...detail, motion: { box: area, ms, fromStart: !!firstVisit } },
+    detail: {
+      ...detail,
+      motion: {
+        box: area,
+        ms,
+        fromStart: !!firstVisit,
+        history: history.limited ? "partial" : "saved",
+      },
+    },
     png,
-    clip: { video, sheet, trace },
+    clip: { video, sheet, trace, source: history },
   }
 }
 
@@ -174,7 +245,14 @@ export const inspectLive = async (
       })
     const page = await fresh()
     encoder = await browser.newPage()
-    return await inspectPage(page, encoder, url, input.box, fresh)
+    return await inspectPage(
+      page,
+      encoder,
+      url,
+      input.box,
+      fresh,
+      input.recordLoad ? {} : undefined,
+    )
   } finally {
     signal.removeEventListener("abort", close)
     clearTimeout(timeout)

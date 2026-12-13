@@ -12,7 +12,7 @@ import { findProjectRoot } from "../project/discover.ts"
 import { templatesDir } from "../root.ts"
 import { runningServer } from "../server/main.ts"
 import { eventsFile, logDir, logLine } from "../server/SessionLog.ts"
-import { Routes, Theme, WorkAction } from "../shared/contract.ts"
+import { Milliseconds, Routes, Theme, WorkAction } from "../shared/contract.ts"
 import {
   CommentStatusFilter,
   GuideTopic,
@@ -58,6 +58,15 @@ export const ViewTool = Tool.make("view", {
     }),
     detail: Schema.optional(Schema.String).annotate({
       description: "Website detail ID from comments or overview. Returns the selected crop.",
+    }),
+    startMs: Schema.optional(Milliseconds).annotate({
+      description: "Recording timestamp in Replay milliseconds. Supply a detail ID.",
+    }),
+    endMs: Schema.optional(Milliseconds).annotate({
+      description: "Optional end of a range, after startMs.",
+    }),
+    targetId: Schema.optional(Schema.Int).annotate({
+      description: "Optional tracked element ID from comments or view.",
     }),
     motion: Schema.optional(Schema.Boolean).annotate({
       description: "With a detail ID, show recorded frames in reading order.",
@@ -234,11 +243,25 @@ const Handlers = AtelierTools.toLayer(
           Effect.map((r) => r.text),
         ),
       overview: ({ project }) => run(project, { tool: "overview" }).pipe(Effect.map((r) => r.text)),
-      view: ({ path: p, selector, full, theme, detail, motion, project }) =>
+      view: ({
+        path: p,
+        selector,
+        full,
+        theme,
+        detail,
+        motion,
+        startMs,
+        endMs,
+        targetId,
+        project,
+      }) =>
         run(project, {
           tool: "view",
           path: p,
           ...(detail === undefined ? {} : { detail }),
+          startMs,
+          endMs,
+          targetId,
           ...(motion === undefined ? {} : { motion }),
           ...(theme === undefined ? {} : { theme }),
           ...(selector === undefined ? {} : { selector }),

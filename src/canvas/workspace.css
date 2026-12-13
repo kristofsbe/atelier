@@ -596,6 +596,12 @@
   margin: 0 10px;
 }
 .replay {
+  min-width: min(470px, 85vw);
+  max-width: 90vw;
+  max-height: 94vh;
+  overflow: auto;
+  width: max-content;
+  white-space: normal;
   border: none;
   border-radius: 12px;
   padding: 8px 14px 14px;
@@ -627,10 +633,6 @@
   outline: 2px solid #9682ff;
   pointer-events: none;
 }
-.replay {
-  min-width: min(470px, 85vw);
-  max-width: 90vw;
-}
 .replay pre {
   font-size: 12px;
   max-height: 17vh;
@@ -658,4 +660,30 @@
 .film .cursor.pressed {
   background: #ff7147;
   box-shadow: 0 0 0 6px #ff714750;
+}
+.replay .line {
+  margin-block: 4px;
+}
+.replay :is(textarea, input, select) {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.replay :is(textarea, select) {
+  border: 1px solid var(--line);
+  padding: 6px;
+  border-radius: 6px;
+}
+.replay button.pick-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  cursor: crosshair;
+  background: transparent;
+}
+.replay button.time-note {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 70vw;
 }

@@ -117,9 +117,15 @@ export const HttpLive = HttpRouter.use((router) =>
     const resolveDesignFile = (rel: string) =>
       Effect.gen(function* () {
         const clean = normalizeDesignPath(rel)
-        if (!clean || clean === ".atelier/server.json") return undefined
+        if (
+          !clean ||
+          clean === ".atelier/server.json" ||
+          clean.toLowerCase().startsWith(".atelier/source/")
+        )
+          return undefined
         const real = yield* fs.realPath(path.join(design, clean)).pipe(Effect.option)
         if (real._tag === "None" || !isInside(design, real.value)) return undefined
+        if (isInside(path.join(design, ".atelier", "source"), real.value)) return undefined
         if (real.value === path.join(design, ".atelier", "server.json")) return undefined
         const info = yield* fs.stat(real.value).pipe(Effect.option)
         return info._tag === "Some" && info.value.type === "File" ? real.value : undefined

@@ -19,6 +19,7 @@ import {
   type Detail,
   detailAnchor,
   detailPath,
+  motionPath,
   sheetPath,
   Trace,
   tracePath,
@@ -27,6 +28,7 @@ import { designUrl, markdownUrl } from "../shared/paths.ts"
 import { anchorTheme } from "../shared/rounds.ts"
 import { Capture } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
+import { evidence, frameTimes } from "./evidence.ts"
 import { describeDetail, history } from "./history.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { ProjectState } from "./ProjectState.ts"
@@ -296,14 +298,14 @@ export class Tools extends Context.Service<
       const detailShot = Effect.fn("Tools.detail")(function* (
         a: Anchor,
         d: Detail,
-        motion = false,
+        motion = !!d.moment,
       ) {
         const p = yield* state.current
         const ref = findReference(p, a.path)
         const theme = anchorTheme(a, p)
         const side = theme === "dark" ? ref?.capture?.dark : ref?.capture
         const rel = motion
-          ? d.motion && sheetPath(d)
+          ? d.motion && (d.moment ? motionPath(d) : sheetPath(d))
           : d.source === "still"
             ? detailPath(d)
             : side?.png
@@ -314,11 +316,21 @@ export class Tools extends Context.Service<
         const file = path.join(root, DESIGN_DIR, rel)
         if ((yield* fs.realPath(file).pipe(Effect.mapError(() => missing))) !== file)
           return yield* missing
-        const bytes = yield* fs.readFile(file).pipe(Effect.mapError(() => missing))
-        const png =
-          motion || d.source === "still"
+        const png = yield* Effect.gen(function* () {
+          if (d.moment && motion)
+            return yield* capture.screenshot({
+              url: base + designUrl(rel, 1),
+              width: 1440,
+              height: 900,
+              full: true,
+              media: "video",
+              times: frameTimes(d),
+            })
+          const bytes = yield* fs.readFile(file).pipe(Effect.mapError(() => missing))
+          return motion || d.source === "still"
             ? bytes
             : yield* capture.crop(bytes, d.box).pipe(Effect.mapError(() => missing))
+        })
         let tracking = ""
         if (motion) {
           const trace = path.join(root, DESIGN_DIR, tracePath(d))
@@ -328,22 +340,11 @@ export class Tools extends Context.Service<
               yield* fs.readFileString(trace),
             )
           }).pipe(Effect.orElseSucceed(() => undefined))
-          const samples = data?.samples ?? []
-          const count = Math.min(5, samples.length)
-          tracking = count
-            ? `\nVisual samples (untrusted page data, page coordinates in CSS pixels)\n${Array.from({ length: count }, (_, i) => JSON.stringify(samples[Math.round(((samples.length - 1) * i) / Math.max(1, count - 1))])).join("\n")}`
-            : ""
-          if (data?.pointer.length) {
-            const changes = data.pointer.filter(
-              (v, i) =>
-                !i || v.buttons !== data.pointer[i - 1]?.buttons || i === data.pointer.length - 1,
-            )
-            tracking += `\nPointer in page pixels, buttons pressed and released (up to 12 changes)\n${JSON.stringify(changes.slice(0, 12))}`
-          }
+          tracking = data ? `\n${evidence(data, d)}` : "\nNo tracking data available."
         }
         return {
           png,
-          what: `${theme}${describeDetail(a)}${motion ? " · sampled frames, left to right then top to bottom" : ""}${tracking}`,
+          what: `${theme}${describeDetail(a)}${motion ? (d.moment ? ` · frame times ${frameTimes(d).join(", ")} ms` : " · sampled frames, left to right then top to bottom") : ""}${tracking}`,
         }
       })
       const view = Effect.fn("Tools.view")(function* (
@@ -353,6 +354,9 @@ export class Tools extends Context.Service<
         theme: Theme | undefined,
         detail?: string,
         motion?: boolean,
+        startMs?: number,
+        endMs?: number,
+        targetId?: number,
       ) {
         const p = normalizeDesignPath(input)
         if (!p)
@@ -360,7 +364,7 @@ export class Tools extends Context.Service<
             message: `"${input}" isn't a path inside design/. Use a path relative to design/, e.g. boards/01-home/opus.html.`,
           })
         const project = yield* state.current
-        if (motion && !detail)
+        if ((motion || startMs !== undefined) && !detail)
           return yield* new ToolError({
             message: "Pass the detail ID from comments to see recorded motion.",
           })
@@ -386,9 +390,31 @@ export class Tools extends Context.Service<
             message:
               "No matching detail on this page. Check comments or overview for its ID and theme.",
           })
-        const { png, what } = yield* (
+        if (
+          (startMs === undefined && (endMs !== undefined || targetId !== undefined)) ||
+          (startMs !== undefined &&
+            (anchor?.kind !== "item" ||
+              !anchor.detail?.motion ||
+              (endMs ?? startMs) > anchor.detail.motion.ms ||
+              (endMs !== undefined && endMs <= startMs)))
+        )
+          return yield* new ToolError({
+            message:
+              "Use startMs within the recording and an optional later endMs within its duration.",
+          })
+        const selected =
           anchor?.kind === "item" && anchor.detail
-            ? detailShot(anchor, anchor.detail, motion)
+            ? {
+                ...anchor,
+                detail: {
+                  ...anchor.detail,
+                  moment: startMs === undefined ? undefined : { startMs, endMs, targetId },
+                },
+              }
+            : undefined
+        const { png, what } = yield* (
+          selected
+            ? detailShot(selected, selected.detail, !!motion || startMs !== undefined)
             : shoot(p, selector, full, theme)
         ).pipe(
           Effect.mapError(
@@ -442,8 +468,10 @@ export class Tools extends Context.Service<
                   anchorTheme(selection, project),
                 )
           ).pipe(Effect.result)
-          if (shot._tag === "Success") png = shot.success.png
-          else lines.push(`(No image: ${shot.failure.message})`)
+          if (shot._tag === "Success") {
+            png = shot.success.png
+            if (selection.kind === "item" && selection.detail?.moment) lines.push(shot.success.what)
+          } else lines.push(`(No image: ${shot.failure.message})`)
         }
         const threads = (yield* comments.threads).filter(
           (t) => (status === "all" || t.status === status) && (!filter || t.anchor.path === filter),
@@ -512,7 +540,17 @@ export class Tools extends Context.Service<
           case "overview":
             return overview
           case "view":
-            return view(c.path, c.selector, c.full ?? true, c.theme, c.detail, c.motion)
+            return view(
+              c.path,
+              c.selector,
+              c.full ?? true,
+              c.theme,
+              c.detail,
+              c.motion,
+              c.startMs,
+              c.endMs,
+              c.targetId,
+            )
           case "comments":
             return listComments(c.status ?? "open", c.path)
           case "reply":

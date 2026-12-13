@@ -257,7 +257,7 @@ body {
   height: 36px;
 }
 .page-actions {
-  --ratio: max(1.25, var(--z));
+  --ratio: max(1.6, var(--z));
   position: absolute;
   bottom: 0;
   display: flex;
@@ -548,4 +548,7 @@ body {
   margin-left: auto;
   font-weight: 500;
   color: #686978;
+}
+.page-actions button.load {
+  color: #5246ca;
 }
