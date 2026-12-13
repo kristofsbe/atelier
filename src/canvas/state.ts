@@ -65,6 +65,8 @@ export const nowAtom = Atom.make((get) => {
 })
 
 export const activeReferenceAtom = Atom.keepAlive(Atom.make<{ path: string } | null>(null))
+/** The drop response and the project update can arrive in either order. */
+export const addedLinkAtom = Atom.keepAlive(Atom.make<string | null>(null))
 export const activateReference = (path: string) => {
   window.dispatchEvent(new Event("atelier:show"))
   registry.set(activeReferenceAtom, { path })
@@ -75,10 +77,9 @@ export const pageModesAtom = Atom.keepAlive(Atom.make(new Map<string, PageMode>(
 export const pageMode = (item: Reference, modes: ReadonlyMap<string, PageMode>): PageMode => {
   const capture = item.capture
   if (!capture?.dark) return "light"
-  return (
-    modes.get(item.path) ??
-    (capture.status !== "ok" && capture.dark.status === "ok" ? "dark" : "light")
-  )
+  const chosen = modes.get(item.path)
+  if (chosen && (chosen !== "compare" || (capture.png && capture.dark.png))) return chosen
+  return capture.status !== "ok" && capture.dark.status === "ok" ? "dark" : "light"
 }
 
 export interface Selected {

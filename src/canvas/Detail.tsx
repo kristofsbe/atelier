@@ -19,6 +19,7 @@ import { designUrl } from "../shared/paths.ts"
 import { recordingNotice } from "../shared/timeline.ts"
 import { startsPan } from "./input.ts"
 import { Replay } from "./Replay.tsx"
+import { SamplePreview } from "./Samples.tsx"
 import { selectItem } from "./selection.ts"
 import { activateReference, registry, toast } from "./state.ts"
 import { visit } from "./studio.ts"
@@ -48,7 +49,9 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
       toast(
         detail.motion
           ? recordingNotice(detail.motion) || "Recording saved. Open Replay to annotate a moment."
-          : "Detail ready. Press C to annotate.",
+          : detail.sample
+            ? "Sample saved. Press C to annotate."
+            : "Detail ready. Press C to annotate.",
       )
     } catch (error) {
       toast(error instanceof Error ? error.message : "Could not open Chrome.")
@@ -64,7 +67,7 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
         disabled={busy}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => open()}
-        title="Browse this site, select an element or mark an area. Recording includes local HTML, CSS and sampled JS activity."
+        title="Browse, save a colour, palette or text style, or select a detail. Recording includes local HTML, CSS and sampled JS activity."
       >
         {busy ? "Inspecting…" : box ? "Inspect / record" : "Inspect live"}
       </button>
@@ -199,34 +202,50 @@ export const DetailPreview = ({
   src?: string | undefined
 }) => {
   if (!anchor.detail || !anchor.theme) return null
-  const { box, motion } = anchor.detail
+  const { box, motion, sample } = anchor.detail
   const scale = Math.min(210 / box.width, 82 / box.height, 8)
+  const size =
+    sample?.kind === "color"
+      ? { width: 42, height: 42 }
+      : { width: box.width * scale, height: box.height * scale }
   return (
     <>
-      <div className="crop" style={{ width: box.width * scale, height: box.height * scale }}>
-        <DetailImage detail={anchor.detail} src={src} />
-      </div>
-      <div className="detail-meta">
-        <b>
-          {anchor.theme === "dark" ? "Dark" : "Light"} · {motion ? "Motion" : "Detail"}
-        </b>
-        {anchor.detail.pagePath ? (
-          <small title={anchor.detail.pagePath} className="subpage">
-            From {anchor.detail.pagePath}
-          </small>
-        ) : null}
-        <small>
-          {box.x}, {box.y} · {box.width}×{box.height}
-        </small>
-      </div>
-      {motion ? (
-        <Replay key={anchor.detail.id} anchor={anchor} detail={anchor.detail} />
-      ) : (
-        <InspectButton
-          path={anchor.path}
-          theme={anchor.theme}
-          box={anchor.detail.pagePath ? undefined : box}
+      {sample?.kind !== "palette" ? (
+        <div className="crop" style={size}>
+          <DetailImage detail={anchor.detail} src={src} />
+        </div>
+      ) : null}
+      {sample ? (
+        <SamplePreview
+          sample={sample}
+          theme={anchor.theme === "dark" ? "Dark" : "Light"}
+          path={anchor.detail.pagePath}
         />
+      ) : (
+        <>
+          <div className="detail-meta">
+            <b>
+              {anchor.theme === "dark" ? "Dark" : "Light"} · {motion ? "Motion" : "Detail"}
+            </b>
+            {anchor.detail.pagePath ? (
+              <small title={anchor.detail.pagePath} className="subpage">
+                From {anchor.detail.pagePath}
+              </small>
+            ) : null}
+            <small>
+              {box.x}, {box.y} · {box.width}×{box.height}
+            </small>
+          </div>
+          {motion ? (
+            <Replay key={anchor.detail.id} anchor={anchor} detail={anchor.detail} />
+          ) : (
+            <InspectButton
+              path={anchor.path}
+              theme={anchor.theme}
+              box={anchor.detail.pagePath ? undefined : box}
+            />
+          )}
+        </>
       )}
     </>
   )

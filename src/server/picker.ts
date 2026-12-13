@@ -1,4 +1,5 @@
 import { RECORD_BYTES, RECORD_MS, recordingLimits } from "../shared/contract.ts"
+import { COLOR_HEX, LINK_FACTS_SCRIPT } from "./linkFacts.ts"
 // CDP isolated world. No project data, page bindings or extension privileges.
 // Install before site scripts, including on the fresh first visit.
 export const GUARDS = `
@@ -161,7 +162,7 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
   const label=document.createElement('span')
   label.style.cssText='padding:0 8px;width:235px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:pre'
   bar.append(label)
-  let start, locked=initial, hover, node, done=false, mode='Browse', notice=''
+  let start, locked=initial, hover, node, hit, done=false, mode='Browse', notice=''
   const toRect=(r)=> {
     const x=Math.max(0,Math.floor(r.left)), y=Math.max(0,Math.floor(r.top))
     const width=Math.min(innerWidth,1440-Math.round(scrollX),Math.ceil(r.right))-x
@@ -190,10 +191,12 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
   }
   const draw=()=>{
     const r=locked || hover
+    const pixel=mode==='Colour'
     outline.style.display=r?'block':'none'
-    if(r) Object.assign(outline.style,{left:(r.x-scrollX)+'px',top:(r.y-scrollY)+'px',width:r.width+'px',height:r.height+'px'})
+    if(r) Object.assign(outline.style,{left:(r.x-scrollX-(pixel?7:0))+'px',top:(r.y-scrollY-(pixel?7:0))+'px',width:(pixel?15:r.width)+'px',height:(pixel?15:r.height)+'px',
+      background:pixel?'transparent':'#6556ff15',borderRadius:pixel?'50%':'0',boxShadow:pixel?'0 0 0 3px white':'none'})
     const text=locked ? (node?describe(node)+' · ':'')+locked.width+'×'+locked.height :
-      scrollY>=6000?'Outside first 6000 px':mode==='Browse'?'Follow links or scroll':mode==='Select'?'Click an element':'Drag to mark an area'
+      scrollY>=6000?'Outside first 6000 px':mode==='Browse'?'Follow links or scroll':pixel?'Click a pixel to save its colour':mode==='Select'?'Click an element':'Drag to mark an area'
     label.textContent=notice || text+'\nHTML/CSS + JS samples · Space saves\nAuto-save at ${recordingLimits}'
     for(const b of modes){
       const on=b.textContent===mode
@@ -202,6 +205,9 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
       b.style.color=on?'#272147':'white'
     }
     still.hidden=area.hidden=!locked
+    const fields='input,textarea,select,option,[contenteditable]'
+    font.hidden=textColour.hidden=!locked || !node || !!node.closest(fields) || !!node.querySelector(fields)
+    palette.hidden=!!locked
     reset.hidden=!locked && !node
     parent.hidden=!node || !node.parentElement
     view.hidden=!screen()
@@ -212,7 +218,7 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
     draw()
     requestAnimationFrame(follow)
   }
-  const finish=action=>{
+  const finish=(action,sample)=>{
     if(done)return
     const viewport=screen() || (action==='start' && {x:0,y:0,width:innerWidth,height:innerHeight})
     if(!viewport && action!=='cancel')return
@@ -221,16 +227,42 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
     window.handlers=Object.create(null)
     if(action==='area' || action==='view')window.begin(action==='area'?locked:screen())
     if(!locked)node=null
-    if(node)window.track(node,selector(node))
-    resolve(action==='cancel'?null:{action,box:locked||viewport,viewport,
-      element:node?describe(node):undefined,selector:node?selector(node):undefined})
+    if(node && !sample)window.track(node,selector(node))
+    resolve(action==='cancel'?null:{action,box:locked||viewport,viewport,sample,
+      element:node?describe(node):undefined,selector:node && !sample?selector(node):undefined})
+  }
+  const saveText=asFont=>{
+    if(!node || !locked || !node.isConnected)return
+    ${COLOR_HEX}
+    const style=getComputedStyle(node)
+    const color=hex(style.color,1)
+    if(!color){
+      notice='Transparent text. Try Colour instead.'
+      draw()
+      return
+    }
+    if(!asFont)return finish('style',{kind:'color',hex:color})
+    const family=style.fontFamily.slice(0,512)
+    if(!family || /[<>;{}()\\/:\p{C}]/u.test(family)){
+      notice='Cannot save this font family.'
+      draw()
+      return
+    }
+    // Keep a small specimen around the click, even for a wide paragraph.
+    const width=Math.min(locked.width,640),height=Math.min(locked.height,144)
+    const x=Math.min(locked.x+locked.width-width,Math.max(locked.x,Math.floor(hit.x-width/2)))
+    const y=Math.min(locked.y+locked.height-height,Math.max(locked.y,Math.floor(hit.y-height/2)))
+    locked={x,y,width,height}
+    window.selectedElement=node
+    finish('style',{kind:'font',family,hex:color,size:style.fontSize,weight:style.fontWeight,
+      tracking:style.letterSpacing,lineHeight:style.lineHeight})
   }
   const actions=new Map()
   const button=(name,fn)=>{
     const b=document.createElement('button')
     b.type='button'
     b.textContent=name
-    b.style.cssText='font:600 13px system-ui;border:0;border-radius:7px;padding:8px 11px;color:#232132;background:#f6f5ff;cursor:pointer'
+    b.style.cssText='font:600 13px system-ui;border:0;border-radius:7px;padding:8px 9px;color:#232132;background:#f6f5ff;cursor:pointer'
     actions.set(b,fn)
     bar.append(b)
     return b
@@ -242,10 +274,18 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
     if(mode!=='Browse')node=locked=null
     draw()
   }
-  const modes=['Browse','Select','Area'].map(name=>button(name,()=>choose(name)))
+  const modes=['Browse','Select','Area','Colour'].map(name=>button(name,()=>choose(name)))
+  const palette=button('Palette',()=>{
+    const facts=${LINK_FACTS_SCRIPT}
+    finish('style',{kind:'palette',colors:[...new Set([facts.background,...facts.colors.map(c=>c.color)])]})
+  })
+  palette.title='Save this page’s background and main CSS colours'
   const parent=button('Parent',()=>{node=node.parentElement})
   const reset=button('Reselect',()=>choose(node?'Select':'Area'))
   const still=button('Use still',()=>finish('still'))
+  const font=button('Save font',()=>saveText(true))
+  const textColour=button('Text colour',()=>saveText(false))
+  textColour.title='Save the selected element’s CSS text colour'
   const area=button('Record area',()=>finish('area'))
   const view=button('Record view',()=>finish('view'))
   view.title='Keep the whole visible page in frame. Press Space to stop.'
@@ -285,6 +325,17 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
         return block(e)
       }
       if(mode==='Browse')return false
+      if(mode==='Colour'){
+        if(e.isTrusted && (name==='pointermove' || (name==='click' && !e.button))){
+          const x=Math.floor(e.clientX),y=Math.floor(e.clientY)
+          hover=toRect({left:x,top:y,right:x+1,bottom:y+1})
+          if(hover && name==='click'){
+            locked=hover
+            finish('pixel')
+          }else draw()
+        }
+        return block(e)
+      }
       if(e.isTrusted && !locked){
         if(name==='pointermove'){
           const el=mode==='Select' && target(e)
@@ -293,6 +344,7 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
         }else if(name==='pointerdown' && !e.button){
           start={x:e.clientX,y:e.clientY}
         }else if(name==='pointerup' && start){
+          hit={x:e.clientX+scrollX,y:e.clientY+scrollY}
           locked=dragged(e)
           node=locked || mode==='Area'?null:target(e)
           start=hover=null

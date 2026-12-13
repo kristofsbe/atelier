@@ -18,7 +18,7 @@ import { type FileVersion, type ScanResult, scanProject } from "../project/model
 import { DESIGN_DIR, isRuntimePath, isTempFile } from "../project/paths.ts"
 import type { FrameState, Project, Recording, Styles as StylesState } from "../shared/contract.ts"
 import { Comments } from "./Comments.ts"
-import { recordingsIn } from "./details.ts"
+import { detailsIn } from "./details.ts"
 import { LinkCaptures } from "./LinkCaptures.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
@@ -37,8 +37,9 @@ export class ProjectState extends Context.Service<
     readonly frameStates: Effect.Effect<ReadonlyMap<string, FrameState>>
     /** Rescan now (after the server changes files itself, and in tests). */
     readonly refresh: Effect.Effect<void>
+    readonly captureLink: (path: string) => Effect.Effect<boolean>
+    readonly addDetail: (r: Recording) => Effect.Effect<void>
     /** Re-publish without rescanning (comments or captures changed in memory). */
-    readonly addRecording: (r: Recording) => Effect.Effect<void>
     readonly republish: Effect.Effect<void>
   }
 >()("atelier/server/ProjectState") {
@@ -55,7 +56,7 @@ export class ProjectState extends Context.Service<
       const log = yield* SessionLog
       const design = path.join(root, DESIGN_DIR)
 
-      const recordings = yield* recordingsIn(design)
+      const saved = yield* detailsIn(design)
       const timedStyles = (
         mode: "full" | "incremental",
         run: Effect.Effect<StylesState>,
@@ -89,8 +90,16 @@ export class ProjectState extends Context.Service<
             ...g,
             items: g.items.map((r) => {
               const c = caps.get(r.path)
-              const saved = recordings.filter((v) => v.path === r.path && v.url === r.url)
-              return c ? { ...r, capture: c, ...(saved.length ? { recordings: saved } : {}) } : r
+              if (!r.url) return r
+              const items = saved.filter((v) => v.path === r.path && v.url === r.url)
+              const recordings = items.filter((v) => v.detail.motion)
+              const details = items.filter((v) => !v.detail.motion)
+              return {
+                ...r,
+                capture: c,
+                ...(recordings.length ? { recordings } : {}),
+                ...(details.length ? { details } : {}),
+              }
             }),
           }))
           return {
@@ -197,10 +206,11 @@ export class ProjectState extends Context.Service<
           ),
         frameStates: Ref.get(frameStates),
         refresh: lock.withPermit(refresh),
-        addRecording: (r) =>
+        captureLink: (p) => lock.withPermit(captures.start(p).pipe(Effect.tap(() => republish))),
+        addDetail: (r) =>
           lock.withPermit(
             Effect.gen(function* () {
-              recordings.unshift(r)
+              saved.unshift(r)
               yield* republish
             }),
           ),

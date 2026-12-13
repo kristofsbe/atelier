@@ -11,7 +11,7 @@ import {
 } from "../shared/contract.ts"
 import type { Inspection } from "./inspect.ts"
 
-// A recording manifest is the final write, so an interrupted capture never appears in Brief.
+// Publish the manifest last. Stills, style samples and recordings all survive without a note.
 export const saveDetail = Effect.fn("saveDetail")(function* (
   design: string,
   recording: Recording,
@@ -41,11 +41,11 @@ export const saveDetail = Effect.fn("saveDetail")(function* (
     yield* save(motionPath(detail), clip.video)
     yield* save(sheetPath(detail), clip.sheet)
     yield* save(tracePath(detail), JSON.stringify(clip.trace))
-    yield* save(`.atelier/details/${detail.id}.json`, JSON.stringify(recording))
   }
+  yield* save(`.atelier/details/${detail.id}.json`, JSON.stringify(recording))
 })
 
-export const recordingsIn = (design: string) =>
+export const detailsIn = (design: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const dir = path.join(design, ".atelier", "details")
@@ -59,7 +59,7 @@ export const recordingsIn = (design: string) =>
         const r = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Recording))(
           yield* fs.readFileString(file),
         )
-        if (r.detail.motion && name === `${r.detail.id}.json`) list.push(r)
+        if (r.detail.source === "still" && name === `${r.detail.id}.json`) list.push(r)
       }).pipe(Effect.ignore)
     }
     return list.sort((a, b) => b.created - a.created)

@@ -149,6 +149,9 @@ it("keeps a fixed region on a zoomed and panned area recording through Review an
     await live.mouse.up()
     await press(live, "Record area")
     await live.waitForFunction("document.title.includes('Space saves')")
+    // The title changes on the gesture. Wait for encoder setup before
+    // timing a clip long enough to seek to 1.5 s under concurrent Chrome load.
+    await encoder.waitForFunction("typeof window.appendFrame === 'function'")
     await live.waitForTimeout(2200)
     await live.keyboard.press("Space")
     const result = await pending

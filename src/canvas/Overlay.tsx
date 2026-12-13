@@ -26,6 +26,8 @@ import {
 export interface OverlayProps {
   readonly path: string
   readonly theme?: Theme | undefined
+  /** A saved link without an image has no page coordinates to pin against. */
+  readonly card?: boolean
   /** Frames: the element's current box, or null if its selector no longer resolves. */
   readonly place?: (anchor: ElementAnchor) => Box | null
   /** Bumps when the frame document changes, so element anchors resolve again. */
@@ -213,7 +215,7 @@ const Composer = () => {
   )
 }
 
-export const Overlay = ({ path, place, theme }: OverlayProps) => {
+export const Overlay = ({ path, place, theme, card }: OverlayProps) => {
   const project = useAtomValue(projectAtom)
   const selection = useAtomValue(selectionAtom)
   const composing = useAtomValue(composingAtom)
@@ -222,6 +224,9 @@ export const Overlay = ({ path, place, theme }: OverlayProps) => {
   const matches = (anchor: Anchor) =>
     anchor.path === path &&
     (!theme || (anchor.kind === "item" && (anchor.theme ?? "light") === theme))
+  const detached = (a: Anchor) =>
+    card || (a.kind === "item" && (a.detail?.sample || a.detail?.pagePath))
+  const spot = (a: Anchor) => (detached(a) ? { x: 0, y: 0, moved: false } : spotOf(a, place))
   const threads = (project?.comments ?? []).filter(
     (t) => matches(t.anchor) && (t.status === "open" || showResolved),
   )
@@ -229,14 +234,14 @@ export const Overlay = ({ path, place, theme }: OverlayProps) => {
   return (
     <>
       {selected?.kind === "item" ? (
-        selected.detail ? (
+        selected.detail && !detached(selected) ? (
           <RegionOutline box={selected.detail.box} detail={selected.detail} />
         ) : (
           <div className="item-selected" />
         )
       ) : null}
       {project?.studio?.feedback
-        .filter((f) => matches(f.anchor))
+        .filter((f) => matches(f.anchor) && !detached(f.anchor))
         .map((f) => {
           const spot = spotOf(f.anchor, place)
           return (
@@ -260,15 +265,16 @@ export const Overlay = ({ path, place, theme }: OverlayProps) => {
           )
         })}
       {threads.map((thread) => {
-        const spot = spotOf(thread.anchor, place)
         const isOpen = open === thread.id
+        if (!isOpen && detached(thread.anchor)) return null
+        const location = spot(thread.anchor)
         return (
-          <At key={thread.id} spot={spot} front={isOpen}>
+          <At key={thread.id} spot={location} front={isOpen}>
             <button
               type="button"
               className={thread.status === "resolved" ? "pin resolved" : "pin"}
               tabIndex={-1}
-              title={spot.moved ? "moved?" : `#${thread.number}`}
+              title={location.moved ? "moved?" : `#${thread.number}`}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 const a = thread.anchor
@@ -279,13 +285,13 @@ export const Overlay = ({ path, place, theme }: OverlayProps) => {
             >
               {thread.number}
             </button>
-            {spot.moved ? <span className="pin-moved">moved?</span> : null}
-            {isOpen ? <ThreadCard thread={thread} moved={spot.moved} /> : null}
+            {location.moved ? <span className="pin-moved">moved?</span> : null}
+            {isOpen ? <ThreadCard thread={thread} moved={location.moved} /> : null}
           </At>
         )
       })}
       {selected && composing ? (
-        <At spot={spotOf(selected, place)} front>
+        <At spot={spot(selected)} front>
           <Composer />
         </At>
       ) : null}

@@ -7,6 +7,7 @@ import {
   type Inspect,
   PAGE_WIDTH,
   Region,
+  StyleSample,
   Trace,
 } from "../shared/contract.ts"
 import { sampleActivity } from "./activity.ts"
@@ -15,15 +16,17 @@ import { clock, Journey } from "./journey.ts"
 import { record, still } from "./motion.ts"
 import { pagePath, protectNavigation, publicSite } from "./navigation.ts"
 import { GUARDS, PICKER, TRACKER } from "./picker.ts"
+import { sampleStyle } from "./samples.ts"
 import { collectSource, SOURCE, type SourceHistory } from "./source.ts"
 import { VISUALS } from "./visuals.ts"
 
 const Pick = Schema.NullOr(
   Schema.Struct({
-    action: Schema.Literals(["still", "area", "view", "start"]),
+    action: Schema.Literals(["still", "area", "view", "start", "style", "pixel"]),
     box: Region,
     viewport: Region,
     element: Schema.optional(Schema.String),
+    sample: Schema.optional(StyleSample),
     selector: Schema.optional(Schema.String),
   }),
 )
@@ -148,6 +151,10 @@ export const inspectPage = async (
     pagePath: subpage,
   }
   if (action === "still") return { detail, png: await still(cdp, encoder, box) }
+  if (action === "style" || action === "pixel") {
+    const { png, sample } = await sampleStyle(cdp, encoder, box, world, picked.sample)
+    return { detail: { ...detail, sample }, png }
+  }
   onStart?.()
   if (action === "start") {
     if (!restart) throw Error("Cannot start a fresh session.")

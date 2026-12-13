@@ -1,10 +1,11 @@
-// Runs inside the captured page (as a string, so the server needs no DOM types). Returns LinkFacts.
-export const LINK_FACTS_SCRIPT = `(() => {
+// Shared by the isolated live picker and the full capture. Work on a new,
+// detached 1×1 surface, never a rendering context owned by the page.
+export const COLOR_HEX = `
   // Any CSS colour (rgb, lab, oklch, color-mix…) → #rrggbb through a 1×1 canvas; mostly
   // transparent colours (overlays, hairline tints) are not part of the palette → "".
   const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
   const seen = new Map();
-  const hex = (c) => {
+  const hex = (c, minAlpha=128) => {
     if (!c || c === "transparent") return "";
     if (seen.has(c)) return seen.get(c);
     let out = "";
@@ -14,11 +15,15 @@ export const LINK_FACTS_SCRIPT = `(() => {
       ctx.fillStyle = c;
       ctx.fillRect(0, 0, 1, 1);
       const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
-      if (a >= 128) out = "#" + [r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("");
+      if (a >= minAlpha) out = "#" + [r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("");
     }
     seen.set(c, out);
     return out;
-  };
+  };`
+
+// Runs inside the captured page (as a string, so the server needs no DOM types). Returns LinkFacts.
+export const LINK_FACTS_SCRIPT = `(() => {
+  ${COLOR_HEX}
   const add = (map, key, w) => { if (key) map.set(key, (map.get(key) || 0) + w); };
   const share = (map, n) => {
     const total = [...map.values()].reduce((a, b) => a + b, 0) || 1;
@@ -26,8 +31,11 @@ export const LINK_FACTS_SCRIPT = `(() => {
   };
   const fonts = new Map(), fontSizes = new Map(), fontWeights = new Map(), colors = new Map();
   const vw = innerWidth, maxY = Math.min(document.documentElement.scrollHeight, 6000);
-  const els = [...document.querySelectorAll("body *")].slice(0, 5000);
-  for (const el of els) {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+  for (let i=0; i<5000; i++) {
+    const el = walker.nextNode();
+    if (!el) break;
+    if (el.closest("script,style,template,textarea,input,option,select,datalist,[contenteditable],iframe,object,embed")) continue;
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
     const r = el.getBoundingClientRect();

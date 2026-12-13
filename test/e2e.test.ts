@@ -523,19 +523,11 @@ describe("atelier end to end", () => {
     ).json()) as { path: string }
     expect(link.path).toBe("references/example.com-some-20page.url")
     expect((await post("/_atelier/api/drop/link", { url: "javascript:alert(1)" })).status).toBe(400)
-    // http links are saved but not captured (https only).
+    // Legacy HTTP shortcuts remain readable. The server refuses to queue a visit.
+    expect((await post("/_atelier/api/capture", link)).status).toBe(400)
     expect(
-      await waitFor(() => {
-        const json = path.join(
-          project,
-          "design",
-          ".atelier",
-          "captures",
-          "example.com-some-20page.url.json",
-        )
-        return existsSync(json) && readFileSync(json, "utf8").includes("only https")
-      }, 10000),
-    ).toBe(true)
+      existsSync(path.join(project, "design/.atelier/captures/example.com-some-20page.url.json")),
+    ).toBe(false)
 
     // Canvas log batch.
     expect(
@@ -590,13 +582,13 @@ describe("atelier end to end", () => {
       "selection",
       "drop.file",
       "drop.link",
-      "capture.link",
       "canvas.test",
       "http",
       "server.stop",
     ]) {
       expect(types.has(t), t).toBe(true)
     }
+    expect(types.has("capture.link")).toBe(false)
     const viewCall = log.find(
       (e) => e.type === "tool.call" && (e.params as { tool: string }).tool === "view",
     ) as unknown as { meta: { client: { name: string } }; png: { file: string } }

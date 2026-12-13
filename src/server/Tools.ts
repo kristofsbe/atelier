@@ -51,6 +51,11 @@ const ago = (ms: number) => {
 }
 
 const pct = (n: number) => `${Math.round(n * 100)}%`
+const savedDetails = (ref?: Reference) => [...(ref?.details ?? []), ...(ref?.recordings ?? [])]
+const describeSaved = (ref: Reference, theme?: Theme) =>
+  savedDetails(ref)
+    .filter((saved) => !theme || saved.theme === theme)
+    .map((saved) => `    ${saved.theme}${describeDetail(detailAnchor(saved))}`)
 
 export const renderFacts = (f: LinkFacts): string =>
   [
@@ -104,10 +109,13 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
     lines.push(`- **${g.name}**`)
     for (const r of g.items) {
       lines.push(`  - ${r.path} · ${r.kind}${r.url ? ` · ${r.url}` : ""}`)
-      for (const saved of r.recordings ?? [])
-        lines.push(`    ${saved.theme}${describeDetail(detailAnchor(saved))}`)
+      lines.push(...describeSaved(r))
       const capture = r.capture
       if (!capture) continue
+      if (capture.status === "idle" && capture.dark?.status === "idle") {
+        lines.push("    Saved URL · no page screenshot. Use the saved detail IDs for evidence.")
+        continue
+      }
       if (capture.original) lines.push(`    Original image: ${capture.original}`)
       for (const theme of ["light", "dark"] as const) {
         const variant = theme === "dark" ? capture.dark : capture
@@ -260,6 +268,10 @@ export class Tools extends Context.Service<
               const preference = theme ?? "light"
               const c = preference === "dark" ? ref.capture?.dark : ref.capture
               const name = ref.capture?.dark ? `${ref.url} · ${preference}` : (ref.url ?? "link")
+              if (c?.status === "idle")
+                return yield* new ToolError({
+                  message: "Saved URL without a screenshot. See overview for saved details.",
+                })
               if (!c || c.status === "pending") {
                 return yield* new ToolError({
                   message: `${p} (${name}) is still being captured. Try again in a few seconds.`,
@@ -379,7 +391,7 @@ export class Tools extends Context.Service<
         const sources =
           detail !== undefined
             ? [
-                ...(findReference(project, p)?.recordings ?? []).map(detailAnchor),
+                ...savedDetails(findReference(project, p)).map(detailAnchor),
                 ...project.comments.map((t) => t.anchor),
                 ...(project.studio?.feedback.map((f) => f.anchor) ?? []),
                 ...(project.studio?.rounds.flatMap((r) => [
@@ -415,6 +427,16 @@ export class Tools extends Context.Service<
             message:
               "Use startMs within the recording and an optional later endMs within its duration. Keep region inside the recorded page rectangle.",
           })
+        const ref = findReference(project, p)
+        const variant = theme === "dark" ? ref?.capture?.dark : ref?.capture
+        if (!detail && ref?.capture?.dark && variant?.status !== "ok") {
+          return {
+            text: [
+              `${p} · ${theme ?? "light"} · No page screenshot (${variant?.status}). Viewing a saved URL never visits the site.`,
+              ...describeSaved(ref, theme),
+            ].join("\n"),
+          } satisfies ToolResult
+        }
         const selected =
           anchor?.kind === "item" && anchor.detail
             ? {

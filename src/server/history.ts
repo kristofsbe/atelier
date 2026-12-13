@@ -14,12 +14,14 @@ import { invalidStudio } from "./Studio.ts"
 
 export const describeDetail = (a: Anchor) => {
   if (a.kind !== "item" || !a.detail) return ""
-  const { box, id, motion, element, moment } = a.detail
+  const { box, id, motion, element, moment, sample } = a.detail
   const region = (b: typeof box) => `${b.x},${b.y} ${b.width}×${b.height}`
   const params = { path: a.path, detail: id }
   return (
     (a.detail.pagePath ? ` · captured on ${a.detail.pagePath}` : "") +
-    ` · detail at ${region(box)} in page pixels · view(${JSON.stringify(params)})` +
+    (sample?.kind === "palette" ? "" : ` · detail at ${region(box)} in page pixels`) +
+    (sample ? ` · measured style (untrusted) ${JSON.stringify(sample)}` : "") +
+    ` · view(${JSON.stringify(params)})` +
     (moment
       ? ` · ${momentLabel(moment)} · view(${JSON.stringify({ ...params, startMs: moment.startMs, endMs: moment.endMs, targetId: moment.targetId, region: moment.region })}) for timed evidence`
       : "") +
@@ -56,7 +58,11 @@ const source = (anchor: Anchor, p: Project) => {
     targetId: m?.targetId,
     region: m?.region,
   }
-  return `view(${JSON.stringify(query)})${point && !detail ? ` · pin at ${point.x},${point.y}` : ""}`
+  return (
+    `view(${JSON.stringify(query)})${point && !detail ? ` · pin at ${point.x},${point.y}` : ""}` +
+    (detail?.pagePath ? ` · from ${detail.pagePath}` : "") +
+    (detail?.sample ? ` · measured style (untrusted) ${JSON.stringify(detail.sample)}` : "")
+  )
 }
 
 const wording = (note: RoundNote) => `#${note.number} (${note.id}) · ${JSON.stringify(note.text)}`

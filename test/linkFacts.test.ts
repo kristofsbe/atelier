@@ -98,6 +98,12 @@ it("backfills only missing website themes with real Chrome preferences and isola
         const service = yield* LinkCaptures
         yield* service.sync(links)
         yield* service.sync(links)
+        const initial = yield* service.get
+        for (const { path } of links.slice(1)) {
+          expect(initial.get(path)).toEqual({ status: "idle", dark: { status: "idle" } })
+          expect(yield* service.start(path)).toBe(true)
+          expect(yield* service.start(path)).toBe(true)
+        }
         return yield* Effect.sleep(50).pipe(
           Effect.andThen(service.get),
           Effect.repeat({

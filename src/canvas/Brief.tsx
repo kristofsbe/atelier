@@ -11,7 +11,8 @@ import { designUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
 import { ownerNotes } from "../shared/rounds.ts"
 import { addFiles, addLink } from "./drop.ts"
 import { NoteGroup } from "./Notes.tsx"
-import { activeReferenceAtom, pageMode, pageModesAtom, toast } from "./state.ts"
+import { SampleRow } from "./Samples.tsx"
+import { activeReferenceAtom, pageMode, pageModesAtom, selectionAtom, toast } from "./state.ts"
 import { focusReference, save, visit } from "./studio.ts"
 import { Themes } from "./Themes.tsx"
 
@@ -85,7 +86,7 @@ export const Brief = ({
           required
         />
         <button className="soft" type="submit">
-          Capture
+          Add
         </button>
       </form>
       {referenceGroups(groups).map((group) => (
@@ -120,15 +121,27 @@ const ReferenceEntry = ({
   const mode = pageMode(item, useAtomValue(pageModesAtom))
   const light = item.capture
   const active = useAtomValue(activeReferenceAtom)
+  const selected = useAtomValue(selectionAtom)?.anchor
+  const detail =
+    selected?.kind === "item" && selected.path === item.path ? selected.detail?.id : undefined
   const row = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const rail = row.current?.closest(".rail")
     if (!rail || !row.current || active?.path !== item.path) return
     const bounds = rail.getBoundingClientRect()
-    const r = (row.current.querySelector(".reference-entry") ?? row.current).getBoundingClientRect()
+    const target = detail
+      ? row.current.querySelector(
+          '.saved-detail[aria-current="true"],.recording[aria-current="true"]',
+        )
+      : null
+    const r = (
+      target ??
+      row.current.querySelector(".reference-entry") ??
+      row.current
+    ).getBoundingClientRect()
     rail.scrollTop +=
       Math.min(0, r.top - bounds.top - 8) + Math.max(0, r.bottom - bounds.bottom + 8)
-  }, [active, item.path])
+  }, [active, item.path, detail])
   const dark = light?.dark
   const capture = mode === "dark" ? dark : light
   const thumb = item.kind === "image" ? item.path : (capture?.original ?? capture?.png)
@@ -142,9 +155,27 @@ const ReferenceEntry = ({
         aria-current={active?.path === item.path}
         onClick={() => focusReference(item.path)}
       >
-        {thumb ? <img alt="" src={designUrl(thumb, item.version)} /> : null}
+        {thumb ? (
+          <img alt="" src={designUrl(thumb, item.version)} />
+        ) : dark ? (
+          <svg
+            className="link-icon"
+            width="44"
+            height="44"
+            viewBox="0 0 44 44"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            aria-hidden="true"
+          >
+            <circle cx="22" cy="22" r="10" />
+            <ellipse cx="22" cy="22" rx="4" ry="10" />
+            <path d="M12 22h20" />
+          </svg>
+        ) : null}
         <span>
           <b>{label}</b>
+          {capture?.status === "idle" ? <small>Saved link</small> : null}
           {!dark ? <small>{capture?.error ?? capture?.status ?? item.kind}</small> : null}
         </span>
       </button>
@@ -155,14 +186,29 @@ const ReferenceEntry = ({
           ({ anchor: a }) =>
             a.kind === "item" &&
             !a.detail?.motion &&
+            !item.details?.some((d) => d.detail.id === a.detail?.id) &&
             (!dark || mode === "compare" || (a.theme ?? "light") === mode),
         )}
       />
+      {item.details?.map((saved) => (
+        <SampleRow key={saved.detail.id} saved={saved} current={detail === saved.detail.id}>
+          <NoteGroup
+            project={project}
+            notes={notes.filter(
+              ({ anchor: a }) =>
+                a.kind === "item" &&
+                a.detail?.id === saved.detail.id &&
+                (a.theme ?? "light") === saved.theme,
+            )}
+          />
+        </SampleRow>
+      ))}
       {item.recordings?.map((recording) => (
         <div className="clip-row" key={recording.detail.id}>
           <button
             type="button"
             className="recording"
+            aria-current={detail === recording.detail.id}
             title={new Date(recording.created).toLocaleString()}
             onClick={() => visit(detailAnchor(recording))}
           >

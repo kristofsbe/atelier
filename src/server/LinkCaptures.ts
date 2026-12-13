@@ -1,4 +1,4 @@
-// Link references (.webloc/.url) are captured in the background (SPEC §3, V-22):
+// Saving a URL is local. Capture visits the saved address on explicit request.
 // The original cache files hold light or direct media. Dark uses its own .dark.png/.dark.json.
 
 import path from "node:path"
@@ -7,6 +7,7 @@ import { writeAtomic } from "../project/atomic.ts"
 import { DESIGN_DIR } from "../project/paths.ts"
 import { type CaptureVariant, type LinkCapture, LinkFacts, type Theme } from "../shared/contract.ts"
 import { Capture, imageFormats } from "./Capture.ts"
+import { publicSite } from "./navigation.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
 
@@ -38,8 +39,9 @@ export const captureName = (designPath: string, theme: Theme = "light") =>
 export class LinkCaptures extends Context.Service<
   LinkCaptures,
   {
-    /** Called after every scan with the current link references: queues new or changed URLs. */
+    /** Restore previous captures and complete a legacy one-sided cache. */
     readonly sync: (links: ReadonlyArray<LinkInput>) => Effect.Effect<void>
+    readonly start: (path: string) => Effect.Effect<boolean>
     readonly get: Effect.Effect<ReadonlyMap<string, LinkCapture>>
     /** Emits when a capture finishes. */
     readonly updates: Stream.Stream<void>
@@ -70,14 +72,15 @@ export class LinkCaptures extends Context.Service<
             }
           : { status: "failed", error: s.error }
 
-      // Check each side independently. Retry missing and failed captures once per startup.
+      // Remember failures across restarts. A retry is an explicit choice.
       const cached = (link: LinkInput, theme: Theme) =>
         Effect.gen(function* () {
           const name = captureName(link.path, theme)
           const stored = yield* decodeStored(
             yield* fs.readFileString(path.join(dir, `${name}.json`)),
           )
-          if (stored.url !== link.url || stored.status !== "ok") return
+          if (stored.url !== link.url) return
+          if (stored.status === "failed") return fromStored(name, stored)
           if (!(yield* fs.exists(path.join(dir, `${name}.png`)))) return
           if (
             stored.format &&
@@ -95,6 +98,27 @@ export class LinkCaptures extends Context.Service<
           return next
         })
 
+      const pending = { status: "pending" } as const
+      const idle = { status: "idle" } as const
+      const start = (p: string) =>
+        Effect.gen(function* () {
+          const entry = (yield* Ref.get(entries)).get(p)
+          if (!entry?.capture.dark || !publicSite(new URL(entry.url))) return false
+          const { capture: light, url } = entry
+          const dark = entry.capture.dark
+          if (light.status === "pending" || dark.status === "pending") return true
+          const needLight = light.status !== "ok"
+          const needDark = dark.status !== "ok"
+          if (!needLight && !needDark) return true
+          yield* set(p, {
+            url,
+            capture: { ...(needLight ? pending : light), dark: needDark ? pending : dark },
+          })
+          if (needLight) yield* Queue.offer(queue, { path: p, url, theme: "light" })
+          if (needDark) yield* Queue.offer(queue, { path: p, url, theme: "dark" })
+          return true
+        })
+
       const sync = (links: ReadonlyArray<LinkInput>) =>
         Effect.gen(function* () {
           const current = yield* Ref.get(entries)
@@ -105,13 +129,14 @@ export class LinkCaptures extends Context.Service<
             const light = yield* cached(link, "light")
             const website = !light?.original && link.url.startsWith("https:")
             const dark = website ? yield* cached(link, "dark") : undefined
-            const pending = { status: "pending" } as const
+            const fallback = website
+              ? idle
+              : { status: "failed" as const, error: "Only HTTPS links can be captured." }
             yield* set(link.path, {
               url: link.url,
-              capture: { ...(light ?? pending), ...(website ? { dark: dark ?? pending } : {}) },
+              capture: { ...(light ?? fallback), ...(website ? { dark: dark ?? idle } : {}) },
             })
-            if (!light) yield* Queue.offer(queue, { ...link, theme: "light" })
-            if (website && !dark) yield* Queue.offer(queue, { ...link, theme: "dark" })
+            if (website && ((!dark && light?.png) || (!light && dark?.png))) yield* start(link.path)
           }
         })
 
@@ -182,6 +207,7 @@ export class LinkCaptures extends Context.Service<
 
       return LinkCaptures.of({
         sync,
+        start,
         get: Ref.get(entries).pipe(
           Effect.map((m) => new Map([...m].map(([k, v]) => [k, v.capture]))),
         ),

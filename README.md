@@ -30,32 +30,50 @@ In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools*
 
 ## Go from a brief to a system
 
-1. **Brief** — describe the project, audience and constraints. Save the brief or queue it with your first round. Upload or drop files, paste an image or GIF, or paste an HTTPS URL outside a text field. You can also enter a URL and click **Capture**. Websites get a screenshot and a font and colour summary. GIFs play on the canvas. Imported videos have pause and seek controls. Agents see up to four frames together for either format. Add a screenshot if a site blocks Chrome. Click a reference to leave feedback. Your latest note appears under the matching thumbnail. Expand earlier notes or click a caption to jump to its pin or recorded moment.
+1. **Brief** — describe the project, audience and constraints. Save the brief or queue it with your first round. Upload or drop files, paste an image or GIF, or paste an HTTPS URL outside a text field. You can also enter a URL and press **Enter** or **Add**. Saving the link makes no visit. Choose what to collect from its card. GIFs play on the canvas. Imported videos have pause and seek controls. Agents see up to four frames together for either format. Add a screenshot if a site blocks Chrome. Click a reference to leave feedback. Your latest note appears under the matching thumbnail. Expand earlier notes or click a caption to jump to its pin or recorded moment.
 2. **Plan first round** — choose one to four directions, edit the suggestions, and click **Queue round**. Atelier assigns distinct destinations. Click **Copy coordinator instruction** and paste it into T3 in the project folder. Alternatively, use **Copy job** for individual threads to choose a specific provider for each direction. You can run them in parallel.
 3. **Rounds** — watch saves arrive. **Compare** shows the overview. Under **Flip drafts**, choose a draft, zoom and scroll to a detail, then choose another to see the same part at the same scale. **Queued** means available. **Claimed** means an MCP worker reserved the job. **Finished** means it reported completion and the files exist. Atelier runs no model or shell command itself. If a worker stops, stop its thread first, then **Release claim** and copy the job again. Existing files stay in place.
 4. **Review** — click an element, or click a frame label to select everything. If you clicked a letter or an icon, **↑ Parent** steps out to the enclosing element. **Like** and **Dislike** give direction. **Pick** tells the next agent what to combine. Use **Comment** for a precise note. Review shows your picks first, with your notes on that exact frame or element. Click a pick or note to jump back. Resolved threads stay available to agents.
 5. **Next round** — with picks, start with one combined draft. To compare treatments, choose more agents and describe the difference to test. For a wider search, select **Explore broadly around the picks**. Expand **Use a note in this round** and choose **Use** to prioritize an existing note. Remove it with ×. Queueing saves the wording and source alongside your picks. Workers also receive the full discussion. Find the saved instructions under **Brief & sources**.
 6. **Create system** — after picking at least one frame or element, queue the system and paste its single instruction into T3. The worker produces semantic tokens, type, spacing, reusable components and states, a specimen and written usage and source notes. Open **How picks shaped this system** to see how the worker used each pick. Annotate the resulting pages, then **Revise system** for another edition. Use **Flip specimens** to compare it with the previous edition.
 
+### Save a link and choose what to collect
+
+Add, paste or drop an HTTPS address. Pick **Light** or **Dark** on the saved card. Each action works independently.
+
+- **Capture** saves both page screenshots with measured CSS colours and type. For a direct image link it keeps the original file, including GIF animation. You can still paste or drop image files directly.
+- **Inspect live** opens the site in Chrome. For a hover effect, choose **Area**, drag over the effect, click **Record area**, then hover and press **Space** to save. You can also save a still, colour or text style.
+- **Record page load** records a fresh visit from before the first paint. Use it for an intro you might otherwise miss.
+
+### Collect a colour, palette or text style
+
+In **Inspect live**, browse to the part of the site you want. Choose one of these actions to save a sample and return to Atelier.
+
+- **Colour** picks a rendered pixel when you click. This works over an image, gradient or canvas.
+- **Palette** saves the page background and up to eight prominent CSS text and background colours. For colours inside artwork use **Colour**.
+- **Select** locks an element. Choose **Text colour** for its CSS text colour or **Save font** for a small specimen, CSS family stack, size, weight, tracking, line height and text colour. **Rendered** lists the families Chrome saw drawing glyphs when available. The first font in the CSS list may be missing. Atelier saves no font files.
+
+Find the sample under the page in **Brief**. Click it to see its source and values. Copy a hex value, a palette or the CSS. Press **C** to leave a note and use it in a round. Stills, samples, recordings and notes stay available if you skip Capture, a capture fails or you add screenshots later.
+
 ### Annotate website references
 
-Capture each page you want to discuss. In **Brief**, pages from the same hostname appear together as **Home**, **/about** or their article path. Folders you create under `design/references/` stay together. **Loose** holds other unfiled references, including direct image links.
+In **Brief**, pages from the same hostname appear together as **Home**, **/about** or their article path. Folders you create under `design/references/` stay together. **Loose** holds other unfiled references, including direct image links.
 
-Click a page in Brief to fit its width. Click a canvas image or its label to highlight its entry without moving the canvas. Use **Light** or **Dark** in Brief or above the page to switch without losing your place. **Compare** fits the two versions side by side. Choose either theme to return to a single page.
+Click a page in Brief to fit its width. Click a canvas image or its label to highlight its entry without moving the canvas. Use **Light** or **Dark** in Brief or above the page to switch without losing your place. Once both screenshots are ready, **Compare** fits them side by side. Choose either theme to return to a single page.
 
 Pinch or ⌘-scroll over a detail to zoom up to 64×. Scroll or Space-drag to pan. Click for a point or drag a box for an exact crop, then press **C** to annotate. Each side has its own notes, likes and dislikes. **Review** takes you back to that theme and spot. Existing notes and choices belong to Light.
 
-On startup Atelier reuses saved captures and fills in missing themes. Chrome requests each colour scheme separately. Sites that ignore the preference can look identical. If one fails, the other stays available. Chrome captures up to 1,440 × 6,000 px, so upload a full-page screenshot yourself if the footer falls beyond that limit.
+On startup Atelier reuses saved captures and fills in a missing theme on a previously captured website. Uncaptured links stay idle. To retry a failed theme, select it and click **Capture**. Chrome requests each colour scheme separately. Sites that ignore the preference can look identical. If one fails, the other stays available. Chrome captures up to 1,440 × 6,000 px, so upload a full-page screenshot yourself if the footer falls beyond that limit.
 
 ### Record a page load
 
-For an intro that disappears quickly, choose the theme and click **Record page load** above the screenshot. Atelier starts recording a blank viewport, then opens the saved URL once in a fresh Chrome window. Let the intro play. The floating Chrome controls work from the first visit. Choose **Stop & save** or press **Space** in Chrome.
+For an intro that disappears quickly, choose the theme and click **Record page load** on the card or above a saved screenshot. Atelier starts recording a blank viewport, then opens the saved URL once in a fresh Chrome window. Let the intro play. The floating Chrome controls work from the first visit. Choose **Stop & save** or press **Space** in Chrome.
 
-Recordings include local HTML, CSS, sampled JavaScript activity and DOM history for each main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Automatic screenshots and opening **Inspect live** do not start this collection.
+Recordings include local HTML, CSS, sampled JavaScript activity and DOM history for each main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Opening **Inspect live**, sampling a style and clicking **Capture** do not start recording history.
 
 ### Inspect a live detail
 
-1. Above the page, choose **Inspect live**. You can also draw a box first and choose **Inspect / record**. A separate Chrome window opens with the selected colour preference. Wait for delayed content if needed. No recording starts on open or selection.
+1. On the card or above a screenshot, choose **Inspect live**. You can also draw a box first and choose **Inspect / record**. A separate Chrome window opens with the selected colour preference. Wait for delayed content if needed. No recording starts on open or selection.
 2. **Browse** starts active. Scroll and follow same-origin links. Choose **Select** and click to lock an element, then **Parent** to widen the target or **Reselect** to try again. Choose **Area** to draw a rectangle. **Use still** returns the selected pixels. A subpage detail shows its shortened path and stays under the original reference.
 3. Choose **Record area** for a fixed rectangle on screen or **Record view** for the visible page. Both keep filming as you scroll and follow links. **Record from start** opens the current page from the top in a fresh session. You can record without picking first.
 4. Trigger the effect yourself. The picker disappears. The floating timer and controls stay outside the film. **Pause** lets you explore, then **Resume** continues the same clip without the wait. The site keeps running during a pause. Anything still present when you resume can be captured. Choose **Stop & save** or press **Space**, even while paused. Closing just the controls also saves. Keep the website open until saving finishes. Recordings are silent. Atelier warns near the limit and automatically saves at **six active minutes or about 120 MB**, whichever comes first.

@@ -9,16 +9,15 @@ export const Themes = ({ item, canvas = false }: { item: Reference; canvas?: boo
   const light = item.capture
   const dark = light?.dark
   if (!dark || !light) return null
+  const actions =
+    light.png && dark.png ? (["light", "dark", "compare"] as const) : (["light", "dark"] as const)
   return (
     <fieldset className="themes" aria-label={referenceLabel(item)}>
-      {(["light", "dark", "compare"] as const).map((key) => (
+      {actions.map((key) => (
         <button
           type="button"
           key={key}
           aria-pressed={mode === key}
-          disabled={
-            (key !== "dark" && light.status !== "ok") || (key !== "light" && dark.status !== "ok")
-          }
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             if (mode !== key) switchPage(item.path, key)
@@ -30,7 +29,7 @@ export const Themes = ({ item, canvas = false }: { item: Reference; canvas?: boo
       ))}
       {!canvas &&
         [light, dark].map((variant, i) =>
-          variant.status === "ok" ? null : (
+          variant.status === "ok" || variant.status === "idle" ? null : (
             <small key={i === 0 ? "light" : "dark"} title={variant.error}>
               {i === 0 ? "Light" : "Dark"}{" "}
               {variant.status === "failed" ? "capture failed" : "capturing…"}

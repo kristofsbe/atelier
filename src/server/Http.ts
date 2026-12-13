@@ -10,6 +10,7 @@ import { writeAtomic } from "../project/atomic.ts"
 import { DESIGN_DIR, isInside, normalizeDesignPath } from "../project/paths.ts"
 import { canvasDistDir } from "../root.ts"
 import {
+  CaptureLink,
   DropLink,
   FrameState,
   Inspect,
@@ -28,6 +29,7 @@ import { Comments } from "./Comments.ts"
 import { saveDetail } from "./details.ts"
 import { injectStylesheet } from "./inject.ts"
 import { renderMarkdownPage } from "./markdown.ts"
+import { publicSite } from "./navigation.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { ProjectState } from "./ProjectState.ts"
 import { ServerConfig } from "./ServerConfig.ts"
@@ -304,16 +306,13 @@ export const HttpLive = HttpRouter.use((router) =>
         const find = (project: Project) =>
           project.references.flatMap((g) => g.items).find((r) => r.path === input.path)
         const ref = find(yield* state.current)
-        const side = input.theme === "dark" ? ref?.capture?.dark : ref?.capture
         if (
           !ref?.url ||
           ref.kind !== "link" ||
-          !ref.capture?.dark ||
-          ref.capture.original ||
-          !side?.png ||
-          side.status !== "ok"
+          ref.capture?.original ||
+          !publicSite(new URL(ref.url))
         )
-          return jsonError(400, "Choose an available website capture.")
+          return jsonError(400, "Choose a saved public HTTPS website.")
         const result = yield* capture.inspect(ref.url, input)
         if (!result) return HttpServerResponse.empty({ status: 204 })
         if (find(yield* state.current)?.url !== ref.url)
@@ -329,7 +328,7 @@ export const HttpLive = HttpRouter.use((router) =>
         yield* saveDetail(design, entry, result).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
         )
-        if (detail.motion) yield* state.addRecording(entry)
+        yield* state.addDetail(entry)
         yield* log.event("capture.detail", { path: input.path, theme: input.theme, detail })
         return HttpServerResponse.jsonUnsafe(detail)
       }).pipe(Effect.catch((e) => Effect.succeed(jsonError(422, e.message))))
@@ -383,6 +382,12 @@ export const HttpLive = HttpRouter.use((router) =>
           p !== Routes.tool
         ) {
           return jsonError(403, "Origin not allowed")
+        }
+        if (method === "POST" && p === Routes.capture) {
+          const body = yield* decodeJson(request, CaptureLink)
+          if (body._tag === "None" || !(yield* state.captureLink(body.value.path)))
+            return jsonError(400, "Choose a saved public HTTPS website.")
+          return HttpServerResponse.empty({ status: 204 })
         }
         if (method === "POST" && p === Routes.inspect) {
           const body = yield* decodeJson(request, Inspect)
@@ -440,7 +445,8 @@ export const HttpLive = HttpRouter.use((router) =>
         if (method === "POST" && p === Routes.dropLink) {
           const body = yield* decodeJson(request, DropLink)
           const url = body._tag === "Some" ? parseHttpUrl(body.value.url) : undefined
-          if (!url) return jsonError(400, "Only http(s) links can be dropped.")
+          if (!url || url.username || url.password)
+            return jsonError(400, "Choose a website address without credentials.")
           const rel = yield* saveReference(
             linkFileName(url),
             new TextEncoder().encode(`${url.href}\n`),

@@ -75,6 +75,10 @@ export const switchPage = (path: string, mode: PageMode) => {
   clear()
   registry.set(openThreadAtom, null)
   showPage(path, mode)
+  if (itemsFor(path)[0]?.querySelector(".link-card")) {
+    focusPaths([path])
+    return
+  }
   const after = pageRect(path)
   if (after) Camera.switchPage(before, after, mode === "compare" ? undefined : restore)
 }
@@ -157,7 +161,9 @@ export const visit = (a: Anchor, thread?: Thread) => {
     }
   } else {
     if (a.path.startsWith("references/")) activateReference(a.path)
-    if (a.detail) {
+    if (item.querySelector(".link-card") || a.detail?.sample || a.detail?.pagePath) {
+      focusPaths([a.path])
+    } else if (a.detail) {
       const r = Camera.rectOf(item)
       const b = cardBox(a.detail.box)
       Camera.focusDetail({ x: r.x + b.x, y: r.y + b.y, w: b.width, h: b.height })

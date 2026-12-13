@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react"
 import { useEffect, useLayoutEffect, useRef } from "react"
 import type { Project } from "../shared/contract.ts"
 import { previews } from "../shared/rounds.ts"
@@ -10,6 +11,7 @@ import { References } from "./References.tsx"
 import { SystemZone } from "./SystemZone.tsx"
 import * as Selection from "./selection.ts"
 import {
+  addedLinkAtom,
   composingAtom,
   openThreadAtom,
   projectEventAt,
@@ -17,6 +19,7 @@ import {
   selectionAtom,
   showResolvedAtom,
 } from "./state.ts"
+import { focusReference } from "./studio.ts"
 
 /** Screen space above a zone for its title, board names and frame labels. */
 const ZONE_LABELS = 80
@@ -52,6 +55,16 @@ export const Canvas = ({ project }: { project: Project }) => {
   const zones = useRef<Array<HTMLElement | null>>([null, null, null])
   const fitAllRef = useRef(() => {})
   const { root } = project
+  const added = useAtomValue(addedLinkAtom)
+  useEffect(() => {
+    if (!added || !project.references.some((g) => g.items.some((r) => r.path === added))) return
+    const frame = requestAnimationFrame(() => {
+      registry.set(addedLinkAtom, null)
+      window.dispatchEvent(new Event("atelier:reference"))
+      focusReference(added)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [added, project.references])
 
   useLayoutEffect(() => {
     const vp = viewport.current

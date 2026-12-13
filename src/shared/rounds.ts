@@ -3,6 +3,7 @@ import {
   type Project,
   type Round,
   type RoundNote,
+  type StyleSample,
   sameTarget,
   type Thread,
 } from "./contract.ts"
@@ -54,6 +55,12 @@ export const anchorTheme = (a: Anchor, project: Project) => {
     return "light"
 }
 
+export const sampleLabel = (sample: StyleSample) => {
+  if (sample.kind === "color") return sample.hex
+  if (sample.kind === "palette") return `Palette · ${sample.colors.length} colours`
+  return `${sample.rendered?.join(", ") || `CSS · ${sample.family}`} · ${sample.size} · ${sample.weight}`
+}
+
 export const labelOf = (a: Anchor, project: Project) => {
   const theme = anchorTheme(a, project)
   if (theme) {
@@ -62,6 +69,7 @@ export const labelOf = (a: Anchor, project: Project) => {
       .join(" · ")
     if (a.kind !== "item" || !a.detail) return name
     if (a.detail.moment) return `${name} · ${momentLabel(a.detail.moment)}`
+    if (a.detail.sample) return `${name} · ${sampleLabel(a.detail.sample)}`
     const { box, motion } = a.detail
     return `${name} · ${motion ? "Motion" : "Detail"} · ${box.x}, ${box.y} · ${box.width}×${box.height}`
   }

@@ -411,6 +411,7 @@
   border-right: 1px solid var(--line);
 }
 .review-bar {
+  anchor-name: --review;
   bottom: 20px;
   left: calc(50% + var(--rail) / 2);
   transform: translateX(-50%);
@@ -488,8 +489,9 @@
 .workspace .pin {
   background: var(--accent);
 }
-.toasts {
-  bottom: 85px;
+.workspace:has(.review-bar) + .toasts {
+  bottom: calc(anchor(--review top, 140px) + 10px);
+  left: anchor(--review center, 50%);
 }
 @media (max-width: 1000px) {
   .workspace {
@@ -853,4 +855,128 @@
 }
 .ui .flip small {
   margin-bottom: 6px;
+}
+
+/* A saved URL has a screen-sized control card until its first screenshot. */
+.page-head.compact .page-actions {
+  --ratio: max(1, var(--z));
+  width: 320px;
+}
+.ref.unpictured {
+  background: transparent;
+  box-shadow: none;
+}
+.link-card {
+  background: white;
+  padding: 14px;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px #20162915,
+    0 3px 12px #20162910;
+  transform-origin: left top;
+  transform: scale(min(1, var(--s)));
+}
+.ui.link-card small {
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.link-card > div {
+  display: flex;
+  gap: 5px;
+}
+.ui.link-card > div > :is(button) {
+  flex: auto;
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 7px 5px;
+  background: #f0effb;
+  color: #4a40b9;
+}
+.ui.link-card > div > :is(button):hover:not(:disabled) {
+  background: #e4dfff;
+}
+.unpictured .item-selected {
+  transform-origin: left top;
+  transform: scale(min(1, var(--s)));
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.link-icon {
+  flex: none;
+  border-radius: 7px;
+  background: #edeafc;
+  color: var(--accent);
+}
+
+.sample-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin-top: 5px;
+}
+.ui .saved-detail {
+  display: flex;
+  gap: 10px;
+  text-align: left;
+  align-items: center;
+  padding: 5px 0;
+  min-width: 0;
+}
+.ui .saved-detail[aria-current="true"] {
+  color: var(--accent);
+}
+.saved-detail img {
+  flex: none;
+  width: 44px;
+  height: 34px;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px #20162918;
+  object-fit: cover;
+}
+.sample-row[data-kind="palette"] img {
+  object-fit: fill;
+}
+.ui .saved-detail span {
+  flex: 1;
+  min-width: 0;
+}
+.saved-detail :is(b, small),
+.sample-meta :is(b, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sample-row .note-group {
+  grid-column: 1 / -1;
+}
+.sample-row .note-link small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ui .copy-sample {
+  color: var(--accent);
+  padding: 7px;
+}
+.copy-sample svg {
+  display: block;
+}
+.sample-meta {
+  max-width: min(295px, 100vw - var(--rail) - 74px);
+  user-select: text;
+}
+.sample-meta .swatches {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.ui .swatches > :where(button) {
+  width: 24px;
+  height: 24px;
+  box-shadow: inset 0 0 0 1px #20162920;
+}
+.swatches > :where(button):hover {
+  outline: 1px solid var(--accent);
 }

@@ -54,7 +54,7 @@ export const Theme = Schema.Literals(["light", "dark"])
 export type Theme = typeof Theme.Type
 
 const CaptureVariant = Schema.Struct({
-  status: Schema.Literals(["pending", "ok", "failed"]),
+  status: Schema.Literals(["idle", "pending", "ok", "failed"]),
   /** Design-relative path of the screenshot (full page, max 1440×6000). Show it via /d/<png>?v=<reference version>. */
   png: Schema.optional(Schema.String),
   /** Direct image responses retain their original format, including animated GIFs. */
@@ -143,7 +143,33 @@ export const Moment = Schema.Struct({
   name: Schema.optional(Schema.String.check(Schema.isMaxLength(160))),
 }).check(Schema.makeFilter((m) => m.endMs === undefined || m.endMs > m.startMs))
 export type Moment = typeof Moment.Type
+const Hex = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/))
+const Metric = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))
+/** Measured in the isolated live page. A CSS stack alone cannot identify the font used. */
+export const StyleSample = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("color"), hex: Hex }),
+  Schema.Struct({
+    kind: Schema.Literal("palette"),
+    colors: Schema.Array(Hex).check(Schema.isMinLength(1), Schema.isMaxLength(9)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("font"),
+    family: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+    rendered: Schema.optional(
+      Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(160))).check(
+        Schema.isMaxLength(6),
+      ),
+    ),
+    size: Metric,
+    weight: Metric,
+    tracking: Metric,
+    lineHeight: Metric,
+    hex: Hex,
+  }),
+])
+export type StyleSample = typeof StyleSample.Type
 export const Detail = Schema.Struct({
+  sample: Schema.optional(StyleSample),
   pagePath: Schema.optional(Schema.String),
   moment: Schema.optional(Moment),
   id: Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/)),
@@ -161,7 +187,9 @@ export const Detail = Schema.Struct({
   ),
 }).check(
   Schema.makeFilter(
-    (d) => !d.moment?.region || (!!d.motion && containsRegion(d.motion.box, d.moment.region)),
+    (d) =>
+      (!d.sample || (d.source === "still" && !d.motion && !d.moment)) &&
+      (!d.moment?.region || (!!d.motion && containsRegion(d.motion.box, d.moment.region))),
   ),
 )
 export type Detail = typeof Detail.Type
@@ -277,8 +305,9 @@ export const Reference = Schema.Struct({
   /** For kind "link": the URL and host. */
   url: Schema.optional(Schema.String),
   host: Schema.optional(Schema.String),
-  /** For kind "link": the background capture (screenshot + measured facts). */
+  /** For kind "link": an idle website or a saved capture. */
   capture: Schema.optional(LinkCapture),
+  details: Schema.optional(Schema.Array(Recording)),
   recordings: Schema.optional(Schema.Array(Recording)),
 })
 export type Reference = typeof Reference.Type
@@ -481,6 +510,7 @@ export const ThreadStatus = Schema.Struct({
 
 /** POST /_atelier/api/drop/link (same-origin): a dropped URL → references/<host>-<slug>.url. Returns DropResult. */
 export const DropLink = Schema.Struct({ url: Schema.String })
+export const CaptureLink = Schema.Struct({ path: Schema.String })
 /** POST /_atelier/api/drop/file (same-origin): raw file bytes as the body, header `x-file-name` (encodeURIComponent'd). */
 export const DropResult = Schema.Struct({ path: Schema.String })
 
@@ -506,6 +536,7 @@ export const Routes = {
   frameState: "/_atelier/api/frame-state",
   selection: "/_atelier/api/selection",
   inspect: "/_atelier/api/inspect",
+  capture: "/_atelier/api/capture",
   studio: "/_atelier/api/studio",
   comments: "/_atelier/api/comments",
   commentReply: "/_atelier/api/comments/reply",

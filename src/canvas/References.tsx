@@ -1,13 +1,19 @@
 import { useAtomValue } from "@effect/atom-react"
-import type { MouseEvent } from "react"
-import type { CaptureVariant, Reference, ReferenceGroup, Theme } from "../shared/contract.ts"
+import { type MouseEvent, useState } from "react"
+import {
+  type CaptureVariant,
+  type Reference,
+  type ReferenceGroup,
+  Routes,
+  type Theme,
+} from "../shared/contract.ts"
 import { designUrl, markdownUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
 import * as Camera from "./camera.ts"
 import { InspectButton, RegionOutline, useRegion } from "./Detail.tsx"
 import { DocView } from "./DocView.tsx"
 import { Overlay } from "./Overlay.tsx"
 import * as Selection from "./selection.ts"
-import { activateReference, pageMode, pageModesAtom } from "./state.ts"
+import { activateReference, pageMode, pageModesAtom, toast } from "./state.ts"
 import { focusCanvas } from "./studio.ts"
 import { Themes } from "./Themes.tsx"
 
@@ -19,7 +25,60 @@ const playMuted = (video: HTMLVideoElement | null) => {
   video.play().catch(() => {})
 }
 
-const LinkCard = ({ item, capture }: { item: Reference; capture: CaptureVariant | undefined }) => {
+const LinkCard = ({
+  item,
+  theme,
+  capture,
+}: {
+  item: Reference
+  theme: Theme
+  capture?: CaptureVariant | undefined
+}) => {
+  const [sending, setSending] = useState(false)
+  const image = item.url && /\.(gif|png|jpe?g|webp|avif)$/i.test(new URL(item.url).pathname)
+  const busy =
+    sending || item.capture?.status === "pending" || item.capture?.dark?.status === "pending"
+  const request = async () => {
+    setSending(true)
+    try {
+      const response = await fetch(Routes.capture, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ path: item.path }),
+      })
+      if (!response.ok) throw Error((await response.json()).error ?? "Could not capture this link.")
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not capture this link.")
+    } finally {
+      setSending(false)
+    }
+  }
+  return (
+    <div className="link-card ui">
+      {capture?.status === "failed" ? (
+        <small title={capture.error}>Capture failed. Try again or inspect the live page.</small>
+      ) : image ? (
+        <small>Capture to save the original image or animated GIF.</small>
+      ) : (
+        <small>Capture both themes or inspect live to save colours, type and motion.</small>
+      )}
+      <div>
+        <button
+          type="button"
+          className="capture"
+          disabled={busy}
+          onClick={request}
+          title={image ? "Save the original image" : "Save full Light and Dark screenshots"}
+        >
+          {busy ? "Capturing…" : "Capture"}
+        </button>
+        <InspectButton path={item.path} theme={theme} />
+      </div>
+    </div>
+  )
+}
+
+const LinkImage = ({ item, capture }: { item: Reference; capture: CaptureVariant | undefined }) => {
   return capture?.status === "ok" && capture.png ? (
     <img
       className={capture.original ? "original" : "shot"}
@@ -33,7 +92,9 @@ const LinkCard = ({ item, capture }: { item: Reference; capture: CaptureVariant 
         <span className="capture-error">{capture.error ?? "capture failed"}</span>
       ) : capture?.status === "pending" ? (
         "capturing…"
-      ) : null}
+      ) : (
+        "This shortcut needs a valid HTTPS address."
+      )}
     </div>
   )
 }
@@ -55,7 +116,7 @@ const Content = ({ item, capture }: { item: Reference; capture: CaptureVariant |
         />
       )
     case "link":
-      return <LinkCard item={item} capture={capture} />
+      return <LinkImage item={item} capture={capture} />
     case "file":
       return (
         <div className="card">
@@ -94,6 +155,7 @@ const Side = ({
   compare: boolean
 }) => {
   const { box, events } = useRegion(item.path, theme)
+  const card = theme && !capture?.png
   return (
     <div
       hidden={!visible}
@@ -110,7 +172,7 @@ const Side = ({
       }}
     >
       {item.kind === "link" && visible ? (
-        <div className="page-head">
+        <div className={card ? "page-head compact" : "page-head"}>
           <div className="page-actions ui">
             <button
               type="button"
@@ -131,15 +193,28 @@ const Side = ({
       ) : null}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: keys are handled canvas-wide */}
       <div
-        className="ref"
+        className={card ? "ref unpictured" : "ref"}
         data-path={visible ? item.path : undefined}
         data-theme={theme}
         {...events}
-        onClick={theme ? undefined : select(item.path)}
+        onClick={
+          !theme
+            ? select(item.path)
+            : card
+              ? (e) => {
+                  if (!(e.target as Element).closest("button,.at"))
+                    Selection.selectItem(item.path, null, theme)
+                }
+              : undefined
+        }
       >
-        <Content item={item} capture={capture} />
+        {card ? (
+          <LinkCard item={item} capture={capture} theme={theme} />
+        ) : (
+          <Content item={item} capture={capture} />
+        )}
         {box ? <RegionOutline box={box} /> : null}
-        {visible ? <Overlay path={item.path} theme={theme} /> : null}
+        {visible ? <Overlay path={item.path} theme={theme} card={!!card} /> : null}
       </div>
     </div>
   )

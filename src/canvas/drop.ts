@@ -3,7 +3,7 @@
 import { Schema } from "effect"
 import { DropResult, Routes } from "../shared/contract.ts"
 import { log } from "./log.ts"
-import { toast } from "./state.ts"
+import { addedLinkAtom, registry, toast } from "./state.ts"
 
 const decodeResult = Schema.decodeUnknownSync(DropResult)
 
@@ -86,12 +86,18 @@ const nativeText = (event: Event, dt: DataTransfer | null) =>
   !!event.target.closest("textarea,input,[contenteditable]")
 
 export const addLink = async (url: string, target: string) => {
-  if (!isLink(url)) {
+  if (!isLink(url) || !URL.canParse(url)) {
     toast("Use a complete HTTPS address.")
     return false
   }
+  const parsed = new URL(url)
+  if (parsed.username || parsed.password) {
+    toast("Remove the username and password from the address.")
+    return false
+  }
   const r = await settle(sendLink(url))
-  toast(r.ok ? `Saved ${r.value.path}` : `Drop failed: ${r.error}`)
+  if (r.ok) registry.set(addedLinkAtom, r.value.path)
+  else toast(`Drop failed: ${r.error}`)
   log("drop", { target, link: url, result: r.ok ? { path: r.value.path } : { error: r.error } })
   return r.ok
 }

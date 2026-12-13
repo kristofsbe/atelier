@@ -57,7 +57,8 @@ export const ViewTool = Tool.make("view", {
       description: "Path relative to design/, e.g. boards/01-home/opus.html",
     }),
     detail: Schema.optional(Schema.String).annotate({
-      description: "Website detail ID from comments or overview. Returns the selected crop.",
+      description:
+        "Website detail ID from comments or overview. Returns the crop or swatch and any measured style, even without a full capture.",
     }),
     startMs: Schema.optional(Milliseconds).annotate({
       description: "Recording timestamp in Replay milliseconds. Supply a detail ID.",
@@ -87,7 +88,7 @@ export const ViewTool = Tool.make("view", {
     }),
     project,
   }),
-  success: Schema.Struct({ text: Schema.String, png: Schema.Uint8Array }),
+  success: Schema.Struct({ text: Schema.String, png: Schema.optional(Schema.Uint8Array) }),
   failure: AtelierError,
   dependencies: [McpSchema.McpRequestContext],
 })
@@ -237,8 +238,8 @@ const Handlers = AtelierTools.toLayer(
           Effect.provideService(HttpClient.HttpClient, client),
         )
       })
-    const png = (r: { png?: string | undefined }) =>
-      new Uint8Array(Buffer.from(r.png ?? "", "base64"))
+    const withImage = (r: { text: string; png?: string | undefined }) =>
+      r.png ? { text: r.text, png: new Uint8Array(Buffer.from(r.png, "base64")) } : { text: r.text }
     return {
       work: ({ project, ...input }) =>
         run(project, { tool: "work", ...input }).pipe(Effect.map((r) => r.text)),
@@ -272,13 +273,13 @@ const Handlers = AtelierTools.toLayer(
           ...(theme === undefined ? {} : { theme }),
           ...(selector === undefined ? {} : { selector }),
           ...(full === undefined ? {} : { full }),
-        }).pipe(Effect.map((r) => ({ text: r.text, png: png(r) }))),
+        }).pipe(Effect.map(withImage)),
       comments: ({ status, path: p, project }) =>
         run(project, {
           tool: "comments",
           ...(status === undefined ? {} : { status }),
           ...(p === undefined ? {} : { path: p }),
-        }).pipe(Effect.map((r) => (r.png ? { text: r.text, png: png(r) } : { text: r.text }))),
+        }).pipe(Effect.map(withImage)),
       reply: ({ agent, id, text, resolve, project }) =>
         run(project, {
           tool: "reply",
@@ -312,10 +313,13 @@ export const BridgeLive = McpServer.layerStdio({
   onStdinEnd: "interrupt",
   registrations: McpServer.toolkit(AtelierTools, {
     content: {
-      view: ({ text, png }) => [
-        { type: "text", text },
-        { type: "image", data: png, mimeType: "image/png" },
-      ],
+      view: ({ text, png }) =>
+        png
+          ? [
+              { type: "text", text },
+              { type: "image", data: png, mimeType: "image/png" },
+            ]
+          : [{ type: "text", text }],
       comments: ({ text, png }) =>
         png
           ? [
