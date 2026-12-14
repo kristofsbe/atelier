@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import type { Box, Trace } from "../shared/contract.ts"
-import type { visibleAt } from "../shared/timeline.ts"
+import { timecode, type visibleAt } from "../shared/timeline.ts"
 
 type Visible = ReturnType<typeof visibleAt>
 interface Point {
@@ -32,6 +32,13 @@ const percent = (v: number) => `${100 * v}%`
 // outlines, pointer markers and controls stay readable at every scale.
 export const ReplayFilm = ({
   area,
+  video,
+  content,
+  ms,
+  trail,
+  hasPointer,
+  showTrail,
+  toggleTrail,
   marking,
   setMarking,
   region,
@@ -46,6 +53,13 @@ export const ReplayFilm = ({
   setView,
 }: {
   area: Box
+  video: React.RefObject<HTMLVideoElement | null>
+  content: Box | undefined
+  ms: number
+  trail: Trace["pointer"]
+  hasPointer: boolean
+  showTrail: boolean
+  toggleTrail: () => void
   marking: boolean
   setMarking: (value: boolean) => void
   region: Box | undefined
@@ -60,6 +74,29 @@ export const ReplayFilm = ({
   setView: React.Dispatch<React.SetStateAction<View>>
 }) => {
   const film = useRef<HTMLDivElement>(null)
+  const before = useRef<HTMLCanvasElement>(null)
+  const [frozen, setFrozen] = useState<number>()
+  const [split, setSplit] = useState(50)
+  function compare() {
+    if (frozen !== undefined) {
+      setFrozen(undefined)
+      return
+    }
+    const v = video.current,
+      canvas = before.current
+    if (!canvas || !v || v.readyState < 2 || v.seeking) return
+    pause()
+    const box = content ?? { x: 0, y: 0, width: v.videoWidth, height: v.videoHeight }
+    const scale = Math.min(1, 2560 / Math.max(box.width, box.height))
+    canvas.width = Math.max(1, Math.round(box.width * scale))
+    canvas.height = Math.max(1, Math.round(box.height * scale))
+    canvas
+      .getContext("2d")
+      ?.drawImage(v, box.x, box.y, box.width, box.height, 0, 0, canvas.width, canvas.height)
+    setFrozen(ms)
+    setSplit(50)
+    setMouse(undefined)
+  }
   const drag = useRef<{ start: Point; view: View; moved: boolean } | null>(null)
   const [mouse, setMouse] = useState<Point>()
   const [draft, setDraft] = useState<Box>()
@@ -109,7 +146,7 @@ export const ReplayFilm = ({
     }
     return hits.find((v) => v.sample.css.backingSize) ?? hits[0]
   }
-  const hovered = !marking && mouse && hit(mouse)
+  const hovered = frozen === undefined && !marking && mouse && hit(mouse)
   useEffect(() => {
     const el = film.current
     if (!el) return
@@ -181,7 +218,7 @@ export const ReplayFilm = ({
         ref={film}
         className="film"
         style={{
-          width: `min(82vw, ${(area.width / area.height) * 52}vh)`,
+          width: `min(82vw, ${(area.width / area.height) * 42}vh)`,
           aspectRatio: `${area.width}/${area.height}`,
         }}
       >
@@ -191,6 +228,19 @@ export const ReplayFilm = ({
         >
           {children}
         </div>
+        <div
+          className="before-pane"
+          hidden={frozen === undefined}
+          style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
+        >
+          <canvas
+            ref={before}
+            style={{
+              transform: `translate(${percent(view.x)},${percent(view.y)}) scale(${view.z})`,
+            }}
+          />
+        </div>
+        {frozen !== undefined && <div className="wipe" style={{ left: `${split}%` }} />}
         <button
           type="button"
           className="pick-frame"
@@ -248,6 +298,7 @@ export const ReplayFilm = ({
               }
               return
             }
+            if (frozen !== undefined) return
             const chosen = hit(p)
             pick(chosen?.track.id)
             setMiss(!chosen)
@@ -257,7 +308,7 @@ export const ReplayFilm = ({
           }}
         />
         {hovered && hovered.track.id !== target ? outline(hovered, false) : null}
-        {locked ? outline(locked, true) : null}
+        {locked && frozen === undefined ? outline(locked, true) : null}
         {areaOrigin && areaBox ? (
           <div
             className="marked-area"
@@ -269,7 +320,25 @@ export const ReplayFilm = ({
             }}
           />
         ) : null}
-        {cursor ? (
+        {trail.length > 1 && frozen === undefined && (
+          <svg
+            aria-hidden="true"
+            className="pointer-trail"
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
+          >
+            <polyline
+              vectorEffect="non-scaling-stroke"
+              points={trail
+                .map((p) => {
+                  const point = project(p)
+                  return `${1000 * point.x},${1000 * point.y}`
+                })
+                .join(" ")}
+            />
+          </svg>
+        )}
+        {cursor && frozen === undefined ? (
           <div
             className={pointer?.buttons ? "cursor pressed" : "cursor"}
             style={{ left: percent(cursor.x), top: percent(cursor.y) }}
@@ -297,11 +366,12 @@ export const ReplayFilm = ({
         <button type="button" onClick={() => setView(fitFilm)}>
           Fit
         </button>
-        <button type="button" disabled={!locked} onClick={focus}>
+        <button type="button" disabled={!locked || frozen !== undefined} onClick={focus}>
           Focus target
         </button>
         <button
           type="button"
+          disabled={frozen !== undefined}
           aria-pressed={marking}
           onClick={() => {
             pause()
@@ -317,17 +387,51 @@ export const ReplayFilm = ({
             Clear area
           </button>
         ) : null}
-        <small>
-          {marking
-            ? "Drag a fixed area on the paused frame"
-            : region
-              ? "Area stays fixed as targets move"
-              : miss && target === undefined
-                ? "No match. Choose from the list or add a time note."
-                : view.z > 1
-                  ? "Drag to pan · click to pick"
-                  : "Scroll to zoom · click to pick"}
-        </small>
+        {hasPointer && (
+          <button
+            type="button"
+            disabled={frozen !== undefined}
+            aria-pressed={showTrail}
+            onClick={toggleTrail}
+          >
+            Trail
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={marking}
+          aria-pressed={frozen !== undefined}
+          onClick={compare}
+          title="Freeze this frame on the left, then scrub to compare"
+        >
+          Before / after
+        </button>
+        {frozen !== undefined ? (
+          <label className="wipe-control">
+            Before {timecode(frozen)}
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={split}
+              aria-label="Before and after split"
+              onChange={(e) => setSplit(e.target.valueAsNumber)}
+            />{" "}
+            Now
+          </label>
+        ) : (
+          <small>
+            {marking
+              ? "Drag a fixed area on the paused frame"
+              : region
+                ? "Area stays fixed as targets move"
+                : miss && target === undefined
+                  ? "No match. Choose from the list or add a time note."
+                  : view.z > 1
+                    ? "Drag to pan · click to pick"
+                    : "Scroll to zoom · click to pick"}
+          </small>
+        )}
       </div>
     </>
   )

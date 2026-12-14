@@ -1,0 +1,174 @@
+.ui .replay {
+  width: min(94vw, max(820px, 85vw));
+  max-width: 94vw;
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: contain;
+}
+.ui .replay .player-heading,
+.ui .replay .transport,
+.ui .replay .chapters {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ui .replay .chapters button,
+.ui .replay .transport button,
+.ui .replay .player-heading button,
+.ui .replay .timeline-zoom button {
+  padding: 4px 8px;
+}
+.ui .replay .chapters button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 23%;
+  white-space: nowrap;
+}
+.ui .replay .chapters select {
+  min-width: 130px;
+  max-width: 100%;
+  padding: 4px;
+}
+.ui .replay .transport select {
+  width: auto;
+  min-width: 62px;
+  flex: none;
+  padding: 4px;
+}
+.ui .replay .transport .shortcut-hint {
+  margin-left: auto;
+}
+.ui .replay .transport button[aria-label$="frame"] {
+  font-size: 20px;
+  line-height: 1;
+  width: 30px;
+}
+.ui .session-timeline {
+  gap: 10px;
+}
+.time-track {
+  flex: 1;
+  height: 48px;
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #e8e7f2;
+}
+.time-track:focus-within {
+  outline: 2px solid var(--accent);
+}
+.time-track .time-part,
+.time-part img,
+.time-part canvas,
+.time-track .playhead,
+.time-track .switch-gap,
+.time-track .time-range,
+.time-track .time-mark,
+.ui .time-track input {
+  position: absolute;
+  inset-block: 0;
+  height: 100%;
+  margin: 0;
+}
+.time-part img,
+.time-part canvas,
+.ui .time-track input {
+  left: 0;
+  width: 100%;
+}
+.time-part img {
+  object-fit: cover;
+  opacity: 0.45;
+}
+.time-part canvas:has(+ .waveform) {
+  height: 60%;
+}
+.time-part .waveform {
+  top: 60%;
+  height: 40%;
+  background: #f0edff;
+}
+.time-track .switch-gap {
+  left: 0;
+  border-left: 3px dashed #ffbf64;
+  box-shadow: 0 0 3px #000;
+}
+.time-track .playhead {
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 3px 1px #232136;
+  transform: translateX(-1px);
+}
+.time-track .time-mark {
+  height: 10px;
+  border-left: 3px solid #ffc218;
+}
+.time-track .time-range {
+  background: #6751ff38;
+  outline: 2px solid #6850e6;
+  outline-offset: -2px;
+}
+.ui .time-track input {
+  opacity: 0;
+  cursor: ew-resize;
+  appearance: none;
+}
+.time-track input::-webkit-slider-thumb {
+  appearance: none;
+  width: 1px;
+  height: 48px;
+}
+.ui .timeline-zoom {
+  text-align: center;
+}
+.ui .timeline-zoom small {
+  margin: 0;
+  white-space: nowrap;
+}
+.ui .replay .timeline-zoom button {
+  padding-block: 0;
+}
+.pointer-trail,
+.before-pane,
+.film .before-pane canvas,
+.wipe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+.pointer-trail polyline {
+  fill: none;
+  stroke: #ffc348;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1px #30260b);
+}
+.wipe {
+  width: 2px;
+  background: white;
+  box-shadow: 0 0 4px #000;
+}
+.ui .wipe-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 12px;
+}
+.ui .wipe-control input {
+  width: 92px;
+  accent-color: var(--accent);
+}
+
+.ui .replay .listening-confirm {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background: var(--soft, #f6f6fb);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.ui .replay .listening-confirm p {
+  margin-block: 4px;
+}

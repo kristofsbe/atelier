@@ -133,17 +133,53 @@ export interface Timeline {
   states: readonly { ms: number; sample: Sample | null }[]
 }
 
-// Source timestamps start at the record gesture. Replay time starts with the first video frame.
-export const timelines = (trace: Trace, d: Detail): Timeline[] => {
+// An opt-in tab observer multiplexes canvas updates and hover measurements
+// in the existing samples array. Surface IDs restart with each installation.
+export function tabCanvasTracks(trace: Trace): Timeline[] {
+  const boundaries = (trace.pages ?? []).filter((p) => p.kind !== "route")
   const tracks: Timeline[] = []
-  if (trace.samples.length) {
-    const first = trace.samples[0]?.ms ?? 0
+  const active = new Map<string, Timeline["states"][number][]>()
+  let index = 0
+  const advance = (time: number) => {
+    while (index < boundaries.length && (boundaries[index]?.ms ?? Infinity) <= time) {
+      const ms = replayMs(trace, boundaries[index++]?.ms ?? 0)
+      for (const states of active.values()) states.push({ ms, sample: null })
+      active.clear()
+    }
+  }
+  for (const s of trace.samples) {
+    const id = s.css.canvasId
+    if (!id) continue
+    advance(s.ms)
+    const ms = replayMs(trace, s.ms)
+    let states = active.get(id)
+    if (s.css.visibility === "hidden") {
+      states?.push({ ms, sample: null })
+      continue
+    }
+    if (!states) {
+      states = []
+      active.set(id, states)
+      tracks.push({ id: tracks.length + 1, name: "canvas", states })
+    }
+    states.push({ ms, sample: { ...s, ms } })
+  }
+  advance(Infinity)
+  return tracks
+}
+
+// Source timestamps start at the record gesture. Replay time starts with the first video frame.
+export const timelines = (trace: Trace, d?: Detail): Timeline[] => {
+  const tracks: Timeline[] = []
+  const samples = d?.tab ? trace.samples.filter((s) => !s.css.canvasId) : trace.samples
+  if (samples.length) {
+    const first = samples[0]?.ms ?? 0
     // Drop the heartbeat left behind at a document boundary or pause. If a
     // new sample shares its timestamp, that measurement takes precedence.
     const states: Timeline["states"][number][] = (trace.pages ?? [])
       .filter((p) => p.ms > first && p.kind !== "route")
       .map((p) => ({ ms: replayMs(trace, p.ms), sample: null }))
-    for (const s of trace.samples) {
+    for (const s of samples) {
       const ms = replayMs(trace, s.ms)
       states.push({ ms, sample: { ...s, ms } })
     }
@@ -151,10 +187,11 @@ export const timelines = (trace: Trace, d: Detail): Timeline[] => {
     tracks.push({
       id: 0,
       nodeId: trace.pickedNode,
-      name: d.tab ? "Pointer target" : (d.element ?? "Picked element"),
+      name: d?.tab ? "Pointer target" : (d?.element ?? "Picked element"),
       states,
     })
   }
+  if (d?.tab) tracks.push(...tabCanvasTracks(trace))
   for (const t of trace.tracks ?? []) {
     let last: Sample | null = null
     const states = t.changes.map((c) => {

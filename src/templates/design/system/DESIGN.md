@@ -27,6 +27,9 @@ Plain, calm and readable: black ink on near-white, one sans-serif, lots of room.
 | radius | `--radius` | 10 px |
 | page width | `--container-page` | 1152 px |
 
+## Motion
+Use `--motion-feedback` (160 ms) for a link underline and `--motion-enter` (320 ms) for a list entry. Both use `--ease-settle`, a fast start and gentle landing defined by `cubic-bezier(0.2, 0, 0, 1)`. The underline grows from its left edge and the entering row rises 8 px without shifting nearby content. For reduced motion, show the final state immediately. Play the examples together under Motion in the specimen.
+
 ## Avoid
 - Grey placeholder boxes where an image or real copy belongs.
 - More than one display weight on a page.

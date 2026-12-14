@@ -1,0 +1,44 @@
+.ui .motion-clock {
+  margin: 15px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.ui .motion-clock input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.ui .motion-clock input[type="range"] {
+  width: 100%;
+  display: block;
+  margin: 9px 0 4px;
+}
+.ui .motion-clock button {
+  padding: 5px 9px;
+}
+.ui .motion-clock select {
+  padding: 5px;
+  margin: 0;
+  width: auto;
+  margin-left: auto;
+}
+.ui .motion-clock .line {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ui .motion-clock small {
+  margin: 0 0 9px;
+}
+.ui .motion-clock label {
+  margin: 10px 0 2px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.ui .round-kind button {
+  flex: 1;
+  border: 1px solid var(--line);
+}
+.ui .round-kind button[aria-pressed="true"] {
+  border-color: #baafff;
+}

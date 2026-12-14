@@ -5,6 +5,7 @@ import { writeAtomic } from "../project/atomic.ts"
 import {
   containsRegion,
   detailAnchor,
+  MAX_STUDIES,
   motionPath,
   type ProposalBatch,
   type ProposedNote,
@@ -61,7 +62,35 @@ export const editRecording = Effect.fn("editRecording")(function* (
       return yield* error("Choose an existing recording.")
     const drafts = [...(stored.drafts ?? [])]
     const reviewed = stored.reviewed ?? []
-    if (input.action === "propose") {
+    if (input.action === "study") {
+      const { study } = input
+      const clip = stored.detail.motion
+      if (
+        !clip ||
+        !containsRegion(clip.box, study.region) ||
+        study.samples.some(
+          ({ ms, point }) =>
+            ms > clip.ms ||
+            (point &&
+              (point.x < clip.box.x ||
+                point.y < clip.box.y ||
+                point.x >= clip.box.x + clip.box.width ||
+                point.y >= clip.box.y + clip.box.height)),
+        )
+      )
+        return yield* error("Keep study times and positions inside the recorded clip.")
+      const studies = [...(stored.studies ?? [])]
+      const key = JSON.stringify(study)
+      const index = studies.findIndex((s) => JSON.stringify(s) === key)
+      if (input.remove) {
+        if (index >= 0) studies.splice(index, 1)
+      } else if (index < 0) {
+        if (studies.length >= MAX_STUDIES)
+          return yield* error(`This clip holds ${MAX_STUDIES} studies. Remove one to save another.`)
+        studies.push(study)
+      }
+      next = { ...stored, studies }
+    } else if (input.action === "propose") {
       if (input.agent.toLowerCase() === "owner")
         return yield* error("Use your own agent label. The owner label is reserved.")
       let count = 0
@@ -113,6 +142,7 @@ export const editRecording = Effect.fn("editRecording")(function* (
       originalTheme: next.originalTheme,
       drafts: next.drafts,
       reviewed: next.reviewed,
+      studies: next.studies,
     }),
   )
   return { next, message }

@@ -1,6 +1,13 @@
 import { pagePath } from "../src/shared/browser.ts"
 import type { PageMarker } from "../src/shared/contract.ts"
 import {
+  captureRate,
+  RECORD_BYTES,
+  RECORD_MS,
+  recordingWarning,
+  videoBitrate,
+} from "../src/shared/quality.ts"
+import {
   type Hover,
   message,
   type Point,
@@ -24,7 +31,8 @@ let options: Start,
   error = ""
 let endedBy = "manual"
 let cancelled = false
-let lostMic = false
+let lostMic = false,
+  markedUntil = 0
 let away = false
 const focus: { ms: number; away: boolean }[] = []
 let handoff: ((result: { previous?: string; error?: string }) => void) | undefined
@@ -56,7 +64,7 @@ let poster: HTMLCanvasElement | undefined
 let stride = 400,
   last = -400
 const clock = () =>
-  Math.min(360000, Math.round(elapsed + (stage === "recording" ? performance.now() - began : 0)))
+  Math.min(RECORD_MS, Math.round(elapsed + (stage === "recording" ? performance.now() - began : 0)))
 const state = (): Session => ({
   stage,
   tabId: options?.tabId ?? -1,
@@ -64,6 +72,7 @@ const state = (): Session => ({
   pointer: !!options?.pointer,
   away,
   ms: clock(),
+  warning: recordingWarning(clock(), bytes),
   marks: marks.length,
   site: options
     ? `${new URL(options.site.url).host} → ${options.pair.project} · ${options.pair.port}`
@@ -72,12 +81,22 @@ const state = (): Session => ({
   error,
 })
 const tell = (command: string, text: string) =>
-  chrome.runtime.sendMessage({ to: "worker", command, text, stage, away }).catch(() => {})
+  chrome.runtime
+    .sendMessage({
+      to: "worker",
+      command,
+      text,
+      stage,
+      away,
+      marked: performance.now() < markedUntil,
+      nearLimit: !!recordingWarning(clock(), bytes),
+    })
+    .catch(() => {})
 const badge = () =>
   tell(
     "badge",
     error ||
-      `${away && stage === "recording" ? "Recording another tab" : stage} · ${options.mic ? (stage === "paused" ? "Mic paused" : stage === "recording" ? "Mic on" : "Mic stopped") : "Mic off"} · Part ${options.part} · ${time(clock())} · ${state().site}`,
+      `${recordingWarning(clock(), bytes)} ${away && stage === "recording" ? "Recording another tab" : stage} · ${options.mic ? (stage === "paused" ? "Mic paused" : stage === "recording" ? "Mic on" : "Mic stopped") : "Mic off"} · Part ${options.part} · ${time(clock())} · ${state().site}`.trim(),
   )
 const release = () => {
   clearInterval(timer)
@@ -224,13 +243,32 @@ async function start(input: Start) {
   options = input
   const { tab, mic, streamId, left, top } = options
   scroll.push({ ms: 0, x: left, y: top })
+  const maxWidth = Math.max(1, Math.min(2560, Math.round(tab.width * tab.dpr)))
+  const maxHeight = Math.max(1, Math.min(1600, Math.round(tab.height * tab.dpr)))
+  let smooth: boolean | undefined
+  try {
+    const capability = await navigator.mediaCapabilities.encodingInfo({
+      type: "record",
+      video: {
+        contentType: 'video/webm;codecs="vp8"',
+        width: maxWidth,
+        height: maxHeight,
+        framerate: 60,
+        bitrate: videoBitrate(maxWidth, maxHeight, 60),
+      },
+    })
+    if (capability.supported) smooth = capability.smooth
+  } catch {
+    // Older builds may reject the encodingInfo query, even for working VP8.
+  }
+  const maxFrameRate = captureRate(navigator.hardwareConcurrency, smooth)
   const constraints = {
     mandatory: {
       chromeMediaSource: "tab",
       chromeMediaSourceId: streamId,
-      maxFrameRate: 30,
-      maxWidth: Math.min(2560, Math.round(tab.width * tab.dpr)),
-      maxHeight: Math.min(1600, Math.round(tab.height * tab.dpr)),
+      maxFrameRate,
+      maxWidth,
+      maxHeight,
     },
   }
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -266,14 +304,18 @@ async function start(input: Start) {
     throw Error("The tab or device changed before recording began.")
   recorder = new MediaRecorder(new MediaStream(tracks), {
     mimeType: mic ? "video/webm;codecs=vp8,opus" : "video/webm;codecs=vp8",
-    videoBitsPerSecond: 3000000,
+    videoBitsPerSecond: videoBitrate(
+      video.videoWidth,
+      video.videoHeight,
+      stream.getVideoTracks()[0]?.getSettings().frameRate ?? maxFrameRate,
+    ),
   })
   recorder.ondataavailable = ({ data }) => {
     if (data.size) {
       chunks.push(data)
       bytes += data.size
     }
-    if (bytes >= 119000000) finish("size")
+    if (bytes >= RECORD_BYTES - 1_000_000) finish("size")
   }
   recorder.onstop = () => {
     finish("closed")
@@ -299,7 +341,7 @@ async function start(input: Start) {
   timer = window.setInterval(() => {
     if (stage !== "recording") return
     snapshot()
-    if (clock() >= 360000) finish("time")
+    if (clock() >= RECORD_MS) finish("time")
     else if (clock() % 1000 < 250) void badge()
   }, 250)
 }
@@ -329,7 +371,14 @@ async function command(
   else if (cmd === "point") point(data)
   else if (cmd === "mark" && stage === "recording" && marks.length < 256) {
     const ms = clock()
-    if (marks.at(-1) !== ms) marks.push(ms)
+    if (marks.at(-1) !== ms) {
+      marks.push(ms)
+      markedUntil = performance.now() + 650
+      void badge()
+      window.setTimeout(() => {
+        if (stage === "recording") void badge()
+      }, 700)
+    }
   } else if (cmd === "pause" && stage === "recording") {
     recorder.pause()
     for (const track of tracks) if (track.kind === "audio") track.enabled = false

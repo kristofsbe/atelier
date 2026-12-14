@@ -108,6 +108,20 @@ const request = Schema.Union([
           stroke: Schema.optionalKey(property),
           strokeDashoffset: Schema.optionalKey(property),
           activeTiming: Schema.optionalKey(property),
+          canvasId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[1-9]\d{0,3}$/))),
+          visibility: Schema.optionalKey(Schema.Literal("hidden")),
+          backingSize: Schema.optionalKey(
+            Schema.String.check(Schema.isPattern(/^\d{1,10}×\d{1,10}$/)),
+          ),
+          displaySize: Schema.optionalKey(
+            Schema.String.check(Schema.isPattern(/^\d{1,10}(?:\.\d)?×\d{1,10}(?:\.\d)? CSS px$/)),
+          ),
+          devicePixelRatio: Schema.optionalKey(
+            Schema.String.check(Schema.isPattern(/^\d{1,5}(?:\.\d{1,20})?$/)),
+          ),
+          declaredEngine: Schema.optionalKey(
+            Schema.String.check(Schema.isPattern(/^three\.js r[1-9]\d{0,3}$/)),
+          ),
         }),
       }),
     ).check(Schema.isMaxLength(1000)),

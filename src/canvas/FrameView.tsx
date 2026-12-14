@@ -1,11 +1,11 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import type { ElementAnchor, Frame } from "../shared/contract.ts"
 import { designUrl } from "../shared/paths.ts"
 import { postFrameState } from "./frameState.ts"
 import { Label } from "./Label.tsx"
 import { log } from "./log.ts"
 import { Overlay } from "./Overlay.tsx"
-import { boxOf, resolve } from "./selection.ts"
+import { boxOf, refresh, resolve } from "./selection.ts"
 import { useLiveFrame } from "./useLiveFrame.ts"
 
 /** A board frame or system page: a script-less iframe at its viewport width, grown to fit. */
@@ -33,8 +33,21 @@ export const FrameView = ({ frame, name }: { frame: Frame; name: string }) => {
         height: info.height,
         usesVh: info.usesVh,
       }),
-    onDocument: () => setDocTick((n) => n + 1),
+    onDocument: () => {
+      setDocTick((n) => n + 1)
+      window.dispatchEvent(new CustomEvent("atelier:frame-ready", { detail: frame.path }))
+    },
   })
+  useEffect(() => {
+    const container = box.current
+    if (!container) return
+    const reposition = () => {
+      refresh(frame.path, container, doc())
+      setDocTick((n) => n + 1)
+    }
+    container.addEventListener("atelier:seek", reposition)
+    return () => container.removeEventListener("atelier:seek", reposition)
+  }, [box, doc, frame.path])
   // Element pins sit on the element's current box; null if the selector no longer resolves.
   const place = useCallback(
     (anchor: ElementAnchor) => {

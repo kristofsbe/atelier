@@ -250,7 +250,7 @@ export class ProjectState extends Context.Service<
                       }),
                 ),
               )
-              saved[index] = next
+              saved[index] = current.signals ? { ...next, signals: current.signals } : next
               yield* republish
               return message
             }),

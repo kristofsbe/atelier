@@ -18,7 +18,9 @@ export const Boards = ({
       return (
         <div key={board.name} className="board">
           <div className="board-name tag">
-            {round ? `Round ${round.number} · ${round.focus || "Mockups"}` : board.name}
+            {round
+              ? `Round ${round.number} · ${round.focus || (round.motion ? "Motion" : "Mockups")}`
+              : board.name}
           </div>
           <div className="row">
             {board.frames.map((frame) => (

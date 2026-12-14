@@ -1,0 +1,32 @@
+.ui label.inspect-graphics {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 3px 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: #514898;
+  white-space: nowrap;
+}
+.inspect-graphics input {
+  margin: 0;
+  accent-color: #5145c5;
+}
+.link-card > div:has(.inspect-graphics) {
+  flex-wrap: wrap;
+}
+.inspect-graphics .graphics-prefix {
+  display: none;
+}
+.ui.link-card label.inspect-graphics {
+  margin-left: auto;
+}
+.link-card .graphics-prefix {
+  display: inline;
+}
+.graphics-info pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

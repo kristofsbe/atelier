@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Atelier",
   "description": "Save references and recordings to your local Atelier project.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkYtJ/Bsr+pCMlU96zMNfsp5Gz914i0z3tJtQGrnVDjr0uXu1kzARIYFFMBDE4i2g4mJl+vvkze9opoBUUb4tOecxZWAah4vawBr+LyJy/RkHbUE3QNYuaaREoMqPCw7rShJ6EL660qWXa4SSzGRENvVOkPz0HkthKI7eEyIobgAf2VCRbbkEhTPnHa2NdFB84EbAI8ZPgWRr7T3jPH2+Cc2RagOgD3EU0AZapvfp0L0HsqcLFrqOdDPpU/2ZxAo0zRO4Vs1KnonT56Fcvra740iRrwSO+c8kaf98lMeNP77b4gmBLNRi7UXN+cci2wRJ0GQb+dWoPG/cDXtXfOJomQIDAQAB",
   "permissions": ["activeTab", "scripting", "storage", "offscreen", "tabCapture"],
@@ -10,6 +10,18 @@
   "action": {
     "default_popup": "popup.html",
     "default_title": "Collect in Atelier"
+  },
+  "commands": {
+    "record": {
+      "suggested_key": { "default": "Alt+Shift+R" },
+      "description": "Record this tab or stop and save"
+    },
+    "pause": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Pause or resume the recording"
+    },
+    "mark": { "suggested_key": { "default": "Alt+Shift+M" }, "description": "Mark a moment" },
+    "pick": { "suggested_key": { "default": "Alt+Shift+E" }, "description": "Pick an element" }
   },
   "background": {
     "service_worker": "worker.js",

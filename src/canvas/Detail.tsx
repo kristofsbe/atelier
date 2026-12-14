@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react"
 import { Schema } from "effect"
 import { Atom } from "effect/reactivity"
-import { type PointerEvent, useRef, useState } from "react"
+import { lazy, type PointerEvent, Suspense, useRef, useState } from "react"
 import {
   type Box,
   cardBox,
@@ -19,18 +19,21 @@ import { designUrl } from "../shared/paths.ts"
 import { recordingNotice } from "../shared/timeline.ts"
 import { startsPan } from "./input.ts"
 import { TabTheme } from "./RecordingNotes.tsx"
-import { Replay } from "./Replay.tsx"
 import { SamplePreview } from "./Samples.tsx"
 import { selectItem } from "./selection.ts"
 import { activateReference, registry, toast } from "./state.ts"
 import { visit } from "./studio.ts"
+import "./graphics.css"
 
+const Replay = lazy(() => import("./Replay.tsx").then(({ Replay }) => ({ default: Replay })))
 const inspecting = Atom.keepAlive(Atom.make(false))
 export const InspectButton = ({ path, theme, box }: Inspect) => {
   const busy = useAtomValue(inspecting)
+  const [graphics, setGraphics] = useState(false)
   const open = async (recordLoad = false) => {
     if (registry.get(inspecting)) return
     registry.set(inspecting, true)
+    setGraphics(false)
     if (recordLoad)
       toast(
         `Use the floating controls to pause or save. Space saves. Auto-save at ${recordingLimits}.`,
@@ -40,7 +43,7 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
       const response = await fetch(Routes.inspect, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ path, theme, box, recordLoad }),
+        body: JSON.stringify({ path, theme, box, recordLoad, graphics: recordLoad && graphics }),
       })
       if (response.status === 204) return
       const result = await response.json()
@@ -83,6 +86,33 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
         >
           Record page load
         </button>
+      ) : null}
+      {!box ? (
+        <label
+          className="inspect-graphics"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key === " ") event.stopPropagation()
+          }}
+          title="For this page load only, wrap WebGL calls in fresh Chrome. Saves draw, shader and uniform summaries. May change timing or break the page."
+        >
+          <input
+            type="checkbox"
+            checked={graphics}
+            disabled={busy}
+            onChange={(event) => {
+              setGraphics(event.currentTarget.checked)
+              if (event.currentTarget.checked)
+                toast(
+                  "Record page load will observe WebGL calls in fresh Chrome. This can affect timing.",
+                )
+            }}
+          />
+          <span>
+            <span className="graphics-prefix">Include </span>WebGL
+            <span className="graphics-prefix"> in page load</span>
+          </span>
+        </label>
       ) : null}
     </>
   )
@@ -239,7 +269,9 @@ export const DetailPreview = ({
             </small>
           </div>
           {motion ? (
-            <Replay key={anchor.detail.id} anchor={anchor} detail={anchor.detail} />
+            <Suspense fallback={<small>Loading Replay…</small>}>
+              <Replay key={anchor.detail.id} anchor={anchor} detail={anchor.detail} />
+            </Suspense>
           ) : (
             <InspectButton
               path={anchor.path}

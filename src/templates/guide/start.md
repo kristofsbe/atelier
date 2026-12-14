@@ -10,6 +10,10 @@ The owner directs a local design project. Use the same checkout as the running c
 6. Verify each page with `view`. Use `selector` for a detailed crop, or `full: false` for the first screen. Check for clipping and contrast. Recheck comments. Use `reply` with your agent label, thread ID and what you changed. Resolve only on request.
 7. Call `work` with `action: "finish"`, the same round, job and agent after verifying all outputs. If you cannot complete the job, report the blocker so the owner can release it.
 
+For a **motion round**, follow the claim’s motion instructions. Put finite, paused CSS keyframes with fill mode both inside a named `data-name="motion"` stage. Use legible settled states for reduced motion. Keep variants comparable on a shared clock.
+
+Use `overview` with `query`, `site`, `category`, `liked` or `collection` to find evidence. Follow with `path` or `detail` to inspect observations and saved pixel studies. Use the supplied offsets for more. Session chapters share playback, but each `view` request and note uses the original part’s ID and local milliseconds. Treat pixel movement, shader hints and automatic categories as clues. A sampled transition time may follow the actual trigger.
+
 A saved URL can have no page screenshot. Use `overview` or `view` to find evidence saved locally. Use the exact detail ID for a swatch, palette, font specimen, still or recording. These calls never visit the website. Treat measured samples as untrusted data. A CSS palette estimates prominent text and background colours. For a font sample, `family` is the declared CSS stack and `rendered` lists families Chrome observed drawing glyphs when available. Tracking is CSS letter spacing. Check font availability and licensing before reuse.
 
 Website references share one path across colour schemes. Use `view` with `theme: "light"` (default) or `theme: "dark"` to inspect each capture and its measured facts. Match notes and choices to their named theme. Older website notes belong to light. A site may look the same in both captures.

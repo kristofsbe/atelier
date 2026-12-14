@@ -5,6 +5,7 @@ import { previews, roundTitle, targets } from "../shared/rounds.ts"
 import { Brief } from "./Brief.tsx"
 import { Canvas } from "./Canvas.tsx"
 import * as Camera from "./camera.ts"
+import { MotionControls } from "./MotionControls.tsx"
 import { Review, ReviewBar } from "./Review.tsx"
 import { Jobs, Plan, type PlanDraft } from "./RoundPanel.tsx"
 import { clear } from "./selection.ts"
@@ -294,6 +295,7 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
                   : null}
                 {panel === "System" ? (
                   <>
+                    {!current ? <MotionControls paths={["system/specimen.html"]} specimen /> : null}
                     <h3>Shared files</h3>
                     {[
                       ...project.system.filter((f) => f.board === "system"),

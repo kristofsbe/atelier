@@ -6,6 +6,7 @@ import {
   type Pair,
   type PickMode,
   paired,
+  preferences,
   type Session,
   type Site,
   type Start,
@@ -14,6 +15,7 @@ import {
 } from "./api.ts"
 import { follow } from "./follow.ts"
 import { pick, preview } from "./pick.ts"
+import { renderedTheme } from "./theme.ts"
 
 const recorder = (command: string, data?: unknown) =>
   chrome.runtime.sendMessage({ to: "recorder", command, data })
@@ -227,6 +229,16 @@ type Command = {
   text: string
   stage: string
   away: boolean
+  marked?: boolean
+  nearLimit?: boolean
+}
+function badgeText(m: Command) {
+  if (m.stage === "paused") return "Ⅱ"
+  if (m.stage === "failed") return "!"
+  if (m.stage === "saving") return "…"
+  if (m.marked) return "✓"
+  if (m.nearLimit) return "REC!"
+  return m.away ? "REC↗" : "REC"
 }
 // The popup can poll while the offscreen document is closing.
 let closing: Promise<void> | undefined
@@ -268,19 +280,7 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
         closing = undefined
       }
     } else if (cmd === "badge") {
-      await notify(
-        m.text,
-        m.stage === "paused"
-          ? "Ⅱ"
-          : m.stage === "failed"
-            ? "!"
-            : m.stage === "saving"
-              ? "…"
-              : m.away
-                ? "REC↗"
-                : "REC",
-        m.away && m.stage === "recording" ? "#6946ba" : "#be382e",
-      )
+      await notify(m.text, badgeText(m), m.away && m.stage === "recording" ? "#6946ba" : "#be382e")
     }
     return true
   }
@@ -311,6 +311,14 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
     if (!session && !switching) await chrome.action.setBadgeText({ text: "" })
     return { session: (await exists()) ? session : undefined, notice, switching }
   }
+  return runAction(m)
+}
+type Action = Pick<
+  Command,
+  "command" | "tabId" | "destination" | "site" | "mode" | "mic" | "pointer"
+>
+const runAction = async (m: Action) => {
+  const cmd = m.command
   if (switching) throw Error("Finishing the tab change.")
   if (cmd === "continue") {
     switching = true
@@ -351,6 +359,43 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
     await notify("")
     return {}
   }
+  if (["pause", "resume", "mark", "stop", "discard", "retry", "download"].includes(cmd))
+    return control(cmd)
+  if (!pair) throw Error("Connect a project first.")
+  if (cmd === "check") return api(pair, "status")
+  const { site, tabId } = m
+  const url = new URL(site.url)
+  if (sensitiveLink(url)) throw Error("Remove credentials and private tokens from the URL first.")
+  if (url.protocol !== "https:") throw Error("Open a public HTTPS page.")
+  await active(tabId, url.href)
+  if (cmd === "pick" || cmd === "start") {
+    if (picking || (await exists())) throw Error("Finish the current capture first.")
+    // A canceled picker or recording should never send the page path.
+    await upload(pair, { url: `${url.origin}/`, theme: site.theme, action: "validate" })
+    await active(tabId, site.url)
+  }
+  if (cmd === "pick") {
+    try {
+      picking = true
+      await savePick(m.mode, tabId, site, pair)
+    } finally {
+      picking = false
+    }
+  } else if (cmd === "start") await start(tabId, site, pair, m.mic, m.pointer)
+  else if (["save", "capture", "fresh"].includes(cmd)) {
+    await upload(pair, { ...site, action: cmd })
+    await notify(
+      cmd === "save"
+        ? `Link saved to ${pair.project}`
+        : cmd === "fresh"
+          ? "Use the separate Chrome window to stop and save."
+          : "Capture requested. Check Brief for both themes.",
+    )
+  }
+  return {}
+}
+async function control(cmd: string) {
+  if (switching) return
   if (cmd === "pause") {
     const r = await live()
     if (!r) return
@@ -372,32 +417,72 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
     return {}
   }
   if (["mark", "stop", "discard", "retry", "download"].includes(cmd)) return recorder(cmd)
-  if (!pair) throw Error("Connect a project first.")
-  if (cmd === "check") return api(pair, "status")
-  const { site, tabId } = m
-  const url = new URL(site.url)
-  if (sensitiveLink(url)) throw Error("Remove credentials and private tokens from the URL first.")
-  if (url.protocol !== "https:") throw Error("Open a public HTTPS page.")
-  await active(tabId, url.href)
-  if (cmd === "pick" || cmd === "start") {
-    // A canceled picker or recording should never send the page path.
-    await upload(pair, { url: `${url.origin}/`, theme: site.theme, action: "validate" })
-    await active(tabId, site.url)
-  }
-  if (cmd === "pick") await savePick(m.mode, tabId, site, pair)
-  else if (cmd === "start") await start(tabId, site, pair, m.mic, m.pointer)
-  else if (["save", "capture", "fresh"].includes(cmd)) {
-    await upload(pair, { ...site, action: cmd })
-    await notify(
-      cmd === "save"
-        ? `Link saved to ${pair.project}`
-        : cmd === "fresh"
-          ? "Use the separate Chrome window to stop and save."
-          : "Capture requested. Check Brief for both themes.",
-    )
-  }
-  return {}
 }
+// Only Chrome's trusted command event can enter here. Use the same approved
+// destination, activeTab checks and explicit session choices as the popup.
+let picking = false,
+  shortcutBusy = false
+async function shortcut(command: string, tab?: chrome.tabs.Tab) {
+  const hasRecorder = await exists()
+  if (hasRecorder) {
+    const session: Session | undefined = await recorder("status")
+    if (!session || (session.stage !== "paused" && session.stage !== "recording")) return
+    if (command === "record") await control("stop")
+    else if (command === "pause") await control(session.stage === "paused" ? "resume" : "pause")
+    else if (command === "mark") await control("mark")
+    return
+  }
+  if (command !== "pick" && command !== "record") return
+  const activeTab = tab?.id
+    ? await chrome.tabs.get(tab.id)
+    : (await chrome.tabs.query({ currentWindow: true, active: true }))[0]
+  if (!activeTab?.id || activeTab.incognito || !activeTab.url?.startsWith("https://"))
+    throw Error("Choose a public HTTPS tab and reopen Atelier.")
+  const { selected } = await chrome.storage.session.get("selected")
+  if (typeof selected !== "string" || !(await paired(selected)))
+    throw Error("Open Atelier and connect a project first.")
+  const { microphone, micEnabled, pointerEnabled } = await preferences()
+  if (command === "record" && micEnabled && !microphone?.device)
+    throw Error("Set up your microphone in Atelier first.")
+  const target = { tabId: activeTab.id }
+  const [detected] = await chrome.scripting.executeScript({
+    target,
+    injectImmediately: true,
+    func: renderedTheme,
+  })
+  const theme =
+    detected?.result ??
+    (
+      await chrome.scripting.executeScript({
+        target,
+        func: () =>
+          matchMedia("(prefers-color-scheme: dark)").matches
+            ? ("dark" as const)
+            : ("light" as const),
+      })
+    )[0]?.result ??
+    "light"
+  await runAction({
+    command: command === "record" ? "start" : "pick",
+    destination: selected,
+    tabId: activeTab.id,
+    site: { url: activeTab.url, theme },
+    mode: "element",
+    mic: micEnabled ? (microphone?.device ?? "") : "",
+    pointer: pointerEnabled === true,
+  })
+}
+chrome.commands.onCommand.addListener((name, tab) => {
+  if (switching || closing || shortcutBusy || picking) return
+  shortcutBusy = true
+  void shortcut(name, tab)
+    .catch(async (e) => {
+      if (!(await exists())) await report(e)
+    })
+    .finally(() => {
+      shortcutBusy = false
+    })
+})
 chrome.runtime.onMessage.addListener((m: Command, sender, reply) => {
   if (m.to !== "worker" || sender.id !== chrome.runtime.id) return
   void run(m, sender).then(reply, async (e) => {

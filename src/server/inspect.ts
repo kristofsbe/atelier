@@ -12,6 +12,7 @@ import {
 } from "../shared/contract.ts"
 import { sampleActivity } from "./activity.ts"
 import { recordingControls } from "./controls.ts"
+import { graphicsProbe } from "./graphics.ts"
 import { clock, Journey } from "./journey.ts"
 import { record, still } from "./motion.ts"
 import { pagePath, protectNavigation, publicSite } from "./navigation.ts"
@@ -43,6 +44,7 @@ export const inspectPage = async (
   initial?: Box,
   restart?: () => Promise<Page>,
   firstVisit?: {
+    graphics?: boolean | undefined
     selector?: string | undefined
     element?: string | undefined
     pagePath?: string | undefined
@@ -175,6 +177,12 @@ export const inspectPage = async (
 
   const area = action === "view" ? viewport : box
   const trip = new Journey(viewport, area)
+  const graphics = firstVisit?.graphics ? graphicsProbe() : undefined
+  if (graphics) {
+    // This is the sole script in the page world. Keep all recording state,
+    // input guards and project communication in the isolated world.
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: graphics.main })
+  }
   if (!firstVisit) trip.start(clock() - (await run("window.elapsed()")), startUrl)
   const controls = await recordingControls(page)
   try {
@@ -192,12 +200,14 @@ export const inspectPage = async (
     const snapshot = async (leaving: boolean) => {
       const raw = await run(`(()=>{
         if(!window.recording)return null
+        ${graphics ? "window.flushGraphics()" : ""}
         if(!${leaving}){window.stopped=true;window.updateTitle(0)}
-        return {documentMs:window.documentMs,pickedNode:window.pickedNode,samples:window.samples,
+        return {${graphics ? "graphics:window.graphics," : ""}documentMs:window.documentMs,pickedNode:window.pickedNode,samples:window.samples,
           pointer:window.pointer,tracks:window.tracks,limited:window.limited,events:window.sourceEvents,
           partial:window.sourceLimited||window.rulesLimited||window.sourceThinned}
       })()`).catch(() => null)
       return () => {
+        graphics?.append(raw?.graphics)
         if (raw) trip.append(raw, leaving)
         else trip.limited = trip.partial = true
       }
@@ -212,7 +222,8 @@ export const inspectPage = async (
         window.baseY=${viewport.y}
         window.paused=${trip.paused}
         window.begin(${JSON.stringify(area)},${trip.epoch})
-        window.track(null,${JSON.stringify(selector ?? "")})
+        window.track(null,${JSON.stringify(selector ?? "")});
+        ${graphics?.isolated ?? ""}
       `)
       script = result.identifier
     }
@@ -277,7 +288,9 @@ export const inspectPage = async (
                 trip.pause()
                 await Promise.all([
                   encoder.evaluate("window.pauseVideo(true)"),
-                  run("window.paused=true"),
+                  run(
+                    graphics ? "window.flushGraphics(1);window.paused=true" : "window.paused=true",
+                  ),
                   endActivity.pause(),
                 ])
               } else {
@@ -286,7 +299,7 @@ export const inspectPage = async (
                 await Promise.all([
                   encoder.evaluate("window.pauseVideo(false)"),
                   run(
-                    `window.began=${trip.epoch}-performance.timeOrigin;window.paused=false;window.resumeSource()`,
+                    `window.began=${trip.epoch}-performance.timeOrigin;${graphics ? "window.flushGraphics(2);" : ""}window.paused=false;window.resumeSource()`,
                   ),
                 ])
                 finishSource.resume()
@@ -312,6 +325,7 @@ export const inspectPage = async (
       frames[0] ?? 0,
     )
     const trace = Schema.decodeUnknownSync(Trace)({
+      graphics: graphics?.finish(),
       activity: await activity,
       navigationMs,
       documentMs: trip.documentMs,
@@ -371,7 +385,7 @@ export const inspectLive = async (
       url,
       input.box,
       fresh,
-      input.recordLoad ? {} : undefined,
+      input.recordLoad ? { graphics: input.graphics } : undefined,
       () => clearTimeout(timeout),
     )
   } finally {

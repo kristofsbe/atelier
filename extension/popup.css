@@ -184,3 +184,27 @@ body > select {
   width: 100%;
   margin-top: 8px;
 }
+kbd {
+  font: 500 10px / 1.3 system-ui;
+  opacity: 0.8;
+  margin-left: 4px;
+  white-space: nowrap;
+}
+#record {
+  background: #28273a;
+  color: white;
+  padding: 9px;
+}
+#record:hover {
+  background: #454361;
+}
+#record + small,
+#live-keys {
+  text-align: center;
+}
+#record + small {
+  margin-bottom: 0;
+}
+footer .link {
+  font-size: 11px;
+}

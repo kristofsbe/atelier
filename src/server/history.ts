@@ -76,6 +76,13 @@ const wording = (note: RoundNote) => `#${note.number} (${note.id}) · ${JSON.str
 export const handoff = (p: Project, r: Round) => {
   const lines = [`## ${roundTitle(r)} · frozen instructions`, r.brief]
   if (r.focus) lines.push(`Focus: ${r.focus}`)
+  if (r.motion)
+    lines.push(
+      "### Motion study · synchronized CSS playback",
+      "Keep the composition, copy, initial state and final state consistent across directions. Isolate the interaction requested in the focus. Use one standalone HTML frame with <meta name='atelier:size' content='640x420'> unless the brief gives a different size. Name the visible stage data-name='motion' and give each moving element a unique data-name.",
+      "Use finite CSS @keyframes with animation-fill-mode: both and animation-play-state: paused. Atelier drives the shared clock in milliseconds. Use CSS delays for sequencing. Model hover, scroll and click as a playable sequence starting at 0 ms. Avoid scripts and preserve the layout. Show a short caption naming the trigger, durations and easing.",
+      "Make the settled state legible without animation. Apply it both for @media (prefers-reduced-motion: reduce) and html[data-atelier-reduced]. Inspect priority clips at the supplied times. Explain any departures from measured timings.",
+    )
   const notes = r.notes ?? []
   const picks = r.feedback.filter((f) => f.picked)
   if (picks.length) {
@@ -84,7 +91,7 @@ export const handoff = (p: Project, r: Round) => {
       lines.push(`- PICK · ${source(anchor, p)}`)
       for (const note of forTarget(notes, anchor)) lines.push(`  - ${wording(note)}`)
     }
-    if (r.kind === "mockups" && r.broad)
+    if (!r.motion && r.kind === "mockups" && r.broad)
       lines.push(
         "Explore broadly around these picks. Follow your assigned direction for the remaining design decisions.",
       )
@@ -104,6 +111,9 @@ export const handoff = (p: Project, r: Round) => {
     )
     lines.push(
       'At the top of DESIGN.md, under "How the picks shaped this system", account for every frozen pick. Mark each kept, adapted or omitted with a reason and a destination token, component or specimen selector where applicable. Compare each source and result with view.',
+    )
+    lines.push(
+      "Trace motion picks to semantic duration and easing tokens. Include a playable CSS keyframe study under data-name='motion' in specimen.html, with a reduced-motion state. Follow the design-system guide.",
     )
     if (previous)
       lines.push(

@@ -5,11 +5,36 @@ import { FilmRegion, Milliseconds, ProposalBatch, Theme, WorkAction } from "../s
 export const GuideTopic = Schema.Literals(["start", "design-system"])
 export const CommentStatusFilter = Schema.Literals(["open", "resolved", "all"])
 
+export const ReferenceQuery = Schema.Struct({
+  query: Schema.optional(Schema.String).annotate({
+    description:
+      "Search reference summaries, owner notes, colours, fonts and clips. Empty string lists all.",
+  }),
+  category: Schema.optional(Schema.String).annotate({
+    description:
+      "Typography, Colour, Layout, Navigation, Motion, Illustration, Canvas or 3D & WebGL.",
+  }),
+  collection: Schema.optional(Schema.String),
+  site: Schema.optional(Schema.String).annotate({
+    description: "Exact website hostname, e.g. benji.org.",
+  }),
+  path: Schema.optional(Schema.String).annotate({
+    description:
+      "Reference path for detailed measurements. Offset paginates saved details for this path.",
+  }),
+  detail: Schema.optional(Schema.String).annotate({
+    description: "Saved detail ID, including any pixel studies.",
+  }),
+  liked: Schema.optional(Schema.Boolean),
+  offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+})
+export type ReferenceQuery = typeof ReferenceQuery.Type
+
 export const ToolCall = Schema.Union([
   Schema.Struct({ tool: Schema.tag("propose"), ...ProposalBatch.fields }),
   Schema.Struct({ tool: Schema.tag("work"), ...WorkAction.fields }),
   Schema.Struct({ tool: Schema.tag("guide"), topic: Schema.optional(GuideTopic) }),
-  Schema.Struct({ tool: Schema.tag("overview") }),
+  Schema.Struct({ tool: Schema.tag("overview"), ...ReferenceQuery.fields }),
   Schema.Struct({
     tool: Schema.tag("view"),
     path: Schema.String,

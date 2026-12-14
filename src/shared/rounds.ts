@@ -17,6 +17,12 @@ export const directions = [
   "Modular — use a compact grid, repeatable units and precise navigation.",
   "Immersive — let one full-width visual set the mood with minimal controls.",
 ]
+export const motionDirections = [
+  "Quick response — acknowledge the gesture immediately with a short, clean ease-out.",
+  "Soft landing — use a longer deceleration and a subtle change of scale. Keep text stable.",
+  "Staged reveal — bring in the supporting detail just after the main change.",
+  "Quiet transition — use only opacity or colour to draw attention without moving the layout.",
+]
 export const refinements = [
   "Combine the picks in one draft. Keep the chosen details and refine what is still open.",
   "Try a second treatment of the open question. Keep the picks and surrounding content the same.",
@@ -37,9 +43,13 @@ export const forTarget = (notes: readonly RoundNote[], anchor: Anchor) =>
   notes.filter((n) => sameTarget(n.anchor, anchor))
 
 export const systemDirection =
-  "Combine the picks into a coherent system. Include tokens, typography, spacing, components, states, usage, sources and a working specimen. Explain each pick in DESIGN.md. Reuse a realistic example across revisions and address earlier feedback."
+  "Combine the picks into a coherent system. Include tokens, typography, spacing, components, states, usage, sources and a working specimen. Include named motion tokens, a playable example and a reduced-motion alternative. Explain each pick in DESIGN.md. Reuse a realistic example across revisions and address earlier feedback."
 export const roundTitle = (r: Round) =>
-  r.kind === "mockups" ? `Round ${r.number}` : `System · Round ${r.number}`
+  r.kind === "system"
+    ? `System · Round ${r.number}`
+    : r.motion
+      ? `Motion · Round ${r.number}`
+      : `Round ${r.number}`
 export const outputs = (r: Round) => r.jobs.flatMap((j) => j.outputs)
 export const previews = (r: Round) => outputs(r).filter((p) => !p.endsWith(".css"))
 export const frames = (p: Project) => [...p.boards.flatMap((b) => b.frames), ...p.system]

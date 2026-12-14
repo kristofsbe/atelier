@@ -112,7 +112,7 @@ function recording(s: Session) {
   action("resume").hidden = !paused
   action("mark").disabled = paused || s.marks >= 256
   action("discard").hidden = s.stage === "saving" || s.stage === "starting"
-  notice(s.error || handoffError || "", !!s.error || !!handoffError)
+  notice(s.error || handoffError || (running ? s.warning : ""), !!s.error || !!handoffError)
 }
 async function status() {
   const { session, notice: text, switching } = await send("status")
@@ -146,6 +146,7 @@ destinations.onchange = () => {
   void chrome.storage.session.set({ selected: destinations.value })
   void render().catch(fail)
 }
+el("#shortcuts").onclick = () => void chrome.tabs.create({ url: "chrome://extensions/shortcuts" })
 el("#refresh").onclick = () => void refresh().catch(fail)
 el("#open").onclick = () => {
   const d = chosen()
@@ -217,6 +218,13 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
   }
 }
 async function init() {
+  // Show the actual binding including any reassignment or browser conflict.
+  for (const command of await chrome.commands.getAll()) {
+    for (const key of document.querySelectorAll<HTMLElement>("[data-key]")) {
+      if (key.dataset.key !== command.name) continue
+      key.textContent = command.shortcut || "Unassigned"
+    }
+  }
   ;[tab] = await chrome.tabs.query({ currentWindow: true, active: true })
   el("#host").textContent = tab?.url?.startsWith("https://") ? new URL(tab.url).host : ""
   const detected =

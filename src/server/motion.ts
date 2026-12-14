@@ -1,5 +1,6 @@
 import type { CDPSession, Page } from "playwright-core"
 import { type Box, RECORD_BYTES, RECORD_MS } from "../shared/contract.ts"
+import { videoBitrate } from "../shared/quality.ts"
 
 // CDP can return the native display scale even when devicePixelRatio is 1.
 // Map the entire captured raster to the CSS rectangle before cropping or encoding.
@@ -29,12 +30,12 @@ export const stopReason = (
   stopped ? "manual" : ms >= RECORD_MS ? "time" : bytes >= RECORD_BYTES ? "size" : undefined
 
 // All image processing stays in a separate clean page. Never send screenshot bytes to a website.
-const SETUP = `({width,height,x,y,raster})=>{
+const SETUP = `({width,height,x,y,raster,bitrate})=>{
   const canvas=document.createElement('canvas')
   canvas.width=width
   canvas.height=height
-  const stream=canvas.captureStream(30)
-  const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8',videoBitsPerSecond:2400000})
+  const stream=canvas.captureStream(60)
+  const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8',videoBitsPerSecond:bitrate})
   const chunks=[]
   let bytes=0
   recorder.ondataavailable=e=>{chunks.push(e.data);bytes+=e.data.size}
@@ -104,13 +105,20 @@ export const record = async (
   stop: (duration: number, offset: number) => Promise<void>,
 ) => {
   const crop = { ...box, x: box.x - area.x, y: box.y - area.y }
-  const screen = { ...area, raster, x: area.x - viewport.x, y: area.y - viewport.y }
+  const screen = {
+    ...area,
+    raster,
+    bitrate: videoBitrate(area.width, area.height, 60),
+    x: area.x - viewport.x,
+    y: area.y - viewport.y,
+  }
   await encoder.evaluate(`(${SETUP})(${JSON.stringify(screen)})`)
   let samples: string[] = []
   let stride = 1,
     last = "",
     poster = ""
   const frames: number[] = []
+  let frameCost = 0
   let endedBy: ReturnType<typeof stopReason>
   let ms = 0,
     bytes = 0,
@@ -163,7 +171,10 @@ export const record = async (
       stride *= 2
     }
     endedBy = stopReason(ms, bytes, state.stopped)
-    const wait = 1000 / 30 - (performance.now() - before)
+    // Back off on expensive pages while staying responsive to lighter scenes.
+    const cost = performance.now() - before
+    frameCost = frameCost * 0.85 + Math.min(cost, 100) * 0.15
+    const wait = 1000 / (frameCost > 24 ? 30 : 60) - cost
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
   } while (!endedBy || frames.length < 2)
   await stop(ms, frames[0] ?? 0)

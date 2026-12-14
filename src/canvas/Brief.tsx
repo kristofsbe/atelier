@@ -8,11 +8,13 @@ import {
   type RoundNote,
   Routes,
 } from "../shared/contract.ts"
-import { designUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
+import { designUrl, referenceLabel } from "../shared/paths.ts"
 import { ownerNotes } from "../shared/rounds.ts"
 import { addFiles, addLink } from "./drop.ts"
 import { NoteGroup } from "./Notes.tsx"
+import { ReferenceInfo, useReferenceLibrary } from "./ReferenceLibrary.tsx"
 import { SampleRow } from "./Samples.tsx"
+import { projectSessions } from "./sessions.ts"
 import { activeReferenceAtom, pageMode, pageModesAtom, selectionAtom, toast } from "./state.ts"
 import { focusReference, save, visit } from "./studio.ts"
 import { Themes } from "./Themes.tsx"
@@ -71,6 +73,8 @@ export const Brief = ({
   dirty: boolean
 }) => {
   const groups = project.references
+  const library = useReferenceLibrary(project)
+  const sessions = projectSessions(project)
   const notes = ownerNotes(project.comments).reverse()
   const [link, setLink] = useState("")
   const input = useRef<HTMLInputElement>(null)
@@ -140,14 +144,17 @@ export const Brief = ({
           <ChromePairing name={project.name} />
         </details>
       ) : null}
-      {referenceGroups(groups).map((group) => (
+      {library.controls}
+      {library.groups.map((group) => (
         <section key={group.key}>
           <h4>{group.name}</h4>
           {group.items.map((item) => (
             <ReferenceEntry
               key={item.path}
               item={item}
+              sessions={sessions}
               site={group.site}
+              library={library}
               project={project}
               notes={notes.filter((n) => n.anchor.path === item.path)}
             />
@@ -161,13 +168,17 @@ export const Brief = ({
 const ReferenceEntry = ({
   item,
   site,
+  library,
   project,
   notes,
+  sessions,
 }: {
   item: Reference
   site: boolean
+  library: ReturnType<typeof useReferenceLibrary>
   project: Project
   notes: RoundNote[]
+  sessions: ReturnType<typeof projectSessions>
 }) => {
   const mode = pageMode(item, useAtomValue(pageModesAtom))
   const light = item.capture
@@ -198,6 +209,7 @@ const ReferenceEntry = ({
   const capture = mode === "dark" ? dark : light
   const thumb = item.kind === "image" ? item.path : (capture?.original ?? capture?.png)
   const label = referenceLabel(item, site)
+  const summary = library.index.get(item.path)
   return (
     <div className="reference-row" ref={row} data-active={active?.path === item.path}>
       <button
@@ -240,6 +252,7 @@ const ReferenceEntry = ({
         </span>
       </button>
       <Themes item={item} />
+      {summary ? <ReferenceInfo row={summary} collections={library.collections} /> : null}
       <NoteGroup
         project={project}
         notes={notes.filter(
@@ -263,42 +276,51 @@ const ReferenceEntry = ({
           />
         </SampleRow>
       ))}
-      {item.recordings?.map((recording) => (
-        <div className="clip-row" key={recording.detail.id}>
-          <button
-            type="button"
-            className="recording"
-            aria-current={detail === recording.detail.id}
-            title={new Date(recording.created).toLocaleString()}
-            onClick={() => visit(detailAnchor(recording))}
-          >
-            <img alt="" src={designUrl(detailPath(recording.detail), 1)} />
-            <span>
-              <b>
-                ▶ {recording.theme === "dark" ? "Dark" : "Light"} ·{" "}
-                {Math.round((recording.detail.motion?.ms ?? 0) / 100) / 10}s
-              </b>
-              <small>
-                {recording.drafts?.length ? `${recording.drafts.length} proposed · ` : ""}
-                {recording.detail.previous ? "Continued · " : ""}
-                {recording.detail.pagePath ? `${recording.detail.pagePath} · ` : ""}
-                {recording.detail.element ||
-                  (recording.detail.motion?.fromStart ? "First visit" : "Recording")}{" "}
-                · {new Date(recording.created).toLocaleTimeString()}
-              </small>
-            </span>
-          </button>
-          <NoteGroup
-            project={project}
-            notes={notes.filter(
-              ({ anchor: a }) =>
-                a.kind === "item" &&
-                a.detail?.id === recording.detail.id &&
-                (a.theme ?? "light") === recording.theme,
-            )}
-          />
-        </div>
-      ))}
+      {item.recordings?.map((recording) => {
+        const entry = sessions.get(recording.detail.id)
+        return (
+          <div className="clip-row" key={recording.detail.id}>
+            <button
+              type="button"
+              className="recording"
+              aria-current={detail === recording.detail.id}
+              title={new Date(recording.created).toLocaleString()}
+              onClick={() => visit(detailAnchor(recording))}
+            >
+              <img alt="" src={designUrl(detailPath(recording.detail), 1)} />
+              <span>
+                <b>
+                  ▶ {recording.theme === "dark" ? "Dark" : "Light"} ·{" "}
+                  {Math.round((recording.detail.motion?.ms ?? 0) / 100) / 10}s
+                </b>
+                {entry && entry.session.chapters.length > 1 && (
+                  <small className="session-caption">
+                    Session · Part {entry.part + 1}/{entry.session.chapters.length} ·{" "}
+                    {Math.round(entry.session.duration / 1000)}s total
+                  </small>
+                )}
+                <small>
+                  {recording.drafts?.length ? `${recording.drafts.length} proposed · ` : ""}
+                  {recording.detail.previous ? "Continued · " : ""}
+                  {recording.detail.pagePath ? `${recording.detail.pagePath} · ` : ""}
+                  {recording.detail.element ||
+                    (recording.detail.motion?.fromStart ? "First visit" : "Recording")}{" "}
+                  · {new Date(recording.created).toLocaleTimeString()}
+                </small>
+              </span>
+            </button>
+            <NoteGroup
+              project={project}
+              notes={notes.filter(
+                ({ anchor: a }) =>
+                  a.kind === "item" &&
+                  a.detail?.id === recording.detail.id &&
+                  (a.theme ?? "light") === recording.theme,
+              )}
+            />
+          </div>
+        )
+      })}
     </div>
   )
 }

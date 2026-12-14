@@ -1,4 +1,5 @@
 import type { Detail, Trace } from "../shared/contract.ts"
+import { graphicsSummary } from "../shared/graphicsSummary.ts"
 import {
   activitySummary,
   atTime,
@@ -38,10 +39,12 @@ export function evidence(trace: Trace, d: Detail) {
   if (d.tab && trace.samples.length) {
     // At a single frame, use nearby observations from the same route. A
     // pointer target can change identity, so avoid inferring a continuous track.
-    const nearby = trace.samples.filter((s) =>
-      endMs !== undefined || !d.moment
-        ? s.ms >= startMs && s.ms <= stop
-        : Math.abs(s.ms - startMs) <= 250 && pageAt(trace, s.ms) === pageAt(trace, startMs),
+    const nearby = trace.samples.filter(
+      (s) =>
+        !s.css.canvasId &&
+        (endMs !== undefined || !d.moment
+          ? s.ms >= startMs && s.ms <= stop
+          : Math.abs(s.ms - startMs) <= 250 && pageAt(trace, s.ms) === pageAt(trace, startMs)),
     )
     if (nearby.length) {
       const changed = new Set<string>()
@@ -78,6 +81,7 @@ export function evidence(trace: Trace, d: Detail) {
       lines.push(`${replayMs(trace, p.ms)} · document ${p.document} · ${p.kind} · ${p.path}`)
     if (pages.length > 40) lines.push("More page changes available in the trace.")
   }
+  lines.push(...graphicsSummary(trace, startMs, stop))
   lines.push(...activitySummary(trace.activity, startMs, stop, pages))
   if (region)
     lines.push(

@@ -1,6 +1,9 @@
 // The contract between the Atelier server, the canvas app and the MCP bridge.
 // Paths are always relative to design/ and use "/" (e.g. "boards/01-home/opus.html").
 import { Schema } from "effect"
+import { Graphics } from "./graphics.ts"
+import { ClipSignals, Organization } from "./librarySchema.ts"
+import { RECORD_BYTES, RECORD_MS } from "./quality.ts"
 
 // ---------- Project model (GET /_atelier/api/project, SSE "project") ----------
 
@@ -136,8 +139,7 @@ export const Region = PixelBox.check(
       b.y + b.height <= 6000,
   ),
 )
-export const RECORD_MS = 6 * 60_000
-export const RECORD_BYTES = 120_000_000
+export { RECORD_BYTES, RECORD_MS }
 export const recordingLimits = `${RECORD_MS / 60000} min or ${RECORD_BYTES / 1000000} MB`
 export const Milliseconds = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: RECORD_MS }))
 export const containsRegion = (area: Box, b: Box) =>
@@ -228,6 +230,7 @@ export type Detail = typeof Detail.Type
 export const detailPath = (d: Detail) => `.atelier/details/${d.id}.png`
 export const Inspect = Schema.Struct({
   recordLoad: Schema.optional(Schema.Boolean),
+  graphics: Schema.optional(Schema.Boolean),
   path: Schema.String,
   theme: Theme,
   box: Schema.optional(Region),
@@ -301,6 +304,16 @@ export const PageMarker = Schema.Struct({
 })
 export type PageMarker = typeof PageMarker.Type
 export const Trace = Schema.Struct({
+  graphics: Schema.optional(Graphics),
+  /** Presentation times in the encoded video clock, independent of observer capture times. */
+  video: Schema.optional(
+    Schema.Struct({
+      width: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8192 })),
+      height: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8192 })),
+      times: Schema.Array(Milliseconds).check(Schema.isMaxLength(24000)),
+      bitrate: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000_000_000 })),
+    }),
+  ),
   focus: Schema.optional(Schema.Array(TabFocus).check(Schema.isMaxLength(256))),
   marks: Schema.optional(Schema.Array(Milliseconds).check(Schema.isMaxLength(256))),
   activity: Schema.optional(Activity),
@@ -340,13 +353,59 @@ export const ProposalBatch = Schema.Struct({
 export type ProposalBatch = typeof ProposalBatch.Type
 const ProposedNote = Schema.Struct({ id: DetailId, agent: agentName, ...proposalFields })
 export type ProposedNote = typeof ProposedNote.Type
+export const MAX_STUDIES = 6
+export const MAX_OBSERVATIONS = 81
+const Channel = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 255 }))
+const Observation = Schema.Struct({
+  ms: Milliseconds,
+  color: Hex,
+  change: Channel,
+  // Absent once tracking is lost. Colour and change still describe the fixed region.
+  point: Schema.optional(
+    Schema.Struct({
+      x: Schema.Finite,
+      y: Schema.Finite,
+      confidence: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+    }),
+  ),
+})
+export const PixelStudy = Schema.Struct({
+  seedMs: Milliseconds,
+  region: FilmRegion,
+  samples: Schema.Array(Observation).check(
+    Schema.isMinLength(2),
+    Schema.isMaxLength(MAX_OBSERVATIONS),
+  ),
+}).check(
+  Schema.makeFilter(
+    ({ seedMs, samples }) =>
+      samples.some((s) => s.ms === seedMs) &&
+      samples.every((s, i) => {
+        const previous = samples[i - 1]
+        if (!previous) return s.change === 0
+        return (
+          s.ms > previous.ms &&
+          (s.ms <= seedMs ? !previous.point || !!s.point : !s.point || !!previous.point)
+        )
+      }),
+  ),
+)
+export type PixelStudy = typeof PixelStudy.Type
 export const RecordingAction = Schema.Union([
+  Schema.Struct({
+    ...captureKey,
+    action: Schema.tag("study"),
+    study: PixelStudy,
+    remove: Schema.optional(Schema.Boolean),
+  }),
   Schema.Struct({ ...captureKey, action: Schema.tag("theme"), theme: Theme }),
   Schema.Struct({ ...captureKey, action: Schema.tag("dismiss"), id: DetailId }),
   Schema.Struct({ ...captureKey, action: Schema.tag("approve"), id: DetailId, ...proposalFields }),
 ])
 export type RecordingAction = typeof RecordingAction.Type
 export const Recording = Schema.Struct({
+  signals: Schema.optional(ClipSignals),
+  studies: Schema.optional(Schema.Array(PixelStudy).check(Schema.isMaxLength(MAX_STUDIES))),
   originalTheme: Schema.optional(Theme),
   drafts: Schema.optional(Schema.Array(ProposedNote)),
   reviewed: Schema.optional(Schema.Array(DetailId)),
@@ -468,6 +527,7 @@ const RoundKind = Schema.Literals(["mockups", "system"])
 export const Round = Schema.Struct({
   number: Schema.Int,
   kind: RoundKind,
+  motion: Schema.optional(Schema.Boolean),
   created: Schema.Number,
   brief: Schema.String,
   focus: Schema.String,
@@ -479,6 +539,7 @@ export const Round = Schema.Struct({
 })
 export type Round = typeof Round.Type
 export const Studio = Schema.Struct({
+  organization: Schema.optional(Schema.Array(Organization)),
   version: Schema.Literal(1),
   brief: Schema.String,
   feedback: Schema.Array(Feedback),
@@ -487,10 +548,12 @@ export const Studio = Schema.Struct({
 export type Studio = typeof Studio.Type
 
 export const StudioAction = Schema.Union([
+  Schema.Struct({ action: Schema.tag("organize"), entry: Organization }),
   Schema.Struct({ action: Schema.tag("brief"), brief: Schema.String }),
   Schema.Struct({
     action: Schema.tag("round"),
     kind: RoundKind,
+    motion: Schema.optional(Schema.Boolean),
     brief: Schema.String,
     focus: Schema.String,
     directions: Schema.Array(Schema.String),

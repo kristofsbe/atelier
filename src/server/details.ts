@@ -7,8 +7,11 @@ import {
   Recording,
   sheetPath,
   sourcePath,
+  Trace,
   tracePath,
 } from "../shared/contract.ts"
+import { videoStats } from "../shared/webm.ts"
+import { clipSignals } from "./clipSignals.ts"
 import type { Inspection } from "./inspect.ts"
 import type { SourceHistory } from "./source.ts"
 
@@ -43,9 +46,12 @@ export const saveDetail = Effect.fn("saveDetail")(function* (
   if (clip) {
     yield* save(motionPath(detail), clip.video)
     yield* save(sheetPath(detail), clip.sheet)
-    yield* save(tracePath(detail), JSON.stringify(clip.trace))
+    const trace = { ...clip.trace, video: videoStats(clip.video, detail.motion?.ms ?? 0) }
+    yield* save(tracePath(detail), JSON.stringify(trace))
+    recording = { ...recording, signals: clipSignals(trace, detail.motion?.ms ?? 0) }
   }
   yield* save(`.atelier/details/${detail.id}.json`, JSON.stringify(recording))
+  return recording
 })
 
 export const detailsIn = (design: string) =>
@@ -62,7 +68,27 @@ export const detailsIn = (design: string) =>
         const r = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Recording))(
           yield* fs.readFileString(file),
         )
-        if (r.detail.source === "still" && name === `${r.detail.id}.json`) list.push(r)
+        if (r.detail.source !== "still" || name !== `${r.detail.id}.json`) return
+        // Build a bounded in-memory index for pre-library captures. Never
+        // rewrite their files or hide a usable clip if its trace went missing.
+        const motion = r.detail.motion
+        if (motion && !r.signals) {
+          const signals = yield* Effect.gen(function* () {
+            const trace = path.join(design, tracePath(r.detail))
+            if ((yield* fs.realPath(trace)) !== trace) return
+            const stat = yield* fs.stat(trace)
+            if (stat.type !== "File" || stat.size > 20_000_000n) return
+            const t = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Trace))(
+              yield* fs.readFileString(trace),
+            )
+            return clipSignals(t, motion.ms)
+          }).pipe(Effect.orElseSucceed(() => undefined))
+          if (signals) {
+            list.push({ ...r, signals })
+            return
+          }
+        }
+        list.push(r)
       }).pipe(Effect.ignore)
     }
     return list.sort((a, b) => b.created - a.created)

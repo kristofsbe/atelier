@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react"
 import { Schema } from "effect"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   type Box,
   type Detail,
+  detailAnchor,
   type ItemAnchor,
   type Moment,
   motionPath,
@@ -28,10 +29,19 @@ import {
   visibleAt,
 } from "../shared/timeline.ts"
 import { create } from "./comments.ts"
-import { linkedMoment, RecordingNotes } from "./RecordingNotes.tsx"
+import { GenerateNotes } from "./GenerateNotes.tsx"
+import { GraphicsInfo } from "./GraphicsInfo.tsx"
+import { MotionStudy } from "./MotionStudy.tsx"
+import { RecordingNotes } from "./RecordingNotes.tsx"
 import { fitFilm, ReplayFilm } from "./ReplayFilm.tsx"
+import { Chapters, ReplayTimeline } from "./ReplayTimeline.tsx"
+import { useMediaIndex } from "./replayMedia.ts"
+import { chapterAt, projectSessions, type Session, stepTime } from "./sessions.ts"
 import { projectAtom } from "./state.ts"
+import { visit } from "./studio.ts"
+import "./replay.css"
 
+const emptyTrace: Trace = { samples: [], frames: [], pointer: [] }
 const muteKey = "atelier.replay.muted"
 function readMute() {
   try {
@@ -41,8 +51,40 @@ function readMute() {
   }
 }
 
-export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail }) => {
+export const Replay = ({
+  anchor: initial,
+  detail: original,
+}: {
+  anchor: ItemAnchor
+  detail: Detail
+}) => {
   const project = useAtomValue(projectAtom)
+  const [id, setId] = useState(original.id)
+  const sessions = useMemo(() => projectSessions(project), [project])
+  const entry = sessions.get(id)
+  const part = entry?.part ?? 0
+  const clip = entry?.session.chapters[part]?.clip
+  const detail = clip?.detail ?? original
+  const anchor = clip ? detailAnchor(clip) : initial
+  const duration = detail.motion?.ms ?? 0
+  // Older anchors without a recording manifest still have their own clock.
+  const session: Session = entry?.session ?? {
+    chapters: [
+      {
+        clip: { detail, path: initial.path, url: "", created: 0, theme: initial.theme ?? "light" },
+        start: 0,
+        duration,
+        gap: 0,
+      },
+    ],
+    duration,
+  }
+  const multiple = session.chapters.length > 1
+  const [continuous, setContinuous] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const [loop, setLoop] = useState(false)
+  const [trail, setTrail] = useState(false)
+  const pending = useRef<{ id: string; ms: number; play: boolean } | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const [raster, setRaster] = useState<{ width: number; height: number }>()
@@ -57,10 +99,18 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   const [region, setRegion] = useState<Box>()
   const [marking, setMarking] = useState(false)
   const [selected, setTarget] = useState<number>()
-  const [text, setText] = useState("")
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const text = drafts[id] ?? ""
+  const setText = (value: string) => setDrafts((prev) => ({ ...prev, [id]: value }))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
-  const [trace, setTrace] = useState<Trace>({ samples: [], frames: [], pointer: [] })
+  const [loaded, setTrace] = useState<Trace>()
+  const trace = loaded ?? emptyTrace
+  const media = useMediaIndex(detail, loaded, open)
+  const times = useMemo(
+    () => media.video?.times ?? trace.frames.map((t) => t - (trace.frames[0] ?? 0)),
+    [media.video, trace.frames],
+  )
   const tracks = useMemo(() => timelines(trace, detail), [trace, detail])
   const from = end === undefined ? ms : (start ?? ms)
   const pages = pagesDuring(trace, from, end ?? from)
@@ -74,15 +124,6 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   const sample = active && atTime(active, ms)
   const visible = visibleAt(tracks, ms)
   const elsewhere = tracks.filter((t) => t.states.length && !atTime(t, ms))
-  const clips = useMemo(
-    () => project?.references.flatMap((g) => g.items.flatMap((r) => r.recordings ?? [])) ?? [],
-    [project],
-  )
-  const clip = clips.find((r) => r.detail.id === detail.id)
-  const links = clips.filter(
-    (r) => r.detail.id === detail.previous || r.detail.previous === detail.id,
-  )
-  const duration = detail.motion?.ms ?? 0
   const area = detail.motion?.box
   const page = pageAt(trace, ms)
   const markers = useRef<HTMLElement>(null)
@@ -103,16 +144,54 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
     setMs(time)
     v.currentTime = time / 1000
   }, [])
-  const play = () => {
+  const play = useCallback(() => {
     void video.current?.play().catch((e) => {
       // Seeking or closing while the first frame loads interrupts play().
       if (e.name !== "AbortError") setError("Could not play this recording.")
     })
+  }, [])
+  useLayoutEffect(() => {
+    const v = video.current
+    if (!v) return
+    v.defaultPlaybackRate = speed
+    v.playbackRate = speed
+    const action = pending.current
+    if (action?.id !== id) return
+    pending.current = null
+    v.preload = "auto"
+    seek(action.ms)
+    if (action.play) play()
+  }, [id, speed, seek, play])
+  const jump = (time: number, autoplay = false) => {
+    const destination = chapterAt(session, time)
+    if (!destination) return
+    if (destination.clip.detail.id === id) {
+      seek(destination.ms)
+      if (autoplay) play()
+      return
+    }
+    video.current?.pause()
+    setPlaying(false)
+    setRaster(undefined)
+    setView(fitFilm)
+    setTrace(undefined)
+    setTarget(undefined)
+    setError("")
+    setMs(destination.ms)
+    setStart(undefined)
+    setEnd(undefined)
+    setLoop(false)
+    setRegion(undefined)
+    setMarking(false)
+    pending.current = { id: destination.clip.detail.id, ms: destination.ms, play: autoplay }
+    setId(destination.clip.detail.id)
   }
   const show = useCallback(
     (moment?: Moment) => {
       dialog.current?.showModal()
       setOpen(true)
+      setContinuous(false)
+      setLoop(false)
       setView(fitFilm)
       setMarking(false)
       setRegion(moment?.region)
@@ -127,35 +206,44 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
     [detail.element, seek],
   )
   useEffect(() => {
-    if (anchor.detail?.moment) show(anchor.detail.moment)
-  }, [anchor, show])
+    if (id === original.id && initial.detail?.moment && !dialog.current?.open)
+      show(initial.detail.moment)
+  }, [id, initial, original.id, show])
   useEffect(() => {
     if (!playing) return
     let frame = 0
     const update = () => {
       const time = Math.min(duration, Math.round((video.current?.currentTime ?? 0) * 1000))
       if (end !== undefined && time >= end) {
-        seek(start ?? 0)
-        return
-      }
-      setMs(time)
+        if (!loop) {
+          seek(start ?? 0)
+          return
+        }
+        if (video.current) video.current.currentTime = (start ?? 0) / 1000
+        setMs(start ?? 0)
+      } else setMs(time)
       frame = requestAnimationFrame(update)
     }
     update()
     return () => cancelAnimationFrame(frame)
-  }, [playing, start, end, duration, seek])
+  }, [playing, start, end, duration, seek, loop])
+  const traceUrl = designUrl(tracePath(detail), 1)
   useEffect(() => {
-    if (!open || trace.frames.length) return
+    if (!open || loaded) return
     const controller = new AbortController()
-    fetch(designUrl(tracePath(detail), 1), { signal: controller.signal })
+    fetch(traceUrl, { signal: controller.signal })
       .then((r) => r.json())
-      .then((data) => setTrace(Schema.decodeUnknownSync(Trace)(data)))
+      .then((data) => {
+        if (!controller.signal.aborted) setTrace(Schema.decodeUnknownSync(Trace)(data))
+      })
       .catch(() => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
+          setTrace(emptyTrace)
           setError("Tracking unavailable. You can still add a time note.")
+        }
       })
     return () => controller.abort()
-  }, [detail, open, trace.frames.length])
+  }, [traceUrl, open, loaded])
   if (!area) return null
   const measure = ({ currentTarget: v }: React.SyntheticEvent<HTMLVideoElement>) => {
     if (detail.tab && v.videoWidth && v.videoHeight)
@@ -182,13 +270,76 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
     else setError("Could not save your note.")
     setSaving(false)
   }
+  const toggle = () => {
+    const v = video.current
+    if (!v) return
+    if (!v.paused) v.pause()
+    else {
+      if (start !== undefined && end !== undefined && (ms < start || ms >= end)) seek(start)
+      play()
+    }
+  }
+  const frame = (direction: number) => seek(stepTime(times, ms, direction, duration))
+  const begin = () => {
+    video.current?.pause()
+    setContinuous(false)
+    setStart(ms)
+    setEnd(undefined)
+    setLoop(false)
+  }
+  const finish = () => {
+    if (start === undefined || ms <= start) return
+    video.current?.pause()
+    setEnd(ms)
+  }
+  const shortcut = (e: React.KeyboardEvent<HTMLDialogElement>) => {
+    e.stopPropagation()
+    if (
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey ||
+      e.nativeEvent.isComposing ||
+      !(e.target instanceof HTMLElement) ||
+      e.target.closest("input,textarea,select,[contenteditable]")
+    )
+      return
+    const key = e.key.toLowerCase()
+    if (key === " " && e.target.closest("button,summary")) return
+    if (key === " " || key === "k") toggle()
+    else if (key === "," || key === "arrowleft") frame(-1)
+    else if (key === "." || key === "arrowright") frame(1)
+    else if (key === "i") begin()
+    else if (key === "o") finish()
+    else if (key === "l" && end !== undefined) setLoop(!loop)
+    else return
+    e.preventDefault()
+  }
+  const ended = () => {
+    if (start !== undefined && end !== undefined) {
+      seek(start)
+      if (loop) play()
+    } else if (continuous) {
+      const next = session.chapters[part + 1]
+      if (next) jump(next.start, true)
+      else {
+        setMs(duration)
+        setContinuous(false)
+      }
+    }
+  }
+  const stats = media.video
+  const frameHint = stats
+    ? "WebM frame"
+    : times.length > 1
+      ? "Capture sample (approximate)"
+      : "Approximate 33 ms step"
   return (
     <>
       <button
         type="button"
         className="soft"
         onClick={() => {
-          show(detail.moment)
+          show(original.moment)
           play()
         }}
       >
@@ -200,10 +351,12 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
         onClose={() => {
           video.current?.pause()
           setOpen(false)
+          setContinuous(false)
+          if (clip && id !== original.id) visit(detailAnchor(clip))
         }}
-        onKeyDown={(e) => e.stopPropagation()}
+        onKeyDown={shortcut}
       >
-        <div className="line spread">
+        <div className="line spread player-heading">
           <b>
             {anchor.theme === "dark" ? "Dark" : "Light"} ·{" "}
             {detail.tab
@@ -212,13 +365,55 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
                 ? "First visit"
                 : "Recorded motion"}{" "}
             · {timecode(ms)}
+            {multiple ? ` in part ${part + 1}` : ""}
           </b>
+          <small>
+            {stats
+              ? `${stats.width}×${stats.height} · ${stats.times.length} frames · ${Math.round(stats.bitrate / 1000)} kb/s`
+              : frameHint}
+          </small>
           <button type="button" onClick={() => dialog.current?.close()}>
             Close
           </button>
         </div>
+        {multiple && (
+          <Chapters
+            session={session}
+            part={part}
+            jump={jump}
+            continuous={continuous}
+            playAll={() => {
+              setContinuous(true)
+              setStart(undefined)
+              setEnd(undefined)
+              setLoop(false)
+              setRegion(undefined)
+              setTarget(undefined)
+              jump(0, true)
+            }}
+          />
+        )}
         {recordingNotice(detail.motion) ? <small>{recordingNotice(detail.motion)}</small> : null}
         <ReplayFilm
+          key={`film-${id}`}
+          video={video}
+          content={content}
+          ms={ms}
+          trail={
+            trail
+              ? trace.pointer
+                  .filter(
+                    (p) =>
+                      p.ms >= (page?.ms ?? 0) &&
+                      p.ms <= ms + (trace.frames[0] ?? 0) &&
+                      p.ms > ms + (trace.frames[0] ?? 0) - 800,
+                  )
+                  .slice(-64)
+              : []
+          }
+          hasPointer={!!trace.pointer.length}
+          showTrail={trail}
+          toggleTrail={() => setTrail(!trail)}
           area={area}
           marking={marking}
           setMarking={setMarking}
@@ -246,10 +441,8 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
                 : undefined
             }
             muted={!narrated || muted}
-            loop={end === undefined}
-            onEnded={() => {
-              if (start !== undefined && end !== undefined) seek(start)
-            }}
+            loop={!multiple && end === undefined}
+            onEnded={ended}
             playsInline
             preload="none"
             src={designUrl(motionPath(detail), 1)}
@@ -261,20 +454,8 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
             onError={() => setError("Could not load this recording.")}
           />
         </ReplayFilm>
-        <div className="line">
-          <button
-            type="button"
-            onClick={() => {
-              const v = video.current
-              if (!v) return
-              if (playing) v.pause()
-              else {
-                if (start !== undefined && end !== undefined && (ms < start || ms >= end))
-                  seek(start)
-                play()
-              }
-            }}
-          >
+        <div className="line transport">
+          <button type="button" title="Play or pause (K)" onClick={toggle}>
             {playing ? "Pause" : "Play"}
           </button>
           {narrated ? (
@@ -295,32 +476,70 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
               {muted ? "Sound off" : "Sound on"}
             </button>
           ) : null}
-          <input
-            aria-label="Replay time"
-            type="range"
-            min={0}
-            max={duration}
-            step={1}
-            value={ms}
-            onChange={(e) => seek(e.currentTarget.valueAsNumber)}
-          />
-          {timecode(duration)}
-        </div>
-        {links.length || trace.focus?.length ? (
-          <section className="page-markers" aria-label="Tab changes">
-            {links.map((c) => (
-              <button
-                type="button"
-                key={c.detail.id}
-                onClick={() => {
-                  dialog.current?.close()
-                  linkedMoment(c)
-                }}
-              >
-                {c.detail.id === detail.previous ? "← Previous" : "Next →"} ·{" "}
-                {URL.canParse(c.url) ? new URL(c.url).host : c.path}
-              </button>
+          <button
+            type="button"
+            aria-label="Previous frame"
+            title={`${frameHint} (←)`}
+            onClick={() => frame(-1)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            aria-label="Next frame"
+            title={`${frameHint} (→)`}
+            onClick={() => frame(1)}
+          >
+            ›
+          </button>
+          <select
+            aria-label="Playback speed"
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+          >
+            {[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2].map((n) => (
+              <option key={n} value={n}>
+                {n}×
+              </option>
             ))}
+          </select>
+          {open && narrated && clip && (
+            <GenerateNotes
+              session={session}
+              key={`generate-${id}`}
+              clip={clip}
+              pause={() => video.current?.pause()}
+            />
+          )}
+          {clip?.drafts?.length ? (
+            <button
+              type="button"
+              onClick={() => {
+                video.current?.pause()
+                dialog.current?.querySelector<HTMLSelectElement>(".spoken select")?.focus()
+              }}
+            >
+              {clip.drafts.length} proposed
+            </button>
+          ) : null}
+          {speed < 0.25 && narrated && !muted && <small>Audio may be silent at 0.1×</small>}
+          <small className="shortcut-hint">K play · ← → frame · I O range · L loop</small>
+        </div>
+        {open && (
+          <ReplayTimeline
+            session={session}
+            part={part}
+            ms={ms}
+            start={start}
+            end={end}
+            jump={jump}
+            peaks={media.peaks}
+            marks={trace.marks}
+          />
+        )}
+        {narrated && media.unavailable && <small>Waveform unavailable</small>}
+        {trace.focus?.length ? (
+          <section className="page-markers" aria-label="Tab changes">
             {trace.focus?.map((e) => (
               <button
                 type="button"
@@ -405,32 +624,24 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
             </button>
           ) : null}
           {start === undefined ? (
-            <button
-              type="button"
-              onClick={() => {
-                video.current?.pause()
-                setStart(ms)
-              }}
-            >
+            <button type="button" onClick={begin}>
               Mark start
             </button>
           ) : (
             <>
               {end === undefined ? (
-                <button
-                  type="button"
-                  disabled={ms <= start}
-                  onClick={() => {
-                    video.current?.pause()
-                    setEnd(ms)
-                  }}
-                >
+                <button type="button" disabled={ms <= start} onClick={finish}>
                   Mark end
                 </button>
-              ) : null}
+              ) : (
+                <button type="button" aria-pressed={loop} onClick={() => setLoop(!loop)}>
+                  Loop range
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
+                  setLoop(false)
                   setStart(undefined)
                   setEnd(undefined)
                 }}
@@ -474,8 +685,19 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
           {start !== undefined && end === undefined ? " · Scrub forward and mark the end" : ""}
         </small>
         {error ? <p>{error}</p> : null}
+        {open && (
+          <MotionStudy
+            key={`motion-${id}`}
+            detail={detail}
+            moment={moment}
+            ms={ms}
+            video={video}
+            seek={seek}
+          />
+        )}
         {clip && project ? (
           <RecordingNotes
+            key={`notes-${clip.detail.id}`}
             root={project.root}
             clip={clip}
             show={show}
@@ -492,6 +714,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
             </button>
           ) : null
         })}
+        {open && <GraphicsInfo key={`graphics-${id}`} trace={trace} ms={ms} />}
         {activity.length ? (
           <details className="activity">
             <summary>
@@ -508,8 +731,8 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
             </summary>
             {sample?.css.backingSize ? (
               <p>
-                Canvas surface. The recording shows its pixels. The rendering API and shader are
-                unknown.
+                Canvas surface. These measurements describe the visible layer. Graphics evidence,
+                when available, is listed separately.
               </p>
             ) : null}
             {sample && box ? (

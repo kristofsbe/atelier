@@ -24,6 +24,7 @@ import {
   StudioAction,
   ThreadStatus,
 } from "../shared/contract.ts"
+import { ListeningRequest, listenRoute } from "../shared/listen.ts"
 import { websiteAddress } from "../shared/paths.ts"
 import { outputs } from "../shared/rounds.ts"
 import { Capture, MAX_DROP_BYTES } from "./Capture.ts"
@@ -32,6 +33,7 @@ import { saveDetail } from "./details.ts"
 import { advertise } from "./discovery.ts"
 import { collectorOrigin, maxUpload, pairing, readCollection } from "./extension.ts"
 import { injectStylesheet } from "./inject.ts"
+import { listening } from "./listening.ts"
 import { renderMarkdownPage } from "./markdown.ts"
 import { publicSite } from "./navigation.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
@@ -156,6 +158,7 @@ export const HttpLive = HttpRouter.use((router) =>
     const capture = yield* Capture
     const scope = yield* Effect.scope
     const grant = pairing()
+    const listen = listening()
     let fresh = ""
     let inspecting = false
     const uploads = yield* Semaphore.make(1)
@@ -339,10 +342,10 @@ export const HttpLive = HttpRouter.use((router) =>
           created: Date.now(),
           detail,
         }
-        yield* saveDetail(design, entry, result).pipe(
+        const saved = yield* saveDetail(design, entry, result).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
         )
-        yield* state.addDetail(entry)
+        yield* state.addDetail(saved)
         yield* log.event("capture.detail", { path: input.path, theme: input.theme, detail })
         return HttpServerResponse.jsonUnsafe(detail)
       }).pipe(Effect.catch((e) => Effect.succeed(jsonError(422, e.message))))
@@ -438,10 +441,10 @@ export const HttpLive = HttpRouter.use((router) =>
             detail: result.detail,
             created: Date.now(),
           }
-          yield* saveDetail(design, entry, result).pipe(
+          const saved = yield* saveDetail(design, entry, result).pipe(
             Effect.provideService(FileSystem.FileSystem, fs),
           )
-          yield* state.addDetail(entry)
+          yield* state.addDetail(saved)
         }
         yield* log.event("extension.collect", { kind, path: ref, theme, id: result?.detail.id })
         return HttpServerResponse.jsonUnsafe({ ok: true, id: result?.detail.id })
@@ -523,6 +526,8 @@ export const HttpLive = HttpRouter.use((router) =>
         if (method === "POST" && p === Routes.inspect) {
           const body = yield* decodeJson(request, Inspect)
           if (body._tag === "None") return jsonError(400, "Expected a website path and theme.")
+          if (body.value.graphics && (!body.value.recordLoad || body.value.box))
+            return jsonError(400, "WebGL inspection requires a fresh page load.")
           if (inspecting) return jsonError(409, "Finish the open inspector first.")
           inspecting = true
           return yield* inspect(body.value).pipe(
@@ -531,6 +536,16 @@ export const HttpLive = HttpRouter.use((router) =>
                 inspecting = false
               }),
             ),
+          )
+        }
+        if (method === "POST" && p === listenRoute) {
+          if (headers["x-atelier-confirm"] !== "listen")
+            return jsonError(403, "Confirm analysis in Replay.")
+          const body = yield* decodeJson(request, ListeningRequest)
+          if (body._tag === "None") return jsonError(400, "Invalid listening request.")
+          return yield* listen(yield* state.current, body.value).pipe(
+            Effect.map((receipt) => HttpServerResponse.jsonUnsafe(receipt)),
+            Effect.catch((e) => Effect.succeed(jsonError(422, e.message))),
           )
         }
         if (method === "POST" && p === Routes.recording) {

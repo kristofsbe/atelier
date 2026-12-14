@@ -1,0 +1,70 @@
+.ui .session-caption {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ui .library-filter select,
+.ui .library-filter input,
+.ui .library-info input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  padding: 7px 9px;
+  margin: 0;
+  border-radius: 7px;
+  background: white;
+  font-size: 12px;
+}
+.ui .library-filter select {
+  margin-top: 5px;
+}
+.ui .library-info {
+  font-size: 12px;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.ui .library-info[open] {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px;
+  background: #fff;
+}
+.ui .library-info[open] summary {
+  margin-bottom: 8px;
+}
+.ui .library-info small {
+  display: block;
+  margin: 4px 0;
+  font-size: 11px;
+}
+.ui .library-info .line.spread {
+  margin-top: 8px;
+}
+.ui .library-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.ui .library-info button {
+  font-size: 11px;
+  padding: 4px 7px;
+}
+.ui .library-tags button {
+  border: 1px solid var(--line);
+}
+.ui .library-tags button[aria-pressed="true"] {
+  border-color: #ccc4fd;
+}
+.ui .library-info .observed-time {
+  text-align: left;
+  color: var(--accent);
+  padding-left: 0;
+}
+.ui .library-info form {
+  margin: 0;
+}
+.ui .library-info label {
+  margin: 10px 0 4px;
+  font-weight: 600;
+}

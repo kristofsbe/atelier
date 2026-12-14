@@ -15,13 +15,22 @@ export const VISUALS = String.raw`
     if(!node.checkVisibility({opacityProperty:true,visibilityProperty:true,contentVisibilityAuto:true}))return null
     // A zero-size wrapper can paint overflowing artwork. Only clip on axes
     // where an ancestor actually clips its children.
+    let left=Math.max(x,a.x),right=Math.min(x+r.width,a.x+a.width)
+    let top=Math.max(y,a.y),bottom=Math.min(y+r.height,a.y+a.height)
     for(let p=node.parentElement;p && p!==document.body;p=p.parentElement){
       if(p instanceof SVGElement && !(p instanceof SVGSVGElement))continue
       const s=getComputedStyle(p)
-      if(s.overflowX==='visible' && s.overflowY==='visible')continue
+      if(s.display==='contents' || s.overflowX==='visible' && s.overflowY==='visible')continue
       const b=p.getBoundingClientRect()
-      if(s.overflowX!=='visible' && (!b.width || b.left>=r.right || b.right<=r.left))return null
-      if(s.overflowY!=='visible' && (!b.height || b.top>=r.bottom || b.bottom<=r.top))return null
+      if(s.overflowX!=='visible'){
+        left=Math.max(left,b.left+window.baseX)
+        right=Math.min(right,b.right+window.baseX)
+      }
+      if(s.overflowY!=='visible'){
+        top=Math.max(top,b.top+window.baseY)
+        bottom=Math.min(bottom,b.bottom+window.baseY)
+      }
+      if(right<=left || bottom<=top)return null
     }
     const round=n=>Math.round(n*10)/10
     return {x:round(x),y:round(y),width:round(r.width),height:round(r.height)}

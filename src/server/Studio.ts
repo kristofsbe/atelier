@@ -11,6 +11,7 @@ import {
   sameTarget,
   type WorkAction,
 } from "../shared/contract.ts"
+import { organized } from "../shared/library.ts"
 import { currentTheme, ownerNotes, systemDirection, targets } from "../shared/rounds.ts"
 import { cleanAnchor } from "./Comments.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
@@ -106,6 +107,15 @@ export class StudioStore extends Context.Service<
               case "brief":
                 next = { ...previous, brief: a.brief.trim() }
                 break
+              case "organize": {
+                if (!project.references.some((g) => g.items.some((r) => r.path === a.entry.path)))
+                  return yield* error("This reference is missing. Refresh and try again.")
+                const organization = organized(previous.organization ?? [], a.entry)
+                if (!organization)
+                  return yield* error("Check your categories and collection names.")
+                next = { ...previous, organization }
+                break
+              }
               case "feedback": {
                 const anchor = cleanAnchor(a.feedback.anchor)
                 if (!anchor) return yield* error("Invalid review target.")
@@ -168,6 +178,7 @@ export class StudioStore extends Context.Service<
                 const round: Round = {
                   number,
                   kind: a.kind,
+                  ...(!system && a.motion ? { motion: true } : {}),
                   created: Date.now(),
                   brief,
                   focus: a.focus.trim(),

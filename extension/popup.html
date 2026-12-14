@@ -21,16 +21,17 @@
     <section>
       <div class="row"><b>From this tab</b><span id="hint"></span><select aria-label="Theme" id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></div>
       <div class="grid">
-        <button type="button" data-pick="element">Element</button><button type="button" data-pick="area">Area</button>
+        <button type="button" data-pick="element">Element <kbd data-key="pick"></kbd></button><button type="button" data-pick="area">Area</button>
         <button type="button" data-pick="colour">Colour</button><button type="button" data-pick="palette">Palette</button><button type="button" data-pick="font">Font</button>
       </div>
-      <small>Click a detail or drag an area. Esc cancels.</small>
+      <small>Click or drag to pick. Esc cancels.</small>
     </section>
     <section>
       <div class="row"><label><input id="mic" type="checkbox"> Use microphone</label><button type="button" class="link" id="setup">Set up mic</button></div>
-      <label><input type="checkbox" id="pointer"> Include pointer, scroll &amp; motion styles</label>
-      <p>Choices last this Chrome session. Hide private content. Only this tab records, up to 6 min or 120 MB.</p>
-      <button type="button" id="record" data-action="start"><i></i>Record tab</button>
+      <label><input type="checkbox" id="pointer"> Include pointer, scroll, styles &amp; canvas details</label>
+      <p>Settings last this Chrome session. Hide private content.</p>
+      <button type="button" id="record" data-action="start"><i></i>Record tab <kbd data-key="record"></kbd></button>
+      <small>Only this tab · up to 6 min or 120 MB</small>
     </section>
     <section>
       <button type="button" data-action="fresh">Record fresh visit ↗</button>
@@ -38,7 +39,7 @@
       <small id="fresh"></small>
     </section>
   </section>
-  <footer hidden><button type="button" class="link" id="open">Open Atelier ↗</button><button type="button" class="link" data-action="disconnect">Disconnect</button></footer>
+  <footer hidden><button type="button" class="link" id="open">Open Atelier ↗</button><button type="button" class="link" id="shortcuts">Shortcuts ↗</button><button type="button" class="link" data-action="disconnect">Disconnect</button></footer>
 </main>
 <main id="live" hidden>
   <h2 id="timer">Starting…</h2>
@@ -51,7 +52,8 @@
       <small>Saves the current part, then records only this tab with the same settings.</small>
     </section>
     <div class="row"><button type="button" data-action="pause">Pause</button><button type="button" data-action="resume">Resume</button><button type="button" data-action="mark">Mark moment</button></div>
-    <button type="button" class="primary" data-action="stop">Stop &amp; save</button>
+    <button type="button" class="primary" data-action="stop">Stop &amp; save <kbd data-key="record"></kbd></button>
+    <small id="live-keys">Mark <kbd data-key="mark"></kbd> · Pause / resume <kbd data-key="pause"></kbd></small>
   </div>
   <div id="retry" hidden><button type="button" data-action="retry">Retry save</button><button type="button" data-action="download">Download WebM</button></div>
   <button type="button" class="link" data-action="discard">Discard</button>

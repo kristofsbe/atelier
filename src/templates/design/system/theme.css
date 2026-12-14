@@ -152,3 +152,37 @@
     background: radial-gradient(circle, transparent 0 22%, currentColor 23%);
   }
 }
+
+:root {
+  --motion-feedback: 160ms;
+  --motion-enter: 320ms;
+  --ease-settle: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes mark-link {
+  from { transform: scaleX(0.2); }
+  to { transform: scaleX(1); }
+}
+@keyframes enter-row {
+  from { transform: translateY(8px); opacity: 0.45; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+[data-name="motion-underline"] {
+  transform-origin: left center;
+  animation: mark-link var(--motion-feedback) var(--ease-settle) both paused;
+}
+
+[data-name="motion-entry"] {
+  animation: enter-row var(--motion-enter) var(--ease-settle) both paused;
+}
+
+html[data-atelier-reduced] [data-name="motion"] * {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-name="motion"] * {
+    animation: none;
+  }
+}

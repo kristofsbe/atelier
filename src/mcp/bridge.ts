@@ -23,6 +23,7 @@ import {
 import {
   CommentStatusFilter,
   GuideTopic,
+  ReferenceQuery,
   type ToolCall,
   ToolFailure,
   type ToolMeta,
@@ -49,8 +50,8 @@ export const GuideTool = Tool.make("guide", {
 
 export const OverviewTool = Tool.make("overview", {
   description:
-    "The Atelier project at a glance: brief, rounds, queue, choices, boards and frames (agent, size, title, last change, 'uses vh?'), references, design system files and any Tailwind compile error.",
-  parameters: Schema.Struct({ project }),
+    "The Atelier project at a glance: brief, rounds, queue, choices, boards and frames (agent, size, title, last change, 'uses vh?'), references, design system files and any Tailwind compile error. Supply any filter to return compact reference summaries instead.",
+  parameters: Schema.Struct({ project, ...ReferenceQuery.fields }),
   success: Schema.String,
   failure: AtelierError,
   dependencies: [McpSchema.McpRequestContext],
@@ -265,7 +266,8 @@ const Handlers = AtelierTools.toLayer(
         run(project, topic === undefined ? { tool: "guide" } : { tool: "guide", topic }).pipe(
           Effect.map((r) => r.text),
         ),
-      overview: ({ project }) => run(project, { tool: "overview" }).pipe(Effect.map((r) => r.text)),
+      overview: ({ project, ...filters }) =>
+        run(project, { tool: "overview", ...filters }).pipe(Effect.map((r) => r.text)),
       view: ({
         path: p,
         selector,

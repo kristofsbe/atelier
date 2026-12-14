@@ -15,6 +15,11 @@ export function follow(id: string) {
   const opts = { capture: true, passive: true, signal: events.signal }
   const sensitive = "input,textarea,select,option,[contenteditable],[role=textbox]"
   const emitted = new WeakMap<Element, string>()
+  const observed = new WeakMap<Element, string>()
+  const surfaces = new Map<HTMLCanvasElement, { id: string; last: Hover }>()
+  const canvases = document.getElementsByTagName("canvas")
+  let index = 0,
+    serial = 0
   let last = -100,
     frame = 0,
     until = 0,
@@ -63,13 +68,42 @@ export function follow(id: string) {
     }
     return el
   }
-  function measure(node: Element, initial = false) {
+  function measure(node: Element, initial = false, surface?: string) {
     if (!node.isConnected || node.closest(sensitive)) return
     const r = node.getBoundingClientRect()
-    const x = Math.max(0, Math.floor(r.x)),
-      y = Math.max(0, Math.floor(r.y))
-    const width = Math.min(innerWidth, Math.ceil(r.right)) - x,
-      height = Math.min(innerHeight, Math.ceil(r.bottom)) - y
+    let left = Math.max(0, r.left),
+      top = Math.max(0, r.top),
+      right = Math.min(innerWidth, r.right),
+      bottom = Math.min(innerHeight, r.bottom)
+    if (surface) {
+      if (!r.width || !r.height || right <= left || bottom <= top) return
+      for (
+        let p = node.parentElement, n = 0;
+        p && p !== document.body && n < 32;
+        p = p.parentElement, n++
+      ) {
+        const style = getComputedStyle(p)
+        if (
+          style.display === "contents" ||
+          (style.overflowX === "visible" && style.overflowY === "visible")
+        )
+          continue
+        const b = p.getBoundingClientRect()
+        if (style.overflowX !== "visible") {
+          left = Math.max(left, b.left)
+          right = Math.min(right, b.right)
+        }
+        if (style.overflowY !== "visible") {
+          top = Math.max(top, b.top)
+          bottom = Math.min(bottom, b.bottom)
+        }
+        if (right <= left || bottom <= top) return
+      }
+    }
+    const x = Math.floor(left),
+      y = Math.floor(top)
+    const width = Math.ceil(right) - x,
+      height = Math.ceil(bottom) - y
     if (width <= 0 || height <= 0) return
     const style = getComputedStyle(node)
     if (style.visibility !== "visible") return
@@ -131,6 +165,14 @@ export function follow(id: string) {
       .join(", ")
     if (/^[a-zA-Z0-9.,%() +/-]{1,180}$/.test(timing)) css.activeTiming = timing
     if (Object.values(css).some((v) => !/^[a-zA-Z0-9.,%() +/-]{1,180}$/.test(v))) return
+    if (node instanceof HTMLCanvasElement) {
+      if (surface) css.canvasId = surface
+      css.backingSize = `${node.width}×${node.height}`
+      css.displaySize = `${Math.round(r.width * 10) / 10}×${Math.round(r.height * 10) / 10} CSS px`
+      css.devicePixelRatio = String(devicePixelRatio)
+      const engine = node.getAttribute("data-engine")
+      if (engine && /^three\.js r[1-9][0-9]{0,3}$/.test(engine)) css.declaredEngine = engine
+    }
     const svg: NonNullable<Hover["svg"]> = []
     if (node instanceof SVGElement) {
       const paths = node.getElementsByTagName("path")
@@ -154,10 +196,47 @@ export function follow(id: string) {
       }
     }
     const hover = { box: { x, y, width, height }, css, svg }
+    if (surface && node instanceof HTMLCanvasElement)
+      surfaces.set(node, { id: surface, last: hover })
     const signature = JSON.stringify(hover)
-    if (!initial && emitted.get(node) === signature) return
-    emitted.set(node, signature)
+    const signatures = surface ? observed : emitted
+    if (!initial && signatures.get(node) === signature) return
+    signatures.set(node, signature)
     send({ hover })
+  }
+  // The pointer can land on text above a canvas. Sweep a bounded number
+  // independently, using only layout and the declared dimensions. A hidden
+  // marker closes the last visible box without sampling offscreen content.
+  function scan() {
+    const batch = new Set(surfaces.keys())
+    for (let i = 0; i < Math.min(8, canvases.length); i++) {
+      if (index >= canvases.length) index = 0
+      const node = canvases[index++]
+      if (node instanceof HTMLCanvasElement) batch.add(node)
+    }
+    for (const node of batch) {
+      const previous = surfaces.get(node)
+      if (!previous && (surfaces.size >= 8 || serial >= 9999)) continue
+      surfaces.delete(node)
+      if (
+        node.isConnected &&
+        !node.closest(sensitive) &&
+        node.checkVisibility({
+          opacityProperty: true,
+          visibilityProperty: true,
+          contentVisibilityAuto: true,
+        })
+      ) {
+        measure(node, false, previous?.id ?? String(serial + 1))
+      }
+      if (surfaces.has(node)) {
+        if (!previous) serial++
+      } else if (previous) {
+        observed.delete(node)
+        const { last } = previous
+        send({ hover: { ...last, css: { ...last.css, visibility: "hidden" } } })
+      }
+    }
   }
   function burst(now: number) {
     frame = 0
@@ -198,6 +277,7 @@ export function follow(id: string) {
     cancelAnimationFrame(frame)
     chrome.runtime.onMessage.removeListener(cleanup)
     clearTimeout(timer)
+    clearInterval(sweep)
   }
   function cleanup(m: { stop: string }) {
     if (m.stop === id) stop()
@@ -207,4 +287,6 @@ export function follow(id: string) {
   for (const type of ["pointermove", "pointerdown", "pointerup", "scroll"])
     window.addEventListener(type, observe, opts)
   window.addEventListener("pagehide", stop, opts)
+  const sweep = setInterval(scan, 250)
+  scan()
 }

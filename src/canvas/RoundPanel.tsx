@@ -4,12 +4,14 @@ import {
   anchorTheme,
   directions,
   frames,
+  motionDirections,
   ownerNotes,
   previews,
   refinements,
   roundTitle,
   targets,
 } from "../shared/rounds.ts"
+import { MotionControls } from "./MotionControls.tsx"
 import { NoteLink, Picks } from "./Notes.tsx"
 import { toast } from "./state.ts"
 import { dispatch, flipFrame, focusPaths, save, visit } from "./studio.ts"
@@ -17,6 +19,8 @@ import { dispatch, flipFrame, focusPaths, save, visit } from "./studio.ts"
 export interface PlanDraft {
   focus?: string
   count?: number
+  motion?: boolean
+  studies?: string[]
   broad?: boolean
   explore?: string[]
   refine?: string[]
@@ -42,9 +46,14 @@ export const Plan = ({
 }) => {
   const [busy, setBusy] = useState(false)
   const picks = studio.feedback.filter((f) => f.picked)
-  const broad = !picks.length || !!draft.broad
-  const ideas = broad ? (draft.explore ?? directions) : (draft.refine ?? refinements)
-  const { focus = "", count = broad ? 2 : 1, noteIds = [] } = draft
+  const motion = !system && !!draft.motion
+  const broad = !motion && (!picks.length || !!draft.broad)
+  const ideas = motion
+    ? (draft.studies ?? motionDirections)
+    : broad
+      ? (draft.explore ?? directions)
+      : (draft.refine ?? refinements)
+  const { focus = "", count = broad || motion ? 2 : 1, noteIds = [] } = draft
   const notes = ownerNotes(project.comments).reverse()
   const selected = notes.filter((n) => noteIds.includes(n.id))
   const available = notes.filter((n) => !noteIds.includes(n.id))
@@ -54,6 +63,7 @@ export const Plan = ({
     const ok = await save({
       action: "round",
       kind: system ? "system" : "mockups",
+      ...(motion ? { motion: true } : {}),
       brief,
       focus,
       directions: ideas.slice(0, count),
@@ -67,6 +77,32 @@ export const Plan = ({
     <>
       <h2>{system ? "Design system" : `Round ${studio.rounds.length + 1}`}</h2>
       <p className="brief-copy">{brief}</p>
+      {!system ? (
+        <>
+          <div className="choice round-kind">
+            <button
+              type="button"
+              aria-pressed={!motion}
+              onClick={() => update({ ...draft, motion: false })}
+            >
+              Design
+            </button>
+            <button
+              type="button"
+              aria-pressed={motion}
+              onClick={() => update({ ...draft, motion: true })}
+            >
+              Motion
+            </button>
+          </div>
+          {motion ? (
+            <p>
+              Keep the composition fixed. Compare timing and easing side by side, with a shared
+              playhead.
+            </p>
+          ) : null}
+        </>
+      ) : null}
       <Picks feedback={studio.feedback} notes={notes} project={project} />
       {notes.length || noteIds.length ? (
         <section className="priorities">
@@ -111,7 +147,7 @@ export const Plan = ({
         </section>
       ) : null}
       <label>
-        What should change?
+        {motion ? "Which interaction should move?" : "What should change?"}
         <textarea
           rows={3}
           value={focus}
@@ -119,21 +155,24 @@ export const Plan = ({
           placeholder={
             system
               ? "Priorities for this edition…"
-              : !broad && count > 1
-                ? "Which one difference should the drafts test?"
-                : "Optional constraints or ideas to explore…"
+              : motion
+                ? "How should the navigation open? Try the timing in the selected clip."
+                : !broad && count > 1
+                  ? "Which one difference should the drafts test?"
+                  : "Optional constraints or ideas to explore…"
           }
         />
       </label>
       {system ? (
         <p>
           One agent will turn {picks.length} picks into tokens, type, spacing, reusable components,
-          states, usage and sources, with a working specimen. Each edition has its own files.
+          states, motion and reduced motion, with a working specimen and usage notes. Each edition
+          has its own files.
         </p>
       ) : (
         <>
           <h3>Agents</h3>
-          {picks.length ? (
+          {picks.length && !motion ? (
             <label className="line">
               <input
                 type="checkbox"
@@ -143,7 +182,7 @@ export const Plan = ({
               Explore broadly around the picks
             </label>
           ) : null}
-          {!broad && count > 1 ? (
+          {!motion && !broad && count > 1 ? (
             <p>
               Keep the picks and content the same. Describe the one difference to test in each
               direction.
@@ -171,7 +210,7 @@ export const Plan = ({
                 onChange={(e) =>
                   update({
                     ...draft,
-                    [broad ? "explore" : "refine"]: ideas.map((v, k) =>
+                    [motion ? "studies" : broad ? "explore" : "refine"]: ideas.map((v, k) =>
                       k === i ? e.target.value : v,
                     ),
                   })
@@ -209,7 +248,7 @@ const Flip = ({ project, round }: { project: Project; round: Round }) => {
   const system = round.kind === "system"
   const present = new Set(frames(project).map((f) => f.path))
   const previous = project.studio?.rounds.findLast(
-    (r) => r.kind === "mockups" && r.number < round.number,
+    (r) => r.kind === "mockups" && !!r.motion === !!round.motion && r.number < round.number,
   )
   const drafts =
     round.jobs.length === 1 && previous ? [...previous.jobs, ...round.jobs] : round.jobs
@@ -275,6 +314,15 @@ export const Jobs = ({ project, round }: { project: Project; round: Round }) => 
         </button>
       </div>
       <p className="brief-copy">{round.focus || round.brief}</p>
+      {round.motion || round.kind === "system" ? (
+        <MotionControls
+          key={round.number}
+          paths={previews(round).filter(
+            (p) => files.includes(p) && (round.motion || p.endsWith("/specimen.html")),
+          )}
+          specimen={round.kind === "system"}
+        />
+      ) : null}
       <Flip project={project} round={round} />
       {rules && files.includes(rules) ? (
         <button type="button" className="path" onClick={() => focusPaths([rules])}>

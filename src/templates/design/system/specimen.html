@@ -149,6 +149,30 @@
     </div>
   </section>
 
+  <section data-name="motion" class="grid grid-cols-[12rem_1fr] gap-12 border-t border-border py-16">
+    <h2 class="font-mono text-xs tracking-widest text-muted-foreground uppercase">06 Motion</h2>
+    <div class="grid gap-8">
+      <figure class="grid grid-cols-2 items-center">
+        <figcaption class="grid gap-1">
+          <span class="font-medium">Link feedback · 160 ms</span>
+          <code class="font-mono text-xs text-muted-foreground">--motion-feedback</code>
+        </figcaption>
+        <span class="justify-self-start">Selected work<span data-name="motion-underline" class="mt-1 block h-px bg-foreground"></span></span>
+      </figure>
+      <figure class="grid grid-cols-2 items-center">
+        <figcaption class="grid gap-1">
+          <span class="font-medium">List entry · 320 ms</span>
+          <code class="font-mono text-xs text-muted-foreground">--motion-enter</code>
+        </figcaption>
+        <div data-name="motion-entry" class="flex items-center justify-between border-b border-border py-3">
+          <span>Notes on type</span>
+          <span class="text-sm text-muted-foreground">12 May</span>
+        </div>
+      </figure>
+      <p class="text-sm text-muted-foreground">Both settle with <code>cubic-bezier(0.2, 0, 0, 1)</code>. Reduced motion shows the final state immediately.</p>
+    </div>
+  </section>
+
 </main>
 </body>
 </html>

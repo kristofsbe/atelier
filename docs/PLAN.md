@@ -38,6 +38,14 @@ pnpm test --maxWorkers=2
 
 [The end-to-end fixture](../test/rounds.test.ts) uses original [artwork](../test/artwork.ts). Set `ATELIER_MEDIA` to a directory to record its six canvas screenshots. Review them at full size.
 
+## Motion and narration checks
+
+- Use the extension and quality fixtures to check real tab grants, assigned keys, adaptive capture, recorded timestamps and size limits. Check WebM timecodes against a known variable-rate source. Install FFmpeg with VP8 and Opus for the linked playback fixture.
+- Exercise linked clips, waveform, speed, before/after, looping, step keys, part changes and local notes. After changing chapters check for exactly one player and one study panel. Open the narrated session confirmation and cancel it.
+- Run graphics and pixel fixtures with transparent overlays, clipped surfaces, real WebGL draws, pause, repeated colours, a lost target and a saved study. Verify safe counters, coordinate scaling, persistence, rejection of invalid input and absence of raw shader data.
+- Run listening tests with a stand-in CLI. Check the origin, confirmation header, scope, missing media, repeat suppression and argument boundaries. For an authorized provider test, use synthetic narration, a known time and a disposable project. Check the proposed wording and area. Keep owner approval separate.
+- Run library and motion-round tests to check search, category overrides, collection persistence, reference evidence, synchronized CSS playback, reduced motion and system picks. Verify an existing project keeps its original files.
+
 ## Provider check when explicitly authorized
 
 Register the stdio bridge once in T3. Use a disposable folder with two configured providers in the same checkout. Confirm each follows the copied instruction, claims a different job, inspects the earlier designs with `view`, writes only its paths, verifies and finishes. Check a public HTTPS capture with the owner's chosen website. Report provider and network results separately from local fixtures.
