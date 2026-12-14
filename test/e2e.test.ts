@@ -15,6 +15,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { chromium, type Page } from "playwright-core"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { instanceHeader } from "./client.ts"
 
 const repo = path.resolve(import.meta.dirname, "..")
 const cli = path.join(repo, "src", "cli.ts")
@@ -178,8 +179,11 @@ const checkReferenceReview = async (page: Page, base: string) => {
 
   // The home captures are identical. Unthemed notes and verdicts still belong to Light only.
   const legacy = { kind: "item", path: "references/home.url", point: { x: 120, y: 120 } }
-  const post = (route: string, data: unknown) =>
-    page.request.post(`${base}/_atelier/api/${route}`, { headers: { origin: base }, data })
+  const post = async (route: string, data: unknown) =>
+    page.request.post(`${base}/_atelier/api/${route}`, {
+      headers: { ...(await instanceHeader(base)), origin: base },
+      data,
+    })
   expect((await post("comments", { anchor: legacy, text: "Old note" })).ok()).toBe(true)
   expect(
     (
@@ -379,8 +383,12 @@ beforeAll(() => {
   cpSync(path.join(refs, "idea.md"), path.join(refs, "Brief #1?.md"))
 })
 
-afterAll(() => {
-  server?.kill("SIGINT")
+afterAll(async () => {
+  if (server && server.exitCode === null && server.signalCode === null) {
+    const stopped = new Promise((resolve) => server?.once("exit", resolve))
+    server.kill("SIGINT")
+    await stopped
+  }
   if (project) rmSync(project, { recursive: true, force: true })
 })
 
@@ -453,19 +461,25 @@ describe("atelier end to end", () => {
 
     // ---------- M2: selection, comments, drops, link capture, session log ----------
     const base = `http://127.0.0.1:${info.port}`
-    const post = (route: string, body: unknown, headers: Record<string, string> = {}) =>
+    const post = async (route: string, body: unknown, headers: Record<string, string> = {}) =>
       fetch(`${base}${route}`, {
         method: "POST",
-        headers: { origin: base, "content-type": "application/json", ...headers },
+        headers: {
+          ...(await instanceHeader(base)),
+          origin: base,
+          "content-type": "application/json",
+          ...headers,
+        },
         body: typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body),
       })
+    const home = path.join(project, "design", "boards", "01-home")
     const anchor = {
       kind: "element",
       path: "boards/01-home/opus.html",
       selector: '[data-name="hero"]',
       dataName: "hero",
       box: { x: 0, y: 0, width: 800, height: 600 },
-      html: '<section data-name="hero">…</section>',
+      html: readFileSync(path.join(home, "opus.html"), "utf8").match(/<section.*<\/section>/)?.[0],
     }
     expect(
       (
@@ -495,6 +509,11 @@ describe("atelier end to end", () => {
     expect(listed?.content[0]?.text).toContain('[data-name="hero"]')
     expect(listed?.content[0]?.text).toContain("Bigger heading")
     expect(listed?.content.some((c) => c.type === "image")).toBe(true)
+    const changed = { ...anchor, html: '<section data-name="hero">Previous heading</section>' }
+    expect((await post("/_atelier/api/selection", { selection: changed })).status).toBe(204)
+    const stale = await mcpSession(project, [{ name: "comments", arguments: {} }])
+    expect(stale.results[0]?.content[0]?.text).toContain("Changed since selection")
+    expect(stale.results[0]?.content.some((part) => part.type === "image")).toBe(false)
     expect(replied?.content[0]?.text).toContain("resolved")
     expect(all?.content[0]?.text).toContain("**opus**")
     expect(badReply?.isError).toBe(true)
@@ -538,7 +557,6 @@ describe("atelier end to end", () => {
       ).status,
     ).toBe(204)
 
-    const home = path.join(project, "design", "boards", "01-home")
     const opusHtml = readFileSync(path.join(home, "opus.html"), "utf8")
     await checkCanvasReview(base, path.join(home, "opus.html"), opusHtml)
 

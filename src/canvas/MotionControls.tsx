@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { motionClock } from "../shared/motionClock.ts"
 import * as Camera from "./camera.ts"
 import "./motionControls.css"
 
@@ -7,19 +8,8 @@ type Scene = {
   frame: HTMLIFrameElement
   doc: Document
   region: Element
-  animations: Animation[]
+  seek: (time: number) => void
   duration: number
-}
-
-const endTime = (animation: Animation) => {
-  const t = animation.effect?.getComputedTiming()
-  if (!t) return 0
-  // One cycle for a looping study. Scroll timelines have no millisecond clock.
-  const end =
-    t.endTime === Infinity && typeof t.duration === "number"
-      ? t.duration + (t.delay ?? 0)
-      : t.endTime
-  return typeof end === "number" && Number.isFinite(end) ? Math.max(0, Math.ceil(end)) : 0
 }
 
 function scenes(paths: string[], specimen: boolean, reduced: boolean): Scene[] {
@@ -29,15 +19,8 @@ function scenes(paths: string[], specimen: boolean, reduced: boolean): Scene[] {
     )
     const doc = frame?.contentDocument
     if (!frame || !doc?.body) return []
-    const region = doc.querySelector('[data-name="motion"]') ?? (specimen ? null : doc.body)
-    if (!region) return []
-    doc.documentElement.toggleAttribute("data-atelier-reduced", reduced)
-    const animations = region
-      .getAnimations({ subtree: true })
-      .filter((a) => "animationName" in a && a.timeline === doc.timeline && endTime(a) > 0)
-    for (const animation of animations) animation.pause()
-    const duration = animations.reduce((maximum, a) => Math.max(maximum, endTime(a)), 0)
-    return [{ path, frame, doc, region, animations, duration }]
+    const clock = motionClock<Element>(doc, specimen, reduced)
+    return clock ? [{ path, frame, doc, ...clock }] : []
   })
 }
 
@@ -81,13 +64,14 @@ export function MotionControls({
     function reset(event?: Event) {
       if (event instanceof CustomEvent && !names.includes(event.detail)) return
       live = scenes(names, specimen, reduced)
-      setPlaying(false)
+      // A late measurement or buffer swap must not rewind the other drafts.
+      const duration = live.reduce((end, scene) => Math.max(end, scene.duration), 0)
+      const next = event instanceof CustomEvent ? Math.min(current.current, duration) : 0
+      if (!(event instanceof CustomEvent) || !duration) setPlaying(false)
       setStudies(live)
-      setTime(0)
-      current.current = 0
-      for (const scene of live)
-        for (const animation of scene.animations)
-          animation.currentTime = reduced ? endTime(animation) : 0
+      setTime(Math.round(next))
+      current.current = next
+      for (const scene of live) scene.seek(next)
       for (const scene of live)
         scene.frame.dispatchEvent(new Event("atelier:seek", { bubbles: true }))
     }
@@ -106,8 +90,7 @@ export function MotionControls({
       current.current = ms
       setTime(Math.round(ms))
       for (const scene of studies) {
-        for (const animation of scene.animations)
-          animation.currentTime = Math.min(ms, endTime(animation))
+        scene.seek(ms)
         if (settled) scene.frame.dispatchEvent(new Event("atelier:seek", { bubbles: true }))
       }
     },

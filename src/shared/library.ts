@@ -1,5 +1,6 @@
 import type { Project, Recording, Reference, StyleSample } from "./contract.ts"
 import { type Category, categories, type Organization } from "./librarySchema.ts"
+import { siteName } from "./paths.ts"
 import { ownerNotes } from "./rounds.ts"
 
 const keywords: Record<Category, RegExp> = {
@@ -192,7 +193,7 @@ export function matches(
   },
 ) {
   return (
-    (!q.site || fold(row.item.host ?? "") === fold(q.site)) &&
+    (!q.site || fold(siteName(row.item.host ?? "")) === fold(siteName(q.site.trim()))) &&
     (!q.category || row.tags.some((t) => fold(t) === fold(q.category ?? ""))) &&
     (!q.collection || row.entry.collections.some((c) => fold(c) === fold(q.collection ?? ""))) &&
     (q.liked === undefined || row.feedback.some((f) => f.verdict === "like") === q.liked) &&

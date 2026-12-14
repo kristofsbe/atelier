@@ -7,13 +7,13 @@ import {
   type RecordingAction,
   Routes,
 } from "../shared/contract.ts"
-import { listeningBrief } from "../shared/listen.ts"
 import { momentLabel } from "../shared/timeline.ts"
+import { canvasFetch } from "./instance.ts"
 import { toast } from "./state.ts"
 import { visit } from "./studio.ts"
 
 async function update(change: RecordingAction) {
-  const res = await fetch(Routes.recording, {
+  const res = await canvasFetch(Routes.recording, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(change),
@@ -47,13 +47,11 @@ export function TabTheme({ anchor }: { anchor: ItemAnchor }) {
 
 export function RecordingNotes({
   clip,
-  root,
   show,
   moment,
   ready,
 }: {
   clip: Recording
-  root: string
   show: (m: Moment) => void
   moment: Moment
   ready: boolean
@@ -62,8 +60,6 @@ export function RecordingNotes({
   const [text, edit] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [manual, setManual] = useState("")
   const notes = clip.drafts ?? []
   const draft = notes.find((n) => n.id === selected)
   const decide = async (approve: boolean) => {
@@ -85,50 +81,31 @@ export function RecordingNotes({
       setBusy(false)
     }
   }
-  if (!notes.length && !clip.detail.motion?.microphone) return null
+  if (!notes.length) return null
   return (
     <section className="spoken">
       <div className="line">
-        {clip.detail.motion?.microphone ? (
-          <button
-            type="button"
-            onClick={async () => {
-              const prompt = listeningBrief(root, [clip])
-              try {
-                await navigator.clipboard.writeText(prompt)
-                setCopied(true)
-              } catch {
-                setManual(prompt)
-              }
-            }}
-          >
-            {copied ? "Copied · paste in T3" : "Copy T3 listening request"}
-          </button>
-        ) : null}
-        {notes.length ? (
-          <select
-            aria-label="Proposed notes"
-            value={draft?.id ?? ""}
-            onChange={(e) => {
-              const note = notes.find((n) => n.id === e.target.value)
-              select(e.target.value)
-              if (note) {
-                show(note)
-                edit(note.text)
-                setError("")
-              }
-            }}
-          >
-            <option value="">{notes.length} proposed · select to review</option>
-            {notes.map((n) => (
-              <option key={n.id} value={n.id}>
-                {momentLabel(n)} · {n.text.slice(0, 65)}
-              </option>
-            ))}
-          </select>
-        ) : null}
+        <select
+          aria-label="Proposed notes"
+          value={draft?.id ?? ""}
+          onChange={(e) => {
+            const note = notes.find((n) => n.id === e.target.value)
+            select(e.target.value)
+            if (note) {
+              show(note)
+              edit(note.text)
+              setError("")
+            }
+          }}
+        >
+          <option value="">{notes.length} proposed · select to review</option>
+          {notes.map((n) => (
+            <option key={n.id} value={n.id}>
+              {momentLabel(n)} · {n.text.slice(0, 65)}
+            </option>
+          ))}
+        </select>
       </div>
-      {manual ? <textarea readOnly value={manual} onFocus={(e) => e.target.select()} /> : null}
       {draft ? (
         <>
           <small>Proposed by {draft.agent} · Approval uses the time and area shown above.</small>

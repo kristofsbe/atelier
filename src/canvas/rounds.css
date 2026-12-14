@@ -1,0 +1,37 @@
+.ui .starter-files,
+.ui .reference-priorities {
+  margin-block: 16px;
+}
+.ui .reference-priorities label {
+  margin-block: 6px;
+  font-weight: 500;
+}
+.ui .pick-explanation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  margin-left: 6px;
+}
+.pick-explanation input {
+  margin-top: 9px;
+  accent-color: var(--accent);
+}
+.pick-explanation:has(:not(:checked)[type="checkbox"]) .note-link {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.ui .return-job {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  margin-top: 10px;
+}
+.ui .return-job button {
+  margin: 0;
+  font-size: 12px;
+}
+.starter-zone summary {
+  cursor: pointer;
+  font: 550 18px system-ui;
+  color: var(--muted);
+  margin-bottom: 90px;
+}

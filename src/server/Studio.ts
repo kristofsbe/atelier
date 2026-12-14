@@ -12,7 +12,13 @@ import {
   type WorkAction,
 } from "../shared/contract.ts"
 import { organized } from "../shared/library.ts"
-import { currentTheme, ownerNotes, systemDirection, targets } from "../shared/rounds.ts"
+import {
+  currentTheme,
+  ownerNotes,
+  referencePriorities,
+  systemDirection,
+  targets,
+} from "../shared/rounds.ts"
 import { cleanAnchor } from "./Comments.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
@@ -39,6 +45,7 @@ const validDestinations = (studio: Studio) =>
       round.feedback.some((f) => normalizeDesignPath(f.anchor.path) !== f.anchor.path) ||
       round.notes?.some((n) => normalizeDesignPath(n.anchor.path) !== n.anchor.path) ||
       round.references.some((p) => normalizeDesignPath(p) !== p || !p.startsWith("references/")) ||
+      round.priorityReferences?.some((p) => !round.references.includes(p)) ||
       round.jobs.length < 1 ||
       round.jobs.length > (round.kind === "system" ? 1 : 4)
     )
@@ -82,6 +89,12 @@ export class StudioStore extends Context.Service<
       const root = yield* fs.realPath(path.join(yield* ProjectRoot, DESIGN_DIR))
       const file = path.join(root, "rounds.json")
       const lock = yield* Semaphore.make(1)
+      // These timestamps also guard against stale confirmations after a rapid reclaim.
+      let lastTransition = 0
+      const timestamp = () => {
+        lastTransition = Math.max(Date.now(), lastTransition + 1)
+        return lastTransition
+      }
       const current = Effect.gen(function* () {
         if (!(yield* fs.exists(file))) return empty
         if ((yield* fs.realPath(file)) !== file) return null
@@ -145,14 +158,28 @@ export class StudioStore extends Context.Service<
                 if (picks.some((f) => !targets(project).some((t) => t.path === f.anchor.path)))
                   return yield* error("Restore missing picks or remove them from Review first.")
                 const ids = new Set(a.noteIds)
+                const excluded = new Set(a.excludeNoteIds)
                 const notes = ownerNotes(project.comments).flatMap((note) => {
                   const priority = ids.delete(note.id)
-                  if (!priority && !picks.some((f) => sameTarget(f.anchor, note.anchor))) return []
+                  const pick = picks.find((f) => sameTarget(f.anchor, note.anchor))
+                  if (!priority && (!pick || excluded.has(note.id))) return []
                   return [{ ...note, priority }]
                 })
                 if (ids.size || notes.some((n) => cleanAnchor(n.anchor)?.path !== n.anchor.path))
                   return yield* error(
                     "A note is no longer available. Check the notes in your plan.",
+                  )
+                const collections = [...new Set(a.collections)]
+                const liked = a.liked ?? false
+                const { paths, available, priorityReferences } = referencePriorities(
+                  project.references,
+                  previous,
+                  collections,
+                  liked,
+                )
+                if (collections.some((c) => !available.includes(c)))
+                  return yield* error(
+                    "A collection is no longer available. Check the reference priorities.",
                   )
                 const directions = system ? [systemDirection] : a.directions.map((d) => d.trim())
                 if (
@@ -182,8 +209,16 @@ export class StudioStore extends Context.Service<
                   created: Date.now(),
                   brief,
                   focus: a.focus.trim(),
-                  references: project.references.flatMap((g) => g.items.map((r) => r.path)),
-                  feedback: previous.feedback,
+                  references: paths,
+                  ...(collections.length || liked
+                    ? { priorityReferences, collections, liked }
+                    : {}),
+                  // Preserve pick snapshots for drift checks. Reactions only need their target.
+                  feedback: previous.feedback.map((f) =>
+                    !f.picked && f.anchor.kind === "element"
+                      ? { ...f, anchor: { ...f.anchor, html: "" } }
+                      : f,
+                  ),
                   notes,
                   ...(!system && picks.length ? { broad: a.broad ?? false } : {}),
                   jobs,
@@ -194,33 +229,54 @@ export class StudioStore extends Context.Service<
               }
               default: {
                 const round = previous.rounds.find((r) =>
-                  a.action === "release"
+                  a.action === "release" || a.action === "reopen"
                     ? r.jobs.some((j) => j.id === a.job)
                     : r.number === a.round,
                 )
                 if (!round) return yield* error("Unknown round. Call overview for assignments.")
                 const agent = a.agent.trim()
-                if (!agent) return yield* error("Provide a distinct agent label.")
-                const job = round.jobs.find((j) =>
-                  a.job ? j.id === a.job : a.action === "claim" && !j.agent,
+                const label = agent.normalize("NFC").toLowerCase()
+                if (
+                  (a.action === "claim" || a.action === "finish") &&
+                  (!agent || label === "owner" || /\p{Cc}/u.test(agent))
                 )
-                if (!job || job.finished !== null)
+                  return yield* error(
+                    "Provide a distinct agent label. Owner is reserved for the canvas.",
+                  )
+                const job = round.jobs.find((j) =>
+                  a.job !== undefined
+                    ? j.id === a.job
+                    : a.action === "claim" && !j.agent && j.finished === null,
+                )
+                if (!job || (a.action !== "reopen" && job.finished !== null))
                   return yield* error(
                     "No matching unfinished assignment. Call overview to check the queue.",
                   )
                 if (a.action === "claim") {
-                  if (job.agent || round.jobs.some((j) => j.agent === agent))
+                  if (a.job === job.id && job.agent === agent) return job
+                  if (
+                    job.agent ||
+                    round.jobs.some((j) => j.agent?.trim().normalize("NFC").toLowerCase() === label)
+                  )
                     return yield* error(
                       "Assignment or agent label already taken. Check overview and use a unique label.",
                     )
-                  result = { ...job, agent }
+                  result = { ...job, agent, claimedAt: timestamp() }
                 } else {
                   if (job.agent !== agent)
                     return yield* error(
-                      "Only the current claimant can finish this job. Check overview.",
+                      "The agent label does not match the current assignment. Check overview.",
                     )
-                  if (a.action === "release") result = { ...job, agent: null }
-                  else {
+                  if (a.action === "release" || a.action === "reopen") {
+                    if (
+                      a.action === "reopen"
+                        ? job.finished !== a.finished
+                        : a.claimedAt !== undefined && job.claimedAt !== a.claimedAt
+                    )
+                      return yield* error("This assignment has changed. Check its current status.")
+                    const { claimedAt: _, ...queued } = job
+                    result = { ...queued, agent: null, finished: null }
+                  } else {
                     for (const p of job.outputs) {
                       const output = path.resolve(root, p)
                       const valid = yield* Effect.gen(function* () {
@@ -234,7 +290,7 @@ export class StudioStore extends Context.Service<
                           `Missing, empty or unsafe output: design/${p}. Save all assigned files before finishing.`,
                         )
                     }
-                    result = { ...job, finished: Date.now() }
+                    result = { ...job, finished: timestamp() }
                   }
                 }
                 const updated = result

@@ -196,14 +196,19 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (!r || r.tabId !== tabId) return
     if (!tab.url || new URL(tab.url).origin !== r.origin) {
       await recorder("navigation")
-    } else if (r.paused) return
-    else if (change.status === "loading" || change.url) {
+      return
+    }
+    if (r.paused) return
+    if (change.status === "loading" || change.url) {
       await recorder("page", {
         path: pagePath(tab.url),
         kind: change.status === "loading" ? "document" : "route",
       })
-    } else if (change.status === "complete") {
-      await listen(r)
+    }
+    // Chrome can combine a URL change and completion. Try early on slow
+    // loads, then retry once the document is ready. follow is idempotent.
+    if (change.status === "loading" || change.status === "complete") await listen(r)
+    if (change.status === "complete") {
       const v = await viewport(tabId)
       await recorder("point", { left: v.left, top: v.top })
     }
@@ -422,6 +427,9 @@ async function control(cmd: string) {
 // destination, activeTab checks and explicit session choices as the popup.
 let picking = false,
   shortcutBusy = false
+function restrictedTab(): never {
+  throw Error("Chrome blocked access to this page. Try another public HTTPS tab.")
+}
 async function shortcut(command: string, tab?: chrome.tabs.Tab) {
   const hasRecorder = await exists()
   if (hasRecorder) {
@@ -445,21 +453,25 @@ async function shortcut(command: string, tab?: chrome.tabs.Tab) {
   if (command === "record" && micEnabled && !microphone?.device)
     throw Error("Set up your microphone in Atelier first.")
   const target = { tabId: activeTab.id }
-  const [detected] = await chrome.scripting.executeScript({
-    target,
-    injectImmediately: true,
-    func: renderedTheme,
-  })
+  const [detected] = await chrome.scripting
+    .executeScript({
+      target,
+      injectImmediately: true,
+      func: renderedTheme,
+    })
+    .catch(restrictedTab)
   const theme =
     detected?.result ??
     (
-      await chrome.scripting.executeScript({
-        target,
-        func: () =>
-          matchMedia("(prefers-color-scheme: dark)").matches
-            ? ("dark" as const)
-            : ("light" as const),
-      })
+      await chrome.scripting
+        .executeScript({
+          target,
+          func: () =>
+            matchMedia("(prefers-color-scheme: dark)").matches
+              ? ("dark" as const)
+              : ("light" as const),
+        })
+        .catch(restrictedTab)
     )[0]?.result ??
     "light"
   await runAction({

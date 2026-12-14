@@ -11,7 +11,7 @@ For the real MV3 popup test, install the matching Playwright Chromium in a dispo
 ```sh
 export PLAYWRIGHT_BROWSERS_PATH="$(mktemp -d)"
 node node_modules/playwright-core/cli.js install chromium --no-shell
-pnpm test --maxWorkers=2
+pnpm test
 ```
 
 - **Chrome extension** — [two-project and built popup tests](../test/extension.test.ts) exercise discovery, approval, blocked origins, disconnected and stale grants, port reuse, repeated URL saves, scrolled Retina picks, optional narration and pointer styles. Close the popup, mark, pause, resume, navigate and verify the original destination. Measure decoded synthetic narration during Replay and Play, silence on mute and close, keyboard sound control, paused note navigation and mute across clips after reload. Check a saved time note after reload, MCP, discard, revocation during capture, WebM recovery and the routed isolated engines. For manual QA, load `dist/extension/` unpacked in a disposable Chrome profile, pin the action, select each project and verify native device permission prompts and badge updates.
@@ -30,10 +30,10 @@ pnpm test --maxWorkers=2
 - **Video seeking** — check full, partial, suffix, open-ended, conditional and unsatisfiable video requests, design headers and containment. Decode distinct colours before and after a change in a real Atelier WebM. With FFmpeg and libvpx-vp9 available, also generate a finite 19-second VP9 WebM in the disposable project. Verify playback time and pixels when scrubbing, reopening a note in Review after reload and requesting timed agent frames.
 - **Tab video padding** — with FFmpeg and libvpx, generate 2560 × 1600 VP8 fixtures with letterboxing and pillarboxing. Check the pixels beneath a zoomed Replay cursor, a saved area in Review, and full and cropped timed MCP frames. Retain the independent non-tab VP9 crop test.
 - **Recording fidelity** — force 1× and 2× native Chrome raster scales on local fixtures. Check decoded pixels for a far-right scrolled target in the still, poster, WebM and frame sheet, including a nonzero area origin and pointer coordinates. Exercise hover and lock for a 5 × 3 px SVG group with a tiny child, pointer zoom, drag, Focus target, Fit and a miss. Test elapsed and size limits, manual stop and repeated SVG source changes. On a Retina display also verify with a disposable headed window.
-- **Dispatch** — queue two distinct directions, copy the coordinator instruction, race two real MCP bridges for one job, release and reclaim, then complete separate assignments. Reject empty outputs, duplicate claims, wrong owners and foreign origins.
+- **Dispatch** — queue two distinct directions, copy the coordinator instruction, race two real MCP bridges for one job, release and reclaim, then complete separate assignments. Reject empty outputs, competing claims, wrong owners and foreign origins. Repeat the identical claim and recover with read-only pages.
 - **Captions and priorities** — check Light, Dark and Compare, two clips on one page, and caption jumps to a pin and a timed area. Add, remove and re-add a priority. Verify the exact timed view request through MCP and reopen the saved source after reload. Check the planner at 1180 × 840 with the list open and closed.
 - **Refinement** — check a single combined default, focused alternatives, broad opt-in through claim and draft edits surviving source visits. Check owner-only explanations against selectors, resolved threads, later replies and legacy rounds. Flip zoomed and panned drafts and specimens at the footer, restore Compare and open the system account in DESIGN.md.
-- **Review** — combine picks from two drafts with likes, dislikes, open and resolved notes. Jump to the original element from a thread. Confirm a subsequent claim receives the entire review context. Check one whole-frame pick as well.
+- **Review** — combine picks from two drafts with likes, dislikes, open and resolved notes. Jump to the original element from a thread. Confirm a subsequent claim gets prioritized context and can retrieve complete saved evidence. Check one whole-frame pick as well.
 - **System** — request one four-file edition, inspect specimen and components, annotate a token, then revise into a new edition. Compare the earlier artwork and specimen PNGs after changing the global theme. Restart and confirm history survives. Refuse malformed metadata without overwriting it.
 
 [The end-to-end fixture](../test/rounds.test.ts) uses original [artwork](../test/artwork.ts). Set `ATELIER_MEDIA` to a directory to record its six canvas screenshots. Review them at full size.
@@ -45,6 +45,15 @@ pnpm test --maxWorkers=2
 - Run graphics and pixel fixtures with transparent overlays, clipped surfaces, real WebGL draws, pause, repeated colours, a lost target and a saved study. Verify safe counters, coordinate scaling, persistence, rejection of invalid input and absence of raw shader data.
 - Run listening tests with a stand-in CLI. Check the origin, confirmation header, scope, missing media, repeat suppression and argument boundaries. For an authorized provider test, use synthetic narration, a known time and a disposable project. Check the proposed wording and area. Keep owner approval separate.
 - Run library and motion-round tests to check search, category overrides, collection persistence, reference evidence, synchronized CSS playback, reduced motion and system picks. Verify an existing project keeps its original files.
+
+## Reliability checks
+
+- Race two real CLI starts before initialization and after a killed process. Exercise concurrent comment writes and external edits. Verify malformed metadata remains intact and visible.
+- Reuse the port and reject stale edits before accepting a new page. Check Origin, JSON content type, mockup form restrictions, local runtime aliases, extension authorization and private log rotation.
+- Run the 30-comment, 20-reaction stdio test. Retrieve paged Unicode text, an original pick and a resolved thread. Exercise missing and replaced elements and protect against a misleading crop.
+- Reload unfinished plans, queue selected collections and likes, reopen finished work and copy an exact implementation handoff. Check Flip after panning, a late earlier frame, a stalled image and keyboard navigation.
+- Disconnect Chrome and retry a local render. Check the motion clock and reduced motion against actual pixels. Exercise linked listening requests with a fake CLI and verify markers preserve range and target. Use Playwright Chromium for the optional unpacked extension case.
+- Simulate watcher failure and recovery. Confirm a board edit avoids rereading unchanged media and preserves save times. Run the tests with isolated UI builds and retain the installed canvas and extension.
 
 ## Provider check when explicitly authorized
 

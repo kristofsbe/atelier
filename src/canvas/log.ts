@@ -1,6 +1,7 @@
 // The session log: canvas events, batched and posted to the server (design/.atelier/log/).
 // Plain TS. Keep events coarse: nothing per pointermove.
 import { type LogBatch, Routes } from "../shared/contract.ts"
+import { canvasFetch } from "./instance.ts"
 
 type LogEvent = LogBatch["events"][number]
 
@@ -23,7 +24,7 @@ const take = (): string | null => {
 const flush = () => {
   const body = take()
   if (body === null) return
-  fetch(Routes.log, {
+  canvasFetch(Routes.log, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body,
@@ -59,9 +60,5 @@ export const start = () => {
     log("error", { ...errorData(e.reason), unhandledRejection: true }),
   )
   window.setInterval(flush, FLUSH_MS)
-  window.addEventListener("pagehide", () => {
-    const body = take()
-    if (body !== null)
-      navigator.sendBeacon(Routes.log, new Blob([body], { type: "application/json" }))
-  })
+  window.addEventListener("pagehide", flush)
 }

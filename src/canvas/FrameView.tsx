@@ -1,18 +1,18 @@
-import { useCallback, useEffect, useState } from "react"
-import type { ElementAnchor, Frame } from "../shared/contract.ts"
+import { useEffect, useState } from "react"
+import type { Frame } from "../shared/contract.ts"
 import { designUrl } from "../shared/paths.ts"
 import { postFrameState } from "./frameState.ts"
 import { Label } from "./Label.tsx"
 import { log } from "./log.ts"
 import { Overlay } from "./Overlay.tsx"
-import { boxOf, refresh, resolve } from "./selection.ts"
+import { refresh } from "./selection.ts"
 import { useLiveFrame } from "./useLiveFrame.ts"
 
 /** A board frame or system page: a script-less iframe at its viewport width, grown to fit. */
 export const FrameView = ({ frame, name }: { frame: Frame; name: string }) => {
   const [usesVh, setUsesVh] = useState(false)
   const [pulse, setPulse] = useState(0)
-  const [docTick, setDocTick] = useState(0)
+  const [, setDocTick] = useState(0)
   const { box, doc } = useLiveFrame({
     src: designUrl(frame.path, frame.version),
     width: frame.size.width,
@@ -48,14 +48,6 @@ export const FrameView = ({ frame, name }: { frame: Frame; name: string }) => {
     container.addEventListener("atelier:seek", reposition)
     return () => container.removeEventListener("atelier:seek", reposition)
   }, [box, doc, frame.path])
-  // Element pins sit on the element's current box; null if the selector no longer resolves.
-  const place = useCallback(
-    (anchor: ElementAnchor) => {
-      const el = resolve(doc(), anchor.selector)
-      return el ? boxOf(el) : null
-    },
-    [doc],
-  )
   return (
     <div className="item" data-path={frame.path}>
       <Label
@@ -67,7 +59,7 @@ export const FrameView = ({ frame, name }: { frame: Frame; name: string }) => {
         usesVh={usesVh}
       />
       <div ref={box} className="sheet" style={{ width: frame.size.width }} />
-      <Overlay path={frame.path} place={place} tick={docTick} />
+      <Overlay path={frame.path} doc={doc()} />
     </div>
   )
 }

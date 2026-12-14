@@ -11,6 +11,7 @@ import {
 import { designUrl, referenceLabel } from "../shared/paths.ts"
 import { ownerNotes } from "../shared/rounds.ts"
 import { addFiles, addLink } from "./drop.ts"
+import { canvasFetch } from "./instance.ts"
 import { NoteGroup } from "./Notes.tsx"
 import { ReferenceInfo, useReferenceLibrary } from "./ReferenceLibrary.tsx"
 import { SampleRow } from "./Samples.tsx"
@@ -19,13 +20,13 @@ import { activeReferenceAtom, pageMode, pageModesAtom, selectionAtom, toast } fr
 import { focusReference, save, visit } from "./studio.ts"
 import { Themes } from "./Themes.tsx"
 
-const ChromePairing = ({ name }: { name: string }) => {
+const ChromePairing = ({ name, connected }: { name: string; connected: boolean }) => {
   const [approval, setApproval] = useState(
     () => /^#chrome-([0-9a-f]{32})$/.exec(location.hash)?.[1],
   )
   const update = async (action: "approve" | "revoke") => {
     try {
-      const response = await fetch(Routes.pairing, {
+      const response = await canvasFetch(Routes.pairing, {
         method: "POST",
         headers: { "x-atelier-action": action, "x-atelier-approval": approval ?? "" },
       })
@@ -37,6 +38,8 @@ const ChromePairing = ({ name }: { name: string }) => {
       toast("Connection expired. Click Connect again in Chrome.")
     }
   }
+  if (!approval && !connected)
+    return <small>Open the Atelier extension in Chrome, choose {name} and click Connect.</small>
   if (!approval)
     return (
       <button className="soft" type="button" onClick={() => update("revoke")}>
@@ -64,11 +67,13 @@ const ChromePairing = ({ name }: { name: string }) => {
 export const Brief = ({
   brief,
   edit,
+  saved,
   project,
   dirty,
 }: {
   brief: string
   edit: (v: string) => void
+  saved: () => void
   project: Project
   dirty: boolean
 }) => {
@@ -80,7 +85,9 @@ export const Brief = ({
   const input = useRef<HTMLInputElement>(null)
   return (
     <>
-      {location.hash.startsWith("#chrome-") ? <ChromePairing name={project.name} /> : null}
+      {location.hash.startsWith("#chrome-") ? (
+        <ChromePairing name={project.name} connected={!!project.chromeConnected} />
+      ) : null}
       <h2>Project brief</h2>
       <p>What are you designing, for whom, and what should it feel like?</p>
       <textarea
@@ -97,7 +104,10 @@ export const Brief = ({
           type="button"
           disabled={!dirty}
           onClick={async () => {
-            if (await save({ action: "brief", brief })) toast("Brief saved.")
+            if (await save({ action: "brief", brief })) {
+              saved()
+              toast("Brief saved.")
+            }
           }}
         >
           Save brief
@@ -140,8 +150,10 @@ export const Brief = ({
       </form>
       {!location.hash.startsWith("#chrome-") ? (
         <details className="pair-chrome">
-          <summary>Chrome extension</summary>
-          <ChromePairing name={project.name} />
+          <summary>
+            Chrome extension · {project.chromeConnected ? "Connected" : "Not connected"}
+          </summary>
+          <ChromePairing name={project.name} connected={!!project.chromeConnected} />
         </details>
       ) : null}
       {library.controls}

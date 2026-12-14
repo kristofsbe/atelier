@@ -1,11 +1,17 @@
 import { useAtom, useAtomValue } from "@effect/atom-react"
 import type { Project, Studio } from "../shared/contract.ts"
-import { sameTarget } from "../shared/contract.ts"
 import { designUrl } from "../shared/paths.ts"
 import { labelOf, ownerNotes } from "../shared/rounds.ts"
 import { DetailPreview } from "./Detail.tsx"
-import { Picks } from "./Notes.tsx"
-import { anchorNow, clear, selectItem, selectionParent, selectParent } from "./selection.ts"
+import { AnchorWarning, Picks } from "./Notes.tsx"
+import {
+  anchorNow,
+  clear,
+  selectedTarget,
+  selectItem,
+  selectionParent,
+  selectParent,
+} from "./selection.ts"
 import {
   composingAtom,
   openThreadAtom,
@@ -22,7 +28,7 @@ export const ReviewBar = ({ studio, project }: { studio: Studio; project: Projec
   const ref = project.references.flatMap((g) => g.items).find((r) => r.path === anchor.path)
   const capture =
     anchor.kind === "item" && anchor.theme === "dark" ? ref?.capture?.dark : ref?.capture
-  const f = studio.feedback.find((f) => sameTarget(f.anchor, anchor))
+  const f = studio.feedback.find((f) => selectedTarget(f.anchor, anchor))
   const change = (verdict: "like" | "dislike" | "pick") => {
     const current = anchorNow()
     if (!current) return
@@ -119,6 +125,7 @@ export const Review = ({ project, studio }: { project: Project; studio: Studio }
             <span>{f.verdict === "like" ? "Like" : "Dislike"}</span>
             <b>{labelOf(f.anchor, project)}</b>
             <small>{f.anchor.path}</small>
+            <AnchorWarning anchor={f.anchor} />
           </button>
           <button
             type="button"
@@ -143,6 +150,7 @@ export const Review = ({ project, studio }: { project: Project; studio: Studio }
           </span>
           <b>{t.messages[0]?.text}</b>
           <small>{t.anchor.path}</small>
+          <AnchorWarning anchor={t.anchor} />
         </button>
       ))}
     </>

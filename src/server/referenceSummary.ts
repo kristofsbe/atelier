@@ -61,11 +61,19 @@ const clipText = (c: Recording, full = false) => {
 const summary = (row: LibraryRow, detail?: string, round?: Round) => {
   const { item, clips, notes, feedback } = row
   const isMatch = (a: Anchor) => !detail || target(a)?.id === detail
-  const priority = new Set(round?.notes?.filter((n) => n.priority).map((n) => target(n.anchor)?.id))
+  const priorities = round?.notes?.filter((n) => n.priority && n.anchor.path === item.path) ?? []
+  const ids = new Set(priorities.map((n) => target(n.anchor)?.id))
+  const whole = ids.has(undefined) || round?.priorityReferences?.includes(item.path)
   const selected = clips.filter((c) =>
-    detail ? c.detail.id === detail : round ? priority.has(c.detail.id) : true,
+    detail ? c.detail.id === detail : !round || whole || ids.has(c.detail.id),
   )
-  const lines = [join([item.path, item.kind, tags(row)])]
+  const lines = [join([item.path, item.kind, !round && tags(row)])]
+  if (detail) {
+    const d = selected[0]?.detail
+    if (d?.pagePath) lines.push(`Captured on ${d.pagePath}`)
+    if (d?.element) lines.push(`Element ${d.element}`)
+    if (d?.sample) lines.push(`Measured style ${JSON.stringify(d.sample)}`)
+  }
   if (!detail && !round && item.capture?.dark) {
     const themes = [item.capture.png ? "light" : "", item.capture.dark.png ? "dark" : ""].filter(
       Boolean,
@@ -94,7 +102,10 @@ const summary = (row: LibraryRow, detail?: string, round?: Round) => {
     )
   }
   lines.push(...selected.slice(0, 3).map((c) => clipText(c, !!detail)))
-  if (selected.length > 3) lines.push("More details via overview({path, offset})")
+  if (selected.length > 3)
+    lines.push(
+      `${selected.length - 3} more via overview(${JSON.stringify({ path: item.path, offset: round && !whole ? 0 : 3 })})`,
+    )
   return lines.join("\n  ")
 }
 const hint =
@@ -125,20 +136,42 @@ export function referenceSummary(project: Project, q: ReferenceQuery) {
   return lines.join("\n")
 }
 
+export function referenceIndex(project: Project) {
+  return library(project).map((row) => {
+    const { item, clips, feedback } = row
+    const title = item.capture?.facts?.title ?? item.capture?.dark?.facts?.title
+    return join([
+      item.path,
+      item.kind,
+      item.url,
+      title && concise(title, 80),
+      item.capture?.dark
+        ? `light ${item.capture.status} · dark ${item.capture.dark.status}`
+        : item.capture?.status,
+      feedback.some((f) => f.verdict === "like") && "liked",
+      clips.length ? `${clips.length} saved detail${clips.length === 1 ? "" : "s"}` : "",
+      tags(row),
+    ])
+  })
+}
+
 export function roundReferences(project: Project, round: Round) {
-  const priority = new Set(round.notes?.filter((n) => n.priority).map((n) => n.anchor.path))
-  return [
-    hint,
-    "Use overview({path}) for all measurements or overview({query}) to search.",
-    ...library(project).map((row) =>
-      priority.has(row.item.path)
-        ? summary(row, undefined, round)
-        : join([
-            row.item.path,
-            row.item.kind,
-            tags(row),
-            row.clips.length ? `${row.clips.length} saved details` : "",
-          ]),
-    ),
+  const priority = new Set(round.priorityReferences)
+  for (const n of round.notes ?? []) if (n.priority) priority.add(n.anchor.path)
+  const rows = new Map(library(project).map((row) => [row.item.path, row]))
+  const lines = [
+    "## References · paths frozen at dispatch, current evidence via overview with path",
   ]
+  if (round.collections?.length)
+    lines.push(`Priority collections · ${JSON.stringify(round.collections)}`)
+  if (round.liked) lines.push("Prioritize liked references at dispatch.")
+  for (const path of priority) {
+    const row = rows.get(path)
+    if (row || round.references.includes(path))
+      lines.push(`Priority · ${row ? summary(row, undefined, round) : `${path} · missing`}`)
+  }
+  for (const path of round.references) {
+    if (!priority.has(path)) lines.push(path)
+  }
+  return lines
 }

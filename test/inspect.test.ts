@@ -258,7 +258,7 @@ it("saves a recording before feedback and reopens it after server restart via Br
       return chrome
     })
     server = start()
-    await owner.goto(await base())
+    await owner.goto(await base(), { waitUntil: "domcontentloaded" })
     await owner.locator(".reference-entry").click()
     await owner.locator(".page-actions").getByText("Dark", { exact: true }).click()
     await owner.locator(".page-actions").getByText("Inspect live").click()
@@ -280,7 +280,7 @@ it("saves a recording before feedback and reopens it after server restart via Br
     await owner.goto("about:blank")
     await Effect.runPromise(Fiber.interrupt(server))
     server = start()
-    await owner.goto(await base())
+    await owner.goto(await base(), { waitUntil: "domcontentloaded" })
     await entry.click()
     const replay = owner.getByRole("button", { name: /Replay/ })
     await replay.click()
@@ -310,7 +310,7 @@ it("saves a recording before feedback and reopens it after server restart via Br
     )
     await owner.locator(".ref video[controls]").waitFor({ state: "attached" })
     const { results } = await mcpSession(root, [
-      { name: "overview", arguments: {} },
+      { name: "overview", arguments: { detail } },
       { name: "comments", arguments: {} },
       { name: "view", arguments: { path: ref, detail, motion: true } },
       { name: "view", arguments: { path: "references/import.webm" } },

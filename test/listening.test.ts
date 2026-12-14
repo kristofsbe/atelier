@@ -18,7 +18,7 @@ import { initProject } from "../src/project/init.ts"
 import { threadLink } from "../src/server/listening.ts"
 import { startServer } from "../src/server/main.ts"
 import { listenRoute } from "../src/shared/listen.ts"
-import { waitFor } from "./client.ts"
+import { instanceHeader, waitFor } from "./client.ts"
 
 it("only returns links to T3 threads", () => {
   for (const link of [
@@ -84,10 +84,15 @@ console.log(JSON.stringify({link:${JSON.stringify(link)}}))
       const info = path.join(root, "design/.atelier/server.json")
       expect(await waitFor(() => existsSync(info), 12000)).toBe(true)
       const base = `http://127.0.0.1:${JSON.parse(readFileSync(info, "utf8")).port}`
-      const submit = (body: unknown, origin = base, confirm = "listen") =>
+      const submit = async (body: unknown, origin = base, confirm = "listen") =>
         fetch(base + listenRoute, {
           method: "POST",
-          headers: { origin, "x-atelier-confirm": confirm, "content-type": "application/json" },
+          headers: {
+            ...(await instanceHeader(base)),
+            origin,
+            "x-atelier-confirm": confirm,
+            "content-type": "application/json",
+          },
           body: JSON.stringify(body),
         })
       const a = { scope: "clip", detail: ids[0], parts: [ids[0]] }

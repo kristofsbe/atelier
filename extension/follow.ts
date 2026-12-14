@@ -40,28 +40,32 @@ export function follow(id: string) {
   // Small decorative SVGs frequently ignore pointer events. Test geometry
   // near the pointer, without walking a whole document or reading attributes.
   function hit(el: Element, x: number, y: number) {
-    const inside = (node: Element) => {
-      const r = node.getBoundingClientRect()
-      return x >= r.left && x < r.right && y >= r.top && y < r.bottom
-    }
+    const inside = (r: DOMRect) => x >= r.left && x < r.right && y >= r.top && y < r.bottom
     const art = el.closest("svg")
     const roots = document.getElementsByTagName("svg")
-    for (let i = 0; i < Math.min(40, roots.length); i++) {
+    let best: SVGGElement | undefined
+    let area = Infinity
+    for (let i = 0; i < (art ? 1 : Math.min(40, roots.length)); i++) {
       const svg = art ?? roots[i]
-      if (!svg || !inside(svg)) continue
+      if (!svg || !inside(svg.getBoundingClientRect())) continue
       const groups = svg.getElementsByTagName("g")
       for (let j = 0; j < Math.min(48, groups.length); j++) {
         const g = groups[j]
+        if (!g) continue
+        const r = g.getBoundingClientRect()
+        const size = r.width * r.height
         if (
-          g &&
-          inside(g) &&
+          inside(r) &&
+          (size < area || (size === area && best?.contains(g))) &&
           !g.closest(`${sensitive},defs,clipPath,mask,symbol`) &&
           g.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-        )
-          return g
+        ) {
+          best = g
+          area = size
+        }
       }
-      break
     }
+    if (best) return best
     // A link or button often animates while its text is the event target.
     for (let node: Element | null = el, n = 0; node && n < 4; node = node.parentElement, n++) {
       if (node.getAnimations().length) return node

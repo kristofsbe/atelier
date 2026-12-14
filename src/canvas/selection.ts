@@ -7,10 +7,13 @@ import {
   type Detail,
   type ElementAnchor,
   Routes,
+  sameTarget,
   type Theme,
 } from "../shared/contract.ts"
+import { type ElementStatus, elementStatus } from "../shared/elementSnapshot.ts"
+import { canvasFetch } from "./instance.ts"
 import { log } from "./log.ts"
-import { composingAtom, openThreadAtom, registry, selectionAtom } from "./state.ts"
+import { composingAtom, openThreadAtom, projectAtom, registry, selectionAtom } from "./state.ts"
 
 const MAX_HTML_BYTES = 4096
 
@@ -92,15 +95,20 @@ export const boxOf = (el: Element): Box => {
   return { x: r.left + sx, y: r.top + sy, width: r.width, height: r.height }
 }
 
-/** Resolves a stored selector in a frame document; null if it no longer matches. */
-export const resolve = (doc: Document | null, selector: string): Element | null => {
-  if (!doc) return null
-  try {
-    return doc.querySelector(selector)
-  } catch {
-    return null
-  }
+/** A selector can still resolve after a different sibling takes its place. */
+export const resolve = (doc: Document | null, anchor: ElementAnchor) => {
+  const status = doc ? elementStatus(anchor, doc) : "missing"
+  return { status, el: status === "ok" ? doc?.querySelector(anchor.selector) : null }
 }
+
+export const warning = (status: ElementStatus, picked = false) =>
+  status === "ok"
+    ? ""
+    : status === "missing"
+      ? "Element missing"
+      : picked
+        ? "Changed since picked"
+        : "Element changed"
 
 const elementAnchor = (path: string, el: Element): ElementAnchor => ({
   kind: "element",
@@ -160,7 +168,7 @@ interface Current {
 let current: Current | null = null
 
 const post = (anchor: Anchor | null) => {
-  fetch(Routes.selection, {
+  canvasFetch(Routes.selection, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ selection: anchor }),
@@ -177,6 +185,7 @@ const set = (next: Current | null) => {
   registry.set(openThreadAtom, null)
   post(next?.anchor ?? null)
   if (next) {
+    window.dispatchEvent(new Event("atelier:gesture"))
     const a = next.anchor
     log("select", {
       kind: a.kind,
@@ -198,6 +207,11 @@ export const selectionParent = () => {
   const parent = current?.el?.parentElement
   return parent && parent.localName !== "body" && parent.localName !== "html" ? parent : null
 }
+
+/** Clicking a replacement should not show the old pick as applied to it. */
+export const selectedTarget = (saved: Anchor, selection: Anchor) =>
+  sameTarget(saved, selection) &&
+  (saved.kind === "item" || !current?.el || elementStatus(saved, current.el.ownerDocument) === "ok")
 
 export const selectParent = () => {
   const parent = selectionParent()
@@ -252,20 +266,31 @@ export const refresh = (path: string, container: HTMLElement, doc: Document | nu
   // Elements in a removed iframe can still be connected to its old document.
   // Refresh only the live selection. Saved comments keep their original snapshot.
   if (current.el?.ownerDocument !== doc || !current.el?.isConnected) {
-    const el = resolve(doc, previous.selector)
-    current.el = el
+    const { el: match, status } = resolve(doc, previous)
+    const project = registry.get(projectAtom)
+    const saved = (entry: { anchor: Anchor }) => sameTarget(entry.anchor, previous)
+    // Keep an unsaved draft live through copy edits. Never silently replace a
+    // saved pick or pin, or send a different element to the comments tool.
+    const liveDraft =
+      registry.get(composingAtom) &&
+      !project?.studio?.feedback.some(saved) &&
+      !project?.comments.some(saved)
+    const el =
+      match ?? (liveDraft && status === "changed" ? doc?.querySelector(previous.selector) : null)
+    if (!el && current.el) post(null)
+    current.el = el ?? null
     if (el) {
       const anchor = elementAnchor(path, el)
       const name = nameOf(el)
       current = { anchor, name, container, el }
       registry.set(selectionAtom, { anchor, name })
       post(anchor)
+    } else {
+      const name = `${current.name} (${warning(status)})`
+      registry.set(selectionAtom, { anchor: previous, name })
+      place(selectBox, container, previous.box, name)
+      return
     }
   }
-  place(
-    selectBox,
-    container,
-    current.el ? boxOf(current.el) : previous.box,
-    current.el ? current.name : `${current.name} (moved?)`,
-  )
+  place(selectBox, container, current.el ? boxOf(current.el) : previous.box, current.name)
 }

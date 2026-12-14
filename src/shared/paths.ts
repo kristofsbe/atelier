@@ -33,6 +33,8 @@ export const markdownUrl = (path: string, version: number) =>
 
 export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1)
 
+export const siteName = (host: string) => host.replace(/^www\./i, "")
+
 /** Present loose pages by site without changing file paths, round order or the project model. */
 export const referenceGroups = (groups: readonly ReferenceGroup[]) => {
   const folders = new Map<string, Reference[]>()
@@ -46,7 +48,7 @@ export const referenceGroups = (groups: readonly ReferenceGroup[]) => {
         items.push(item)
         folders.set(group.name, items)
       } else if (item.url && !item.capture?.original) {
-        const host = new URL(item.url).hostname
+        const host = siteName(new URL(item.url).hostname)
         const items = sites.get(host) ?? []
         items.push(item)
         sites.set(host, items)

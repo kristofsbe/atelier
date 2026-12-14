@@ -19,7 +19,7 @@ import { initProject } from "../src/project/init.ts"
 import { collectorOrigin } from "../src/server/extension.ts"
 import { startServer } from "../src/server/main.ts"
 import { type Project, Routes } from "../src/shared/contract.ts"
-import { mcpSession, waitFor } from "./client.ts"
+import { instanceHeader, mcpSession, waitFor } from "./client.ts"
 
 const project = async (
   root = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-extension-"))),
@@ -77,10 +77,15 @@ it("discovers only live projects, requires project approval and retires grants o
       },
       body: body ? new Uint8Array(body) : null,
     })
-  const consent = (approval: string, origin = a.base) =>
+  const consent = async (approval: string, origin = a.base) =>
     fetch(a.base + Routes.pairing, {
       method: "POST",
-      headers: { origin, "x-atelier-action": "approve", "x-atelier-approval": approval },
+      headers: {
+        ...(await instanceHeader(a.base)),
+        origin,
+        "x-atelier-action": "approve",
+        "x-atelier-approval": approval,
+      },
     })
   let c: Awaited<ReturnType<typeof project>> | undefined
   try {
@@ -105,6 +110,7 @@ it("discovers only live projects, requires project approval and retires grants o
     const { approval } = await connect()
     expect((await consent(approval, publicWeb)).status).toBe(403)
     expect((await consent(approval)).status).toBe(204)
+    expect((await a.get()).chromeConnected).toBe(true)
     expect((await consent(approval)).status).toBe(403)
     expect((await send(a.base, first, "status", publicWeb)).status).toBe(403)
     expect((await send(b.base, second, "status")).status).toBe(403)
@@ -141,6 +147,7 @@ it("discovers only live projects, requires project approval and retires grants o
     expect(await a.refs()).toHaveLength(1)
     expect(await b.refs()).toHaveLength(0)
     expect((await send(a.base, first, "disconnect")).status).toBe(200)
+    expect((await a.get()).chromeConnected).toBe(false)
     expect((await send(a.base, first, "status")).status).toBe(403)
     expect((await consent((await connect()).approval)).status).toBe(204)
     const events = readFileSync(path.join(a.root, "design/.atelier/log/events.ndjson"), "utf8")
@@ -185,10 +192,14 @@ it("keeps a legacy clip, corrected label and pending notes across restart withou
   writeFileSync(`${base}.json`, JSON.stringify(manifest))
   writeFileSync(`${base}.webm`, "original bytes")
   let p = await project(root)
-  const update = (route: string, data: object) =>
+  const update = async (route: string, data: object) =>
     fetch(p.base + route, {
       method: "POST",
-      headers: { origin: p.base, "content-type": "application/json" },
+      headers: {
+        ...(await instanceHeader(p.base)),
+        origin: p.base,
+        "content-type": "application/json",
+      },
       body: JSON.stringify(data),
     })
   const note = { text: "Preserve this one", startMs: 1500 }
@@ -322,7 +333,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
   async () => {
     const p = await project()
     const other = await project()
-    const dir = path.resolve("dist/extension")
+    const dir = path.resolve(process.env.ATELIER_TEST_DIST ?? "dist", "extension")
     const browser = await chromium.launchPersistentContext("", {
       channel: "chromium",
       viewport: { width: 1180, height: 840 },
@@ -696,7 +707,9 @@ it.skipIf(!existsSync(chromium.executablePath()))(
         detail: { id: key.detail },
       })
       await owner.getByRole("button", { name: /Replay/ }).click()
-      await owner.getByText("Copy T3 listening request").click()
+      await owner.getByRole("button", { name: "Generate annotations" }).click()
+      await owner.getByRole("button", { name: "Copy listening request" }).click()
+      await owner.getByText("Copied · paste in T3").waitFor()
       const prompt = await owner.evaluate<string>("navigator.clipboard.readText()")
       expect(prompt).toContain(`${key.detail}.webm`)
       expect(prompt).toContain("propose")
@@ -975,7 +988,11 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await tab.waitForTimeout(600)
       const revoked = await fetch(p.base + Routes.pairing, {
         method: "POST",
-        headers: { origin: p.base, "x-atelier-action": "revoke" },
+        headers: {
+          ...(await instanceHeader(p.base)),
+          origin: p.base,
+          "x-atelier-action": "revoke",
+        },
       })
       expect(revoked.status).toBe(204)
       await ui.click("[data-action=stop]")
@@ -994,7 +1011,11 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await expect.poll(ui.text).toContain("Connect")
       const round = await fetch(p.base + Routes.studio, {
         method: "POST",
-        headers: { origin: p.base, "content-type": "application/json" },
+        headers: {
+          ...(await instanceHeader(p.base)),
+          origin: p.base,
+          "content-type": "application/json",
+        },
         body: JSON.stringify({
           action: "round",
           kind: "mockups",

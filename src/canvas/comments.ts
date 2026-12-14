@@ -2,6 +2,7 @@
 // answers with the Thread and also broadcasts it in the next project event.
 import { Schema } from "effect"
 import { Routes, Thread } from "../shared/contract.ts"
+import { canvasFetch } from "./instance.ts"
 import { log } from "./log.ts"
 import * as Selection from "./selection.ts"
 import { toast } from "./state.ts"
@@ -9,7 +10,7 @@ import { toast } from "./state.ts"
 const decodeThread = Schema.decodeUnknownSync(Thread)
 
 const post = async (route: string, body: unknown): Promise<Thread> => {
-  const res = await fetch(route, {
+  const res = await canvasFetch(route, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),

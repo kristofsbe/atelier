@@ -10,11 +10,12 @@ import {
   useRef,
   useState,
 } from "react"
-import type { Anchor, Box, ElementAnchor, Theme, Thread } from "../shared/contract.ts"
+import type { Anchor, Theme, Thread } from "../shared/contract.ts"
+import type { ElementStatus } from "../shared/elementSnapshot.ts"
 import * as Camera from "./camera.ts"
 import * as Comments from "./comments.ts"
 import { RegionOutline } from "./Detail.tsx"
-import { selectItem } from "./selection.ts"
+import { boxOf, resolve, selectItem, warning } from "./selection.ts"
 import {
   composingAtom,
   openThreadAtom,
@@ -28,25 +29,21 @@ export interface OverlayProps {
   readonly theme?: Theme | undefined
   /** A saved link without an image has no page coordinates to pin against. */
   readonly card?: boolean
-  /** Frames: the element's current box, or null if its selector no longer resolves. */
-  readonly place?: (anchor: ElementAnchor) => Box | null
-  /** Bumps when the frame document changes, so element anchors resolve again. */
-  readonly tick?: number
+  readonly doc?: Document | null
 }
 
 interface Spot {
   readonly x: number
   readonly y: number
-  readonly moved: boolean
+  readonly status: ElementStatus
 }
 
-const spotOf = (anchor: Anchor, place: OverlayProps["place"]): Spot => {
+const spotOf = (anchor: Anchor, doc: OverlayProps["doc"]): Spot => {
   if (anchor.kind === "item")
-    return { x: anchor.point?.x ?? 0, y: anchor.point?.y ?? 0, moved: false }
-  const box = place?.(anchor)
-  return box
-    ? { x: box.x, y: box.y, moved: false }
-    : { x: anchor.box.x, y: anchor.box.y, moved: true }
+    return { x: anchor.point?.x ?? 0, y: anchor.point?.y ?? 0, status: "ok" }
+  const { status, el } = resolve(doc ?? null, anchor)
+  const { x, y } = el ? boxOf(el) : anchor.box
+  return { x, y, status }
 }
 
 /** A zero-size point in item px; its children keep their screen size. */
@@ -150,7 +147,7 @@ const Popover = ({ children }: { children: ReactNode }) => {
   )
 }
 
-const ThreadCard = ({ thread, moved }: { thread: Thread; moved: boolean }) => {
+const ThreadCard = ({ thread, status }: { thread: Thread; status: ElementStatus }) => {
   const setOpen = useAtomSet(openThreadAtom)
   const resolved = thread.status === "resolved"
   const toggle = () => {
@@ -163,7 +160,7 @@ const ThreadCard = ({ thread, moved }: { thread: Thread; moved: boolean }) => {
       <div className="pop-head">
         <span className="pop-title">
           #{thread.number}
-          {moved ? <span className="moved"> moved?</span> : null}
+          {status !== "ok" ? <span className="moved"> {warning(status)}</span> : null}
         </span>
         <button
           type="button"
@@ -215,7 +212,7 @@ const Composer = () => {
   )
 }
 
-export const Overlay = ({ path, place, theme, card }: OverlayProps) => {
+export const Overlay = ({ path, doc, theme, card }: OverlayProps) => {
   const project = useAtomValue(projectAtom)
   const selection = useAtomValue(selectionAtom)
   const composing = useAtomValue(composingAtom)
@@ -226,7 +223,7 @@ export const Overlay = ({ path, place, theme, card }: OverlayProps) => {
     (!theme || (anchor.kind === "item" && (anchor.theme ?? "light") === theme))
   const detached = (a: Anchor) =>
     card || (a.kind === "item" && (a.detail?.sample || a.detail?.pagePath))
-  const spot = (a: Anchor) => (detached(a) ? { x: 0, y: 0, moved: false } : spotOf(a, place))
+  const spot = (a: Anchor): Spot => (detached(a) ? { x: 0, y: 0, status: "ok" } : spotOf(a, doc))
   const threads = (project?.comments ?? []).filter(
     (t) => matches(t.anchor) && (t.status === "open" || showResolved),
   )
@@ -243,7 +240,7 @@ export const Overlay = ({ path, place, theme, card }: OverlayProps) => {
       {project?.studio?.feedback
         .filter((f) => matches(f.anchor) && !detached(f.anchor))
         .map((f) => {
-          const spot = spotOf(f.anchor, place)
+          const spot = spotOf(f.anchor, doc)
           return (
             <At
               key={
@@ -253,14 +250,20 @@ export const Overlay = ({ path, place, theme, card }: OverlayProps) => {
               }
               spot={spot}
             >
-              <div
-                className={
-                  f.picked ? "mark picked" : f.verdict === "like" ? "mark liked" : "mark rejected"
-                }
-                aria-hidden="true"
-              >
-                {f.picked ? "★" : f.verdict === "like" ? "+" : "−"}
-              </div>
+              {spot.status === "ok" ? (
+                <div
+                  className={
+                    f.picked ? "mark picked" : f.verdict === "like" ? "mark liked" : "mark rejected"
+                  }
+                  aria-hidden="true"
+                >
+                  {f.picked ? "★" : f.verdict === "like" ? "+" : "−"}
+                </div>
+              ) : (
+                <span className="pin-moved" style={{ top: 5, bottom: "auto" }}>
+                  {warning(spot.status, f.picked)}
+                </span>
+              )}
             </At>
           )
         })}
@@ -274,7 +277,7 @@ export const Overlay = ({ path, place, theme, card }: OverlayProps) => {
               type="button"
               className={thread.status === "resolved" ? "pin resolved" : "pin"}
               tabIndex={-1}
-              title={location.moved ? "moved?" : `#${thread.number}`}
+              title={warning(location.status) || `#${thread.number}`}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 const a = thread.anchor
@@ -285,8 +288,10 @@ export const Overlay = ({ path, place, theme, card }: OverlayProps) => {
             >
               {thread.number}
             </button>
-            {location.moved ? <span className="pin-moved">moved?</span> : null}
-            {isOpen ? <ThreadCard thread={thread} moved={location.moved} /> : null}
+            {location.status !== "ok" ? (
+              <span className="pin-moved">{warning(location.status)}</span>
+            ) : null}
+            {isOpen ? <ThreadCard thread={thread} status={location.status} /> : null}
           </At>
         )
       })}

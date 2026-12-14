@@ -11,23 +11,18 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { findProjectRoot } from "../project/discover.ts"
 import { templatesDir } from "../root.ts"
 import { runningServer } from "../server/main.ts"
-import { eventsFile, logDir, logLine } from "../server/SessionLog.ts"
+import { appendBridgeEvent } from "../server/SessionLog.ts"
+import { FilmRegion, Milliseconds, ProposalBatch, Routes, Theme } from "../shared/contract.ts"
 import {
-  FilmRegion,
-  Milliseconds,
-  ProposalBatch,
-  Routes,
-  Theme,
-  WorkAction,
-} from "../shared/contract.ts"
-import {
-  CommentStatusFilter,
+  CommentsQuery,
+  FrameMotion,
   GuideTopic,
   ReferenceQuery,
   type ToolCall,
   ToolFailure,
   type ToolMeta,
   ToolResult,
+  WorkQuery,
 } from "./protocol.ts"
 
 export class AtelierError extends Schema.TaggedError<AtelierError>()("AtelierError", {
@@ -41,7 +36,7 @@ const project = Schema.optional(Schema.String).annotate({
 
 export const GuideTool = Tool.make("guide", {
   description:
-    "Call this first, before designing. How to design in Atelier: where your frame goes, what to write, the design system rules, and how to check your work. topic: start (default) or design-system.",
+    "Call this first for the design workflow. Topics include start (default), design-system and recordings.",
   parameters: Schema.Struct({ topic: Schema.optional(GuideTopic), project }),
   success: Schema.String,
   failure: AtelierError,
@@ -50,7 +45,7 @@ export const GuideTool = Tool.make("guide", {
 
 export const OverviewTool = Tool.make("overview", {
   description:
-    "The Atelier project at a glance: brief, rounds, queue, choices, boards and frames (agent, size, title, last change, 'uses vh?'), references, design system files and any Tailwind compile error. Supply any filter to return compact reference summaries instead.",
+    "Project index with brief, rounds, claimants, choices, boards, system files, CSS errors and references. Use offset to continue. Supply a filter or empty query for reference evidence.",
   parameters: Schema.Struct({ project, ...ReferenceQuery.fields }),
   success: Schema.String,
   failure: AtelierError,
@@ -61,6 +56,7 @@ export const ViewTool = Tool.make("view", {
   description:
     "A PNG of a frame, system page or reference, rendered like the canvas shows it (path relative to design/, e.g. boards/01-home/opus.html). GIFs and videos show up to four frames in reading order. Use selector (e.g. [data-name=hero]) to see one section at readable size.",
   parameters: Schema.Struct({
+    ...FrameMotion.fields,
     path: Schema.String.annotate({
       description: "Path relative to design/, e.g. boards/01-home/opus.html",
     }),
@@ -103,14 +99,8 @@ export const ViewTool = Tool.make("view", {
 
 export const CommentsTool = Tool.make("comments", {
   description:
-    "Check for new feedback before finishing. Returns the owner's current selection on the canvas first (path, selector, data-name, outerHTML and a cropped PNG), then the comment threads (id, anchor, the element's HTML when commented, messages). status: open (default), resolved or all. path: only threads on that file.",
-  parameters: Schema.Struct({
-    status: Schema.optional(CommentStatusFilter),
-    path: Schema.optional(Schema.String).annotate({
-      description: "Only threads on this path (relative to design/)",
-    }),
-    project,
-  }),
+    "List feedback with the current selection on the first page. Filter by path and status (open by default, resolved or all). Use id for a full thread, offset to continue.",
+  parameters: Schema.Struct({ ...CommentsQuery.fields, project }),
   success: Schema.Struct({ text: Schema.String, png: Schema.optional(Schema.Uint8Array) }),
   failure: AtelierError,
   dependencies: [McpSchema.McpRequestContext],
@@ -133,8 +123,8 @@ export const ReplyTool = Tool.make("reply", {
 
 export const WorkTool = Tool.make("work", {
   description:
-    "Claim a queued Atelier assignment before writing. Supply action claim, round number, unique agent label and optional job ID. Returns the brief, exact outputs and history. After verifying with view, use action finish with the same round, job and agent.",
-  parameters: Schema.Struct({ ...WorkAction.fields, project }),
+    "Claim a job with action claim, round, unique agent label and optional job ID. Retry with the identical job and label if interrupted. Use read with the same arguments for more pages or pick snapshots without claiming. Verify with view before finish.",
+  parameters: Schema.Struct({ ...WorkQuery.fields, project }),
   success: Schema.String,
   failure: AtelierError,
   dependencies: [McpSchema.McpRequestContext],
@@ -158,22 +148,6 @@ export const AtelierTools = Toolkit.make(
   ReplyTool,
 )
 
-/** When no server answers, the bridge writes the failure to the session log itself (if it found the project). */
-const logDirect = (
-  fs: FileSystem.FileSystem,
-  root: string,
-  type: string,
-  data: Record<string, unknown>,
-) =>
-  fs.makeDirectory(logDir(root), { recursive: true }).pipe(
-    Effect.andThen(
-      fs.writeFile(eventsFile(root), new TextEncoder().encode(logLine("bridge", type, data)), {
-        flag: "a",
-      }),
-    ),
-    Effect.ignore,
-  )
-
 const forward = Effect.fn("forward")(function* (
   projectParam: string | undefined,
   call: ToolCall,
@@ -188,7 +162,7 @@ const forward = Effect.fn("forward")(function* (
   }
   const server = yield* runningServer(root.value)
   if (Option.isNone(server)) {
-    yield* logDirect(yield* FileSystem.FileSystem, root.value, "tool.notRunning", {
+    yield* appendBridgeEvent(root.value, "tool.notRunning", {
       tool: call.tool,
       meta,
     })
@@ -268,38 +242,10 @@ const Handlers = AtelierTools.toLayer(
         ),
       overview: ({ project, ...filters }) =>
         run(project, { tool: "overview", ...filters }).pipe(Effect.map((r) => r.text)),
-      view: ({
-        path: p,
-        selector,
-        full,
-        theme,
-        detail,
-        motion,
-        startMs,
-        endMs,
-        targetId,
-        region,
-        project,
-      }) =>
-        run(project, {
-          tool: "view",
-          path: p,
-          ...(detail === undefined ? {} : { detail }),
-          startMs,
-          endMs,
-          targetId,
-          region,
-          ...(motion === undefined ? {} : { motion }),
-          ...(theme === undefined ? {} : { theme }),
-          ...(selector === undefined ? {} : { selector }),
-          ...(full === undefined ? {} : { full }),
-        }).pipe(Effect.map(withImage)),
-      comments: ({ status, path: p, project }) =>
-        run(project, {
-          tool: "comments",
-          ...(status === undefined ? {} : { status }),
-          ...(p === undefined ? {} : { path: p }),
-        }).pipe(Effect.map(withImage)),
+      view: ({ project, ...input }) =>
+        run(project, { tool: "view", ...input }).pipe(Effect.map(withImage)),
+      comments: ({ project, ...input }) =>
+        run(project, { tool: "comments", ...input }).pipe(Effect.map(withImage)),
       reply: ({ agent, id, text, resolve, project }) =>
         run(project, {
           tool: "reply",

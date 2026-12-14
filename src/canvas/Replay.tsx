@@ -503,8 +503,9 @@ export const Replay = ({
               </option>
             ))}
           </select>
-          {open && narrated && clip && (
+          {open && narrated && clip && project && (
             <GenerateNotes
+              root={project.root}
               session={session}
               key={`generate-${id}`}
               clip={clip}
@@ -541,11 +542,7 @@ export const Replay = ({
         {trace.focus?.length ? (
           <section className="page-markers" aria-label="Tab changes">
             {trace.focus?.map((e) => (
-              <button
-                type="button"
-                key={`${e.ms}-${e.away}`}
-                onClick={() => show({ startMs: e.ms })}
-              >
+              <button type="button" key={`${e.ms}-${e.away}`} onClick={() => seek(e.ms)}>
                 {e.away ? "Away" : "Returned"} · {timecode(e.ms)}
               </button>
             ))}
@@ -554,7 +551,7 @@ export const Replay = ({
         {trace.marks?.length ? (
           <section className="page-markers" aria-label="Owner marks">
             {trace.marks.map((t) => (
-              <button type="button" key={t} onClick={() => show({ startMs: t })}>
+              <button type="button" key={t} onClick={() => seek(t)}>
                 Mark · {timecode(t)}
               </button>
             ))}
@@ -685,20 +682,9 @@ export const Replay = ({
           {start !== undefined && end === undefined ? " · Scrub forward and mark the end" : ""}
         </small>
         {error ? <p>{error}</p> : null}
-        {open && (
-          <MotionStudy
-            key={`motion-${id}`}
-            detail={detail}
-            moment={moment}
-            ms={ms}
-            video={video}
-            seek={seek}
-          />
-        )}
-        {clip && project ? (
+        {clip ? (
           <RecordingNotes
             key={`notes-${clip.detail.id}`}
-            root={project.root}
             clip={clip}
             show={show}
             moment={moment}
@@ -714,54 +700,67 @@ export const Replay = ({
             </button>
           ) : null
         })}
-        {open && <GraphicsInfo key={`graphics-${id}`} trace={trace} ms={ms} />}
-        {activity.length ? (
-          <details className="activity">
-            <summary>
-              Sampled page JavaScript · {end === undefined ? "current moment" : "marked range"}
-            </summary>
-            <pre>{activity.join("\n")}</pre>
-          </details>
-        ) : null}
-        {active ? (
-          <details open>
-            <summary>
-              {active.name} · #{active.id}
-              {active.nodeId ? ` · source node ${active.nodeId}` : ""}
-            </summary>
-            {sample?.css.backingSize ? (
+        <details className="technical-evidence">
+          <summary>Technical evidence</summary>
+          {open && (
+            <MotionStudy
+              key={`motion-${id}`}
+              detail={detail}
+              moment={moment}
+              ms={ms}
+              video={video}
+              seek={seek}
+            />
+          )}
+          {open && <GraphicsInfo key={`graphics-${id}`} trace={trace} ms={ms} />}
+          {activity.length ? (
+            <details className="activity">
+              <summary>
+                Sampled page JavaScript · {end === undefined ? "current moment" : "marked range"}
+              </summary>
+              <pre>{activity.join("\n")}</pre>
+            </details>
+          ) : null}
+          {active ? (
+            <details open>
+              <summary>
+                {active.name} · #{active.id}
+                {active.nodeId ? ` · source node ${active.nodeId}` : ""}
+              </summary>
+              {sample?.css.backingSize ? (
+                <p>
+                  Canvas surface. These measurements describe the visible layer. Graphics evidence,
+                  when available, is listed separately.
+                </p>
+              ) : null}
+              {sample && box ? (
+                <pre>
+                  {[
+                    `At ${ms} ms · page x ${box.x}, y ${box.y} · ${box.width}×${box.height}`,
+                    ...Object.entries(sample.css).map(([k, v]) => `${k}: ${v}`),
+                    ...sample.svg.map((s) => `${s.node} ${s.transform} ${s.d}`),
+                  ].join("\n")}
+                </pre>
+              ) : (
+                <p>Outside the recorded view at this time.</p>
+              )}
+            </details>
+          ) : null}
+          {trace.limited ? <small>Visual tracking was sampled or truncated.</small> : null}
+          {detail.motion?.history ? (
+            <details>
+              <summary>
+                Private HTML and CSS history
+                {detail.motion.history === "partial" ? " · incomplete" : ""}
+              </summary>
+              <code>design/{sourcePath(detail)}</code>
               <p>
-                Canvas surface. These measurements describe the visible layer. Graphics evidence,
-                when available, is listed separately.
+                Open this local file as text. Node IDs link the changes to the recording. Some
+                content is redacted.
               </p>
-            ) : null}
-            {sample && box ? (
-              <pre>
-                {[
-                  `At ${ms} ms · page x ${box.x}, y ${box.y} · ${box.width}×${box.height}`,
-                  ...Object.entries(sample.css).map(([k, v]) => `${k}: ${v}`),
-                  ...sample.svg.map((s) => `${s.node} ${s.transform} ${s.d}`),
-                ].join("\n")}
-              </pre>
-            ) : (
-              <p>Outside the recorded view at this time.</p>
-            )}
-          </details>
-        ) : null}
-        {trace.limited ? <small>Visual tracking was sampled or truncated.</small> : null}
-        {detail.motion?.history ? (
-          <details>
-            <summary>
-              Private HTML and CSS history
-              {detail.motion.history === "partial" ? " · incomplete" : ""}
-            </summary>
-            <code>design/{sourcePath(detail)}</code>
-            <p>
-              Open this local file as text. Node IDs link the changes to the recording. Some content
-              is redacted.
-            </p>
-          </details>
-        ) : null}
+            </details>
+          ) : null}
+        </details>
       </dialog>
     </>
   )

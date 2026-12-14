@@ -511,6 +511,7 @@ export const Assignment = Schema.Struct({
   direction: Schema.String,
   outputs: Schema.Array(Schema.String),
   agent: Schema.NullOr(Schema.String),
+  claimedAt: Schema.optional(Schema.Number),
   finished: Schema.NullOr(Schema.Number),
 })
 export type Assignment = typeof Assignment.Type
@@ -521,6 +522,7 @@ export const RoundNote = Schema.Struct({
   anchor: Anchor,
   text: Schema.String,
   priority: Schema.Boolean,
+  status: Schema.optional(Schema.Literals(["open", "resolved"])),
 })
 export type RoundNote = typeof RoundNote.Type
 const RoundKind = Schema.Literals(["mockups", "system"])
@@ -532,6 +534,9 @@ export const Round = Schema.Struct({
   brief: Schema.String,
   focus: Schema.String,
   references: Schema.Array(Schema.String),
+  priorityReferences: Schema.optional(Schema.Array(Schema.String)),
+  collections: Schema.optional(Schema.Array(Schema.String)),
+  liked: Schema.optional(Schema.Boolean),
   notes: Schema.optional(Schema.Array(RoundNote)),
   broad: Schema.optional(Schema.Boolean),
   feedback: Schema.Array(Feedback),
@@ -558,10 +563,24 @@ export const StudioAction = Schema.Union([
     focus: Schema.String,
     directions: Schema.Array(Schema.String),
     noteIds: Schema.optional(Schema.Array(Schema.String)),
+    excludeNoteIds: Schema.optional(Schema.Array(Schema.String)),
+    collections: Schema.optional(Schema.Array(Schema.String)),
+    liked: Schema.optional(Schema.Boolean),
     broad: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ action: Schema.tag("feedback"), feedback: Feedback }),
-  Schema.Struct({ action: Schema.tag("release"), job: Schema.String, agent: Schema.String }),
+  Schema.Struct({
+    action: Schema.tag("release"),
+    job: Schema.String,
+    agent: Schema.String,
+    claimedAt: Schema.optional(Schema.Number),
+  }),
+  Schema.Struct({
+    action: Schema.tag("reopen"),
+    job: Schema.String,
+    agent: Schema.String,
+    finished: Schema.Number,
+  }),
 ])
 export type StudioAction = typeof StudioAction.Type
 
@@ -574,6 +593,7 @@ export const WorkAction = Schema.Struct({
 export type WorkAction = typeof WorkAction.Type
 
 export const Project = Schema.Struct({
+  chromeConnected: Schema.optional(Schema.Boolean),
   name: Schema.String,
   /** Absolute, realpath'd project folder (the folder that contains design/). */
   root: Schema.String,
@@ -588,6 +608,7 @@ export const Project = Schema.Struct({
   styles: Styles,
   /** All comment threads (open and resolved). */
   comments: Schema.Array(Thread),
+  commentsError: Schema.optional(Schema.String),
 })
 export type Project = typeof Project.Type
 

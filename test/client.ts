@@ -114,3 +114,13 @@ export const press = async (live: Page, name: string) => {
   const { model } = await cdp.send("DOM.getBoxModel", { backendNodeId: id })
   await live.mouse.click((model.content[0] ?? 0) + 2, (model.content[1] ?? 0) + 2)
 }
+
+// Each test request impersonates a newly opened canvas unless it explicitly
+// keeps the original headers to exercise stale-tab protection.
+export const instanceHeader = async (base: string) => {
+  const res = await fetch(`${base}/_atelier/api/project`)
+  const id = res.headers.get("x-atelier-instance")
+  await res.body?.cancel()
+  if (!id) throw Error("No running canvas instance")
+  return { "x-atelier-instance": id }
+}

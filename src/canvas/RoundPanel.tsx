@@ -1,31 +1,28 @@
 import { useEffect, useState } from "react"
-import type { Project, Round, Studio } from "../shared/contract.ts"
+import type { Assignment, Project, Round, Studio } from "../shared/contract.ts"
 import {
   anchorTheme,
   directions,
   frames,
+  implementationHandoff,
   motionDirections,
   ownerNotes,
   previews,
+  referencePriorities,
   refinements,
   roundTitle,
   targets,
 } from "../shared/rounds.ts"
 import { MotionControls } from "./MotionControls.tsx"
 import { NoteLink, Picks } from "./Notes.tsx"
+import type { PlanDraft } from "./roundDrafts.ts"
 import { toast } from "./state.ts"
 import { dispatch, flipFrame, focusPaths, save, visit } from "./studio.ts"
 
-export interface PlanDraft {
-  focus?: string
-  count?: number
-  motion?: boolean
-  studies?: string[]
-  broad?: boolean
-  explore?: string[]
-  refine?: string[]
-  noteIds?: string[]
-}
+import "./rounds.css"
+
+const toggled = (items: readonly string[], id: string) =>
+  items.includes(id) ? items.filter((item) => item !== id) : [...items, id]
 
 export const Plan = ({
   project,
@@ -54,6 +51,9 @@ export const Plan = ({
       ? (draft.explore ?? directions)
       : (draft.refine ?? refinements)
   const { focus = "", count = broad || motion ? 2 : 1, noteIds = [] } = draft
+  const { collections = [], liked = false, excludeNoteIds = [] } = draft
+  const refs = referencePriorities(project.references, studio, collections, liked)
+  const unavailable = collections.filter((c) => !refs.available.includes(c))
   const notes = ownerNotes(project.comments).reverse()
   const selected = notes.filter((n) => noteIds.includes(n.id))
   const available = notes.filter((n) => !noteIds.includes(n.id))
@@ -68,6 +68,9 @@ export const Plan = ({
       focus,
       directions: ideas.slice(0, count),
       noteIds,
+      excludeNoteIds,
+      collections,
+      liked,
       broad,
     })
     setBusy(false)
@@ -103,7 +106,51 @@ export const Plan = ({
           ) : null}
         </>
       ) : null}
-      <Picks feedback={studio.feedback} notes={notes} project={project} />
+      {refs.paths.length || collections.length || liked ? (
+        <details className="reference-priorities">
+          <summary>Priority references · {refs.priorityReferences.length}</summary>
+          <small>Highlight matches from any selection. All references remain available.</small>
+          <label className="line">
+            <input
+              type="checkbox"
+              checked={liked}
+              onChange={() => update({ ...draft, liked: !liked })}
+            />
+            Liked references
+          </label>
+          {[...refs.available, ...unavailable].map((c) => (
+            <label key={c} className="line">
+              <input
+                type="checkbox"
+                checked={collections.includes(c)}
+                onChange={() => update({ ...draft, collections: toggled(collections, c) })}
+              />
+              {c}
+              {unavailable.includes(c) ? " · Unavailable" : ""}
+            </label>
+          ))}
+          {refs.priorityReferences.map((path) => (
+            <button type="button" className="path" key={path} onClick={() => focusPaths([path])}>
+              {path}
+            </button>
+          ))}
+        </details>
+      ) : null}
+      {unavailable.length ? <p>Uncheck unavailable collections before queuing.</p> : null}
+      <Picks
+        feedback={studio.feedback}
+        notes={notes}
+        project={project}
+        plan={{
+          excluded: excludeNoteIds,
+          toggle: (id) =>
+            update({
+              ...draft,
+              excludeNoteIds: toggled(excludeNoteIds, id),
+              noteIds: noteIds.filter((n) => n !== id),
+            }),
+        }}
+      />
       {notes.length || noteIds.length ? (
         <section className="priorities">
           {noteIds.length ? <h3>Priority notes · {noteIds.length}</h3> : null}
@@ -136,7 +183,13 @@ export const Plan = ({
                     type="button"
                     className="soft"
                     aria-label={`Use note #${n.number} in round`}
-                    onClick={() => update({ ...draft, noteIds: [...noteIds, n.id] })}
+                    onClick={() =>
+                      update({
+                        ...draft,
+                        noteIds: [...noteIds, n.id],
+                        excludeNoteIds: excludeNoteIds.filter((id) => id !== n.id),
+                      })
+                    }
                   >
                     Use
                   </button>
@@ -227,7 +280,12 @@ export const Plan = ({
         <button
           className="primary full"
           type="button"
-          disabled={busy || selected.length !== noteIds.length || (system && !picks.length)}
+          disabled={
+            busy ||
+            unavailable.length > 0 ||
+            selected.length !== noteIds.length ||
+            (system && !picks.length)
+          }
           onClick={() => void create()}
         >
           {system ? "Queue system" : "Queue round"}
@@ -286,10 +344,58 @@ const Flip = ({ project, round }: { project: Project; round: Round }) => {
   )
 }
 
+const ReturnToQueue = ({ job }: { job: Assignment }) => {
+  const [confirm, setConfirm] = useState(false)
+  const { agent, finished, claimedAt } = job
+  if (!agent) return null
+  if (!confirm)
+    return (
+      <button type="button" className="soft" onClick={() => setConfirm(true)}>
+        {finished !== null ? "Reopen job" : "Release claim"}
+      </button>
+    )
+  return (
+    <div className="return-job">
+      <p>
+        Stop the worker in T3 first. Return {job.id} to the queue? Existing files stay in place and
+        the next worker can edit them.
+      </p>
+      <div className="line">
+        <button type="button" className="soft" onClick={() => setConfirm(false)}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            setConfirm(false)
+            void save(
+              finished !== null
+                ? { action: "reopen", job: job.id, agent, finished }
+                : { action: "release", job: job.id, agent, claimedAt },
+            )
+          }}
+        >
+          {finished !== null ? "Reopen" : "Release"}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+const time = (ms: number) =>
+  new Date(ms).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+  })
+
 export const Jobs = ({ project, round }: { project: Project; round: Round }) => {
   const [fallback, setFallback] = useState("")
-  const copy = async (id?: string) => {
-    const text = dispatch(project.root, round, id)
+  const copy = async (text: string) => {
+    setFallback("")
     try {
       await navigator.clipboard.writeText(text)
       toast("Copied. Paste into T3 in this project.")
@@ -299,6 +405,7 @@ export const Jobs = ({ project, round }: { project: Project; round: Round }) => 
   }
   const available = round.jobs.filter((j) => !j.agent).length
   const files = targets(project).map((f) => f.path)
+  const saves = new Map(targets(project).map((f) => [f.path, f.changedAt]))
   const rules = previews(round).find((path) => path.endsWith("/DESIGN.md"))
   const notes = round.notes?.toReversed() ?? []
   return (
@@ -324,6 +431,15 @@ export const Jobs = ({ project, round }: { project: Project; round: Round }) => 
         />
       ) : null}
       <Flip project={project} round={round} />
+      {round.kind === "system" && round.jobs.every((j) => j.finished !== null) ? (
+        <button
+          type="button"
+          className="primary full"
+          onClick={() => void copy(implementationHandoff(project.root, round))}
+        >
+          Copy implementation handoff
+        </button>
+      ) : null}
       {rules && files.includes(rules) ? (
         <button type="button" className="path" onClick={() => focusPaths([rules])}>
           ↗ How picks shaped this system · DESIGN.md
@@ -340,11 +456,29 @@ export const Jobs = ({ project, round }: { project: Project; round: Round }) => 
           .map((n) => (
             <NoteLink project={project} key={n.id} note={n} />
           ))}
-        {round.references.map((p) => (
-          <button className="path" type="button" key={p} onClick={() => focusPaths([p])}>
-            {p}
-          </button>
-        ))}
+        {round.priorityReferences ? (
+          <>
+            <h3>Priority references · {round.priorityReferences.length}</h3>
+            <small>
+              {[...(round.collections ?? []), ...(round.liked ? ["Liked references"] : [])].join(
+                " · ",
+              )}
+            </small>
+            {round.priorityReferences.map((p) => (
+              <button className="path" type="button" key={p} onClick={() => focusPaths([p])}>
+                {p}
+              </button>
+            ))}
+            <h3>Other references</h3>
+          </>
+        ) : null}
+        {round.references
+          .filter((p) => !round.priorityReferences?.includes(p))
+          .map((p) => (
+            <button className="path" type="button" key={p} onClick={() => focusPaths([p])}>
+              {p}
+            </button>
+          ))}
         {round.feedback
           .filter((f) => !f.picked)
           .map((f) => (
@@ -366,7 +500,11 @@ export const Jobs = ({ project, round }: { project: Project; round: Round }) => 
             Paste into a thread in this project with Atelier MCP enabled. Only queued jobs are
             included.
           </p>
-          <button className="primary full" type="button" onClick={() => void copy()}>
+          <button
+            className="primary full"
+            type="button"
+            onClick={() => void copy(dispatch(project.root, round))}
+          >
             {available > 1 ? "Copy coordinator instruction" : "Copy agent instruction"}
           </button>
           <details className="setup">
@@ -380,67 +518,66 @@ export const Jobs = ({ project, round }: { project: Project; round: Round }) => 
               To choose providers yourself, paste each job into a separate thread in this checkout.
             </p>
           </details>
-          {fallback ? (
-            <textarea
-              aria-label="Instruction"
-              value={fallback}
-              readOnly
-              onFocus={(e) => e.target.select()}
-            />
-          ) : null}
         </div>
       ) : null}
+      {fallback ? (
+        <textarea
+          aria-label="Instruction"
+          value={fallback}
+          readOnly
+          onFocus={(e) => e.target.select()}
+        />
+      ) : null}
       <h3>Assignments · {round.jobs.length}</h3>
-      {round.jobs.map((j) => (
-        <div className="job" key={j.id}>
-          <div className="line spread">
-            <b>
-              {j.id} {j.agent ? `· ${j.agent}` : ""}
-            </b>
-            <span className={j.finished ? "status done" : "status"}>
-              {j.finished ? "Finished" : j.agent ? "Claimed" : "Queued"}
-            </span>
-          </div>
-          <p>{j.direction}</p>
-          {j.outputs.map((p) =>
-            p.endsWith(".css") ? (
-              <small key={p}>{p}</small>
-            ) : (
+      {round.jobs.map((j) => {
+        const lastSave = Math.max(0, ...j.outputs.map((p) => saves.get(p) ?? 0))
+        return (
+          <div className="job" key={j.id}>
+            <div className="line spread">
+              <b>
+                {j.id} {j.agent ? `· ${j.agent}` : ""}
+              </b>
+              <span className={j.finished ? "status done" : "status"}>
+                {j.finished ? "Finished" : j.agent ? "Claimed" : "Queued"}
+              </span>
+            </div>
+            {j.claimedAt ? <small>Claimed · {time(j.claimedAt)}</small> : null}
+            {lastSave ? (
+              <small>Last save · {time(lastSave)}</small>
+            ) : j.agent ? (
+              <small>No files saved yet</small>
+            ) : null}
+            <p>{j.direction}</p>
+            {j.outputs.map((p) =>
+              p.endsWith(".css") ? (
+                <small key={p}>{p}</small>
+              ) : (
+                <button
+                  type="button"
+                  className="path"
+                  key={p}
+                  disabled={!files.includes(p)}
+                  onClick={() => focusPaths([p])}
+                >
+                  {files.includes(p) ? "↗ " : ""}
+                  {p}
+                </button>
+              ),
+            )}
+            {!j.agent ? (
               <button
                 type="button"
-                className="path"
-                key={p}
-                disabled={!files.includes(p)}
-                onClick={() => focusPaths([p])}
+                className="soft"
+                onClick={() => void copy(dispatch(project.root, round, j.id))}
               >
-                {files.includes(p) ? "↗ " : ""}
-                {p}
+                Copy job {j.id}
               </button>
-            ),
-          )}
-          {!j.agent ? (
-            <button type="button" className="soft" onClick={() => void copy(j.id)}>
-              Copy job {j.id}
-            </button>
-          ) : !j.finished ? (
-            <button
-              type="button"
-              className="soft"
-              onClick={() => {
-                if (
-                  j.agent &&
-                  window.confirm(
-                    "Stop the worker in T3 first. Return this job to the queue? Existing files will stay in place.",
-                  )
-                )
-                  void save({ action: "release", job: j.id, agent: j.agent })
-              }}
-            >
-              Release claim
-            </button>
-          ) : null}
-        </div>
-      ))}
+            ) : (
+              <ReturnToQueue key={JSON.stringify([j.agent, j.claimedAt, j.finished])} job={j} />
+            )}
+          </div>
+        )
+      })}
     </>
   )
 }

@@ -12,6 +12,7 @@ import {
   ServerEvent,
   type Theme,
 } from "../shared/contract.ts"
+import { instance, staleCanvas } from "./instance.ts"
 import { log } from "./log.ts"
 
 /** The app's atom registry. Plain TS (input, selection) reads and writes atoms through it. */
@@ -36,6 +37,11 @@ const projectEvents = Stream.callback<Project>((queue) =>
         log("sse.disconnect", { readyState: source.readyState }),
       )
       source.addEventListener("project", (message) => {
+        if (!message.lastEventId || message.lastEventId !== instance()) {
+          source.close()
+          staleCanvas()
+          return
+        }
         const event = decodeEvent(message.data)
         lastProjectAt = Date.now()
         if (Option.isSome(event)) Queue.offerUnsafe(queue, event.value.project)

@@ -11,6 +11,7 @@ import {
 } from "../shared/contract.ts"
 import { motionStats } from "../shared/motionStudy.ts"
 import { timecode } from "../shared/timeline.ts"
+import { canvasFetch } from "./instance.ts"
 import { MotionPreview } from "./MotionPreview.tsx"
 import { projectAtom } from "./state.ts"
 import { studyVideo } from "./studyVideo.ts"
@@ -190,7 +191,7 @@ export function MotionStudy({ detail, moment, ms, video, seek }: Props) {
         study,
         remove: !!current,
       }
-      const response = await fetch(Routes.recording, {
+      const response = await canvasFetch(Routes.recording, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(action),

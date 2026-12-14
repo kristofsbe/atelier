@@ -8,7 +8,7 @@ import * as Input from "./input.ts"
 import { allShown, setStylesVersion } from "./liveFrame.ts"
 import { log } from "./log.ts"
 import { References } from "./References.tsx"
-import { SystemZone } from "./SystemZone.tsx"
+import { hasEdition, SystemZone } from "./SystemZone.tsx"
 import * as Selection from "./selection.ts"
 import {
   addedLinkAtom,
@@ -138,6 +138,7 @@ export const Canvas = ({ project }: { project: Project }) => {
                 ) : null
               })}
             <SystemZone
+              starter={hasEdition(project)}
               system={project.system.filter((f) => f.board === "system")}
               designMd={project.designMd}
             />

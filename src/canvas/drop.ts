@@ -1,8 +1,10 @@
 // Dropping files and links into references/. Plain TS: listeners on the canvas and (forwarded)
 // on every frame document. Bare domains use HTTPS.
 import { Schema } from "effect"
+import { sensitiveLink } from "../shared/browser.ts"
 import { DropResult, Routes } from "../shared/contract.ts"
 import { websiteAddress } from "../shared/paths.ts"
+import { canvasFetch } from "./instance.ts"
 import { log } from "./log.ts"
 import { addedLinkAtom, registry, toast } from "./state.ts"
 
@@ -37,14 +39,14 @@ const readResult = async (res: Response) => {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 const sendFile = (file: File) =>
-  fetch(Routes.dropFile, {
+  canvasFetch(Routes.dropFile, {
     method: "POST",
     headers: { "x-file-name": encodeURIComponent(file.name) },
     body: file,
   }).then(readResult)
 
 const sendLink = (url: string) =>
-  fetch(Routes.dropLink, {
+  canvasFetch(Routes.dropLink, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url }),
@@ -86,11 +88,12 @@ const nativeText = (event: Event, dt: DataTransfer | null) =>
   !!event.target.closest("textarea,input,[contenteditable]")
 
 export const addLink = async (text: string, target: string) => {
-  const url = websiteAddress(text)?.href
-  if (!url) {
-    toast("Enter a public domain or HTTPS address without credentials.")
+  const address = websiteAddress(text)
+  if (!address || sensitiveLink(address)) {
+    toast("Use a public link without passwords, access tokens or sign-in codes.")
     return false
   }
+  const url = address.href
   const r = await settle(sendLink(url))
   if (r.ok) registry.set(addedLinkAtom, r.value.path)
   else toast(`Drop failed: ${r.error}`)

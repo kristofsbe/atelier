@@ -2,10 +2,11 @@
 // bearer token for the tool API, script-blocking CSP on design content.
 import { timingSafeEqual } from "node:crypto"
 
-export const CSP = "script-src 'none'; object-src 'none'; base-uri 'none'"
+export const CSP = "script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 export const designHeaders = {
   "content-security-policy": CSP,
   "x-content-type-options": "nosniff",
+  "cross-origin-resource-policy": "same-origin",
   "cache-control": "no-store",
 } as const
 

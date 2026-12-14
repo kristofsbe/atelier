@@ -60,11 +60,13 @@ export const useLiveFrame = (props: LiveFrameProps) => {
         latest.current.onMeasured?.(m)
         changed()
       },
-      onSwapped: () => latest.current.onSwapped?.(),
-      onLoaded: (info) => {
-        latest.current.onLoaded?.(info)
+      onSwapped: () => {
+        latest.current.onSwapped?.()
+        // Rebind as soon as the buffer replaces the old frame. The viewport
+        // height check can finish several frames later.
         changed()
       },
+      onLoaded: (info) => latest.current.onLoaded?.(info),
       onRestyled: changed,
       onError: (message) => log("frame.error", { path: latest.current.path, message }),
     })

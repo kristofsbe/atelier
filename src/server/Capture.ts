@@ -1,17 +1,23 @@
 // Screenshots for `view` (SPEC §5): one headless system Chrome (playwright-core, channel "chrome"), launched on first use.
 import { Context, Effect, Layer, Schema } from "effect"
 import { type Browser, chromium, type Response } from "playwright-core"
+import { normalizeDesignPath } from "../project/paths.ts"
 import {
   type Box,
+  type ElementAnchor,
   type Inspect,
   type LinkFacts,
   PAGE_WIDTH,
   type Theme,
 } from "../shared/contract.ts"
+import { type ElementStatus, elementStatus } from "../shared/elementSnapshot.ts"
+import { motionClock } from "../shared/motionClock.ts"
+import { designUrl } from "../shared/paths.ts"
 import { tabContent } from "../shared/timeline.ts"
 import { GIF_PREVIEW } from "./gif.ts"
 import { type Inspection, inspectLive } from "./inspect.ts"
 import { LINK_FACTS_SCRIPT } from "./linkFacts.ts"
+import { ServerConfig } from "./ServerConfig.ts"
 
 export class CaptureError extends Schema.TaggedError<CaptureError>()("CaptureError", {
   message: Schema.String,
@@ -30,6 +36,9 @@ export interface Shot {
   readonly selector?: string | undefined
   /** Full page (capped at MAX_HEIGHT) instead of the first viewport. */
   readonly full: boolean
+  readonly atMs?: number | undefined
+  readonly reduced?: boolean | undefined
+  readonly specimen?: boolean
   readonly crop?: { region: Box; box: Box; tab: boolean } | undefined
   readonly times?: readonly number[]
   /** Show `url` as media in a blank page and screenshot just that element (references). */
@@ -104,9 +113,80 @@ export interface LinkShot {
   readonly facts: LinkFacts
 }
 
+type PickStatus = ElementStatus | "unknown"
+
+// Only parse local frame markup. No navigation, author scripts, stylesheets or
+// external resources are needed for selector and snapshot comparisons.
+async function checkElements(
+  browser: Browser,
+  port: number,
+  anchors: readonly ElementAnchor[],
+  signal: AbortSignal,
+) {
+  const results: PickStatus[] = anchors.map(() => "unknown")
+  const groups = new Map<string, number[]>()
+  for (const [i, a] of anchors.slice(0, 128).entries()) {
+    if (
+      a.path.length > 4096 ||
+      !/^(boards|system)\/.+\.html$/i.test(a.path) ||
+      normalizeDesignPath(a.path) !== a.path ||
+      a.selector.length > 4096 ||
+      !a.html ||
+      a.html.length > 4096 ||
+      (a.dataName?.length ?? 0) > 4096
+    )
+      continue
+    const group = groups.get(a.path)
+    if (group) group.push(i)
+    else if (groups.size < 12) groups.set(a.path, [i])
+  }
+  if (!groups.size) return results
+  const page = await browser.newPage({ javaScriptEnabled: false, offline: true })
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(5000)])
+  const close = () => void page.close().catch(() => {})
+  timeout.addEventListener("abort", close, { once: true })
+  try {
+    for (const [path, indices] of groups) {
+      if (timeout.aborted) break
+      const response = await fetch(`http://127.0.0.1:${port}${designUrl(path, 1)}`, {
+        redirect: "error",
+        signal: timeout,
+      })
+      if (response.status === 404) {
+        for (const i of indices) results[i] = "missing"
+      }
+      if (!response.ok || Number(response.headers.get("content-length")) > 2_000_000) {
+        await response.body?.cancel()
+        continue
+      }
+      const html = await response.text()
+      if (html.length > 2_000_000) continue
+      const checks = indices.map((i) => anchors[i])
+      const statuses = await page.evaluate<ElementStatus[]>(`(({html, checks}) => {
+        const doc = new DOMParser().parseFromString(html, "text/html")
+        const check = ${elementStatus.toString()}
+        return checks.map(anchor => check(anchor, doc))
+      })(${JSON.stringify({ html, checks })})`)
+      indices.forEach((i, j) => {
+        results[i] = statuses[j] ?? "unknown"
+      })
+    }
+  } catch (e) {
+    if (!browser.isConnected()) throw e
+    // A slow or unreadable frame must never prevent an assignment.
+  } finally {
+    timeout.removeEventListener("abort", close)
+    await page.close().catch(() => {})
+  }
+  return results
+}
+
 export class Capture extends Context.Service<
   Capture,
   {
+    readonly elementStatuses: (
+      anchors: readonly ElementAnchor[],
+    ) => Effect.Effect<readonly PickStatus[], never, ServerConfig>
     readonly inspect: (
       url: string,
       input: Inspect,
@@ -121,28 +201,69 @@ export class Capture extends Context.Service<
     Capture,
     Effect.gen(function* () {
       let browser: Promise<Browser> | undefined
+      let closed = false
       const getBrowser = () => {
-        browser ??= chromium.launch({ channel: "chrome", headless: true }).catch((e: unknown) => {
-          browser = undefined
-          throw e
-        })
-        return browser
+        if (closed) throw new Error("Capture service closed")
+        if (browser) return browser
+        const forget = () => {
+          if (browser === launching) browser = undefined
+        }
+        const launching = chromium.launch({ channel: "chrome", headless: true }).then(
+          (b) => {
+            b.once("disconnected", forget)
+            return b
+          },
+          (error: unknown) => {
+            forget()
+            throw error
+          },
+        )
+        browser = launching
+        return launching
       }
+      // Only replay local, repeatable work. Never restart a live inspection or
+      // repeat an external visit. Concurrent callers share the replacement.
+      const withBrowser =
+        <A>(run: (b: Browser, signal: AbortSignal) => Promise<A>) =>
+        async (signal: AbortSignal) => {
+          const open = getBrowser()
+          const b = await open
+          try {
+            return await run(b, signal)
+          } catch (error) {
+            if (closed || signal.aborted || b.isConnected()) throw error
+            if (browser === open) browser = undefined
+            return run(await getBrowser(), signal)
+          }
+        }
       yield* Effect.addFinalizer(() => {
+        closed = true
         const open = browser
         return open
           ? Effect.promise(() => open.then((b) => b.close()).catch(() => undefined))
           : Effect.void
       })
 
+      const elementStatuses = Effect.fn("Capture.elementStatuses")(function* (
+        anchors: readonly ElementAnchor[],
+      ) {
+        if (!anchors.length) return []
+        const { port } = yield* ServerConfig
+        return yield* Effect.tryPromise(
+          withBrowser((b, signal) => checkElements(b, port, anchors, signal)),
+        ).pipe(Effect.orElseSucceed(() => anchors.map(() => "unknown" as const)))
+      })
+
       const screenshot = (shot: Shot) =>
         Effect.tryPromise({
-          try: async () => {
-            const b = await getBrowser()
+          try: withBrowser(async (b) => {
             const width = Math.min(Math.max(shot.width, 200), MAX_WIDTH)
             const context = await b.newContext({
               viewport: { width, height: Math.max(shot.height, 200) },
               javaScriptEnabled: shot.media === "video",
+              ...(shot.reduced === undefined && shot.atMs === undefined
+                ? {}
+                : { reducedMotion: shot.reduced ? "reduce" : "no-preference" }),
             })
             try {
               const page = await context.newPage()
@@ -174,21 +295,29 @@ export class Capture extends Context.Service<
                 const data = await page.evaluate<string>(`(async()=>{
                   const video=document.querySelector('video')
                   video.pause()
-                  const seek=time=>new Promise((resolve,reject)=>{
+                  const seek=(time,probe=false)=>new Promise((resolve,reject)=>{
                     const fail=()=>reject(Error("Could not seek to the requested video frame."))
                     const timer=setTimeout(fail,10000)
                     video.onerror=fail
                     video.onseeked=()=>{
                       clearTimeout(timer)
                       const expected=Number.isFinite(video.duration)?Math.min(time,video.duration):time
-                      if(video.readyState<2 || Math.abs(video.currentTime-expected)>.01) fail()
+                      if(video.readyState<2 || (!probe && Math.abs(video.currentTime-expected)>.01)) fail()
                       else resolve()
                     }
                     video.currentTime=time
                   })
                   const times=${JSON.stringify(shot.times ?? [])}
-                  // MediaRecorder may omit duration. Only a contact sheet needs to discover the end.
-                  if(!times.length && !Number.isFinite(video.duration))await seek(1e8)
+                  // The recorder clock can outlive the encoded frames. Discover EOF
+                  // before seeking past buffered data, then verify the clamped seek.
+                  let end=video.duration
+                  const buffered=video.buffered
+                  if(!Number.isFinite(end) && (!times.length || !buffered.length ||
+                    Math.max(...times)/1000 >= buffered.end(buffered.length-1))){
+                    await seek(1e8,true)
+                    end=Number.isFinite(video.duration)?video.duration:video.currentTime
+                    if(!(end>0 && end<1e8)) throw Error("Could not locate the end of the video.")
+                  }
                   const count=times.length || 4
                   const crop=${JSON.stringify(crop)}
                   const scale=count===1?Math.min(1,${MAX_WIDTH}/crop.width,${MAX_HEIGHT}/crop.height):Math.min(1,720/crop.width,720/crop.height)
@@ -197,8 +326,8 @@ export class Capture extends Context.Service<
                   canvas.width=w*Math.min(count,2)
                   canvas.height=h*Math.min(count,2)
                   for(let i=0;i<count;i++){
-                    const time=times.length?times[i]/1000:i*video.duration/count
-                    await seek(Number.isFinite(video.duration)?Math.min(time,Math.max(0,video.duration-.001)):time)
+                    const time=times.length?times[i]/1000:i*end/count
+                    await seek(Math.min(time,Math.max(0,end-.001)))
                     canvas.getContext("2d").drawImage(video,crop.x,crop.y,crop.width,crop.height,(i%2)*w,Math.floor(i/2)*h,w,h)
                   }
                   return canvas.toDataURL().split(",")[1]
@@ -221,6 +350,17 @@ export class Capture extends Context.Service<
                   `HTTP ${response?.status() ?? "error"} loading the design. Call overview to check the path.`,
                 )
               await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined)
+              if (shot.atMs !== undefined || shot.reduced !== undefined) {
+                const duration = await page.evaluate<number | undefined>(`(() => {
+                  const clock = (${motionClock.toString()})(document, ${!!shot.specimen}, ${!!shot.reduced})
+                  clock?.seek(${shot.atMs ?? 0})
+                  return clock?.duration
+                })()`)
+                if (duration === undefined)
+                  throw Error('Name the specimen motion section data-name="motion".')
+                if (!duration && !shot.reduced)
+                  throw Error("No CSS keyframes found. Use paused animations with fill mode both.")
+              }
               if (shot.selector) {
                 const target = page.locator(shot.selector).first()
                 if ((await target.count()) === 0) throw new Error(`NO_MATCH`)
@@ -239,7 +379,7 @@ export class Capture extends Context.Service<
             } finally {
               await context.close()
             }
-          },
+          }),
           catch: (e) =>
             new CaptureError({
               message:
@@ -253,14 +393,15 @@ export class Capture extends Context.Service<
 
       const link = (url: string, theme: Theme) =>
         Effect.tryPromise({
-          try: async () => {
+          try: async (signal) => {
             if (new URL(url).protocol !== "https:") throw new Error("only https links are captured")
-            const b = await getBrowser()
-            const context = await b.newContext({
-              viewport: { width: MAX_WIDTH, height: 900 },
-              colorScheme: theme,
-              javaScriptEnabled: true,
-            })
+            const context = await withBrowser((b) =>
+              b.newContext({
+                viewport: { width: MAX_WIDTH, height: 900 },
+                colorScheme: theme,
+                javaScriptEnabled: true,
+              }),
+            )(signal)
             try {
               const page = await context.newPage()
               const response = await page.goto(url, { waitUntil: "load", timeout: 30_000 })
@@ -298,8 +439,8 @@ export class Capture extends Context.Service<
         })
       const crop = (png: Uint8Array, box: Box) =>
         Effect.tryPromise({
-          try: async () => {
-            const page = await (await getBrowser()).newPage()
+          try: withBrowser(async (b) => {
+            const page = await b.newPage()
             try {
               const data = await page.evaluate<string>(`(async()=>{
               const img=new Image()
@@ -316,10 +457,10 @@ export class Capture extends Context.Service<
             } finally {
               await page.close()
             }
-          },
+          }),
           catch: () => new CaptureError({ message: "Unable to crop this website screenshot." }),
         })
-      return Capture.of({ screenshot, link, inspect, crop })
+      return Capture.of({ screenshot, link, inspect, crop, elementStatuses })
     }),
   )
 }

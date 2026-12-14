@@ -25,6 +25,9 @@ export const pairing = () => {
   let key: string | undefined
   return {
     id: randomBytes(16).toString("hex"),
+    get connected() {
+      return !!key
+    },
     request(authorization: string | undefined) {
       const secret = /^Bearer ([a-f0-9]{64})$/.exec(authorization ?? "")?.[1]
       if (!secret) return

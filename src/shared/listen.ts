@@ -2,11 +2,17 @@ import { Schema } from "effect"
 import { DetailId, motionPath, type Recording, tracePath } from "./contract.ts"
 
 export const listenRoute = "/_atelier/api/listen"
+export const ListeningInfo = Schema.Union([
+  Schema.Struct({ target: Schema.NonEmptyString }),
+  Schema.Struct({ error: Schema.NonEmptyString }),
+])
+export type ListeningInfo = typeof ListeningInfo.Type
+export const maxListeningParts = 24
 export const ListeningRequest = Schema.Struct({
   detail: DetailId,
   scope: Schema.Literals(["clip", "session"]),
   // Confirm exactly the parts the owner saw, even when a new tab has just saved.
-  parts: Schema.Array(DetailId).check(Schema.isMinLength(1), Schema.isMaxLength(24)),
+  parts: Schema.Array(DetailId).check(Schema.isMinLength(1), Schema.isMaxLength(maxListeningParts)),
 })
 export type ListeningRequest = typeof ListeningRequest.Type
 export type Receipt = { link?: string; title: string; count: number }

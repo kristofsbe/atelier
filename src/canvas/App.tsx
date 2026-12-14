@@ -5,9 +5,12 @@ import { previews, roundTitle, targets } from "../shared/rounds.ts"
 import { Brief } from "./Brief.tsx"
 import { Canvas } from "./Canvas.tsx"
 import * as Camera from "./camera.ts"
+import { allShown } from "./liveFrame.ts"
 import { MotionControls } from "./MotionControls.tsx"
 import { Review, ReviewBar } from "./Review.tsx"
-import { Jobs, Plan, type PlanDraft } from "./RoundPanel.tsx"
+import { Jobs, Plan } from "./RoundPanel.tsx"
+import { useRoundDrafts } from "./roundDrafts.ts"
+import { hasEdition } from "./SystemZone.tsx"
 import { clear } from "./selection.ts"
 import { openThreadAtom, projectAtom, registry, toast, toastsAtom } from "./state.ts"
 import { focusPaths } from "./studio.ts"
@@ -64,11 +67,10 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
           : "Brief",
   )
   const [number, select] = useState<number | undefined>()
-  const [draft, edit] = useState<string | undefined>()
-  const [plans, setPlans] = useState<Partial<Record<"plan" | "synthesize", PlanDraft>>>({})
+  const drafts = useRoundDrafts(project.root, studio.brief)
   const [collapsed, toggle] = useState(false)
   const [tutorial, setTutorial] = useState(true)
-  const brief = draft ?? studio.brief
+  const brief = drafts.brief.value ?? studio.brief
   const refs = project.references.flatMap((g) => g.items)
   const picks = studio.feedback.filter((f) => f.picked)
   const systems = rounds.filter((r) => r.kind === "system")
@@ -86,8 +88,9 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
   const title = visible ? roundTitle(visible) : panel
   const wasEmpty = useRef(!project.boards.length)
   const keepCamera = useRef(false)
-  const pendingFit = useRef<number | undefined>(undefined)
+  const pendingFit = useRef(0)
   const zoom = (factor: number) => {
+    pendingFit.current++
     const rect = document.querySelector(".viewport")?.getBoundingClientRect()
     if (rect) Camera.zoomAt(rect.x + rect.width / 2, rect.y + rect.height / 2, factor)
   }
@@ -95,17 +98,8 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
     document.title = `${project.name} · Atelier`
     const dismiss = () => {
       // An explicit camera move takes precedence over a delayed layout fit.
-      window.clearTimeout(pendingFit.current)
+      pendingFit.current++
       setTutorial(false)
-    }
-    const key = (e: KeyboardEvent) => {
-      if (
-        !e.ctrlKey &&
-        !e.metaKey &&
-        ["1", "2", "3", "f"].includes(e.key.toLowerCase()) &&
-        !(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement)
-      )
-        dismiss()
     }
     const revealReference = () =>
       setPanel((current) => {
@@ -115,14 +109,11 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
       })
     window.addEventListener("atelier:reference", revealReference)
     window.addEventListener("atelier:show", dismiss)
-    window.addEventListener("keydown", key)
-    const vp = document.querySelector(".viewport")
-    vp?.addEventListener("wheel", dismiss)
+    window.addEventListener("atelier:gesture", dismiss)
     return () => {
       window.removeEventListener("atelier:reference", revealReference)
       window.removeEventListener("atelier:show", dismiss)
-      window.removeEventListener("keydown", key)
-      vp?.removeEventListener("wheel", dismiss)
+      window.removeEventListener("atelier:gesture", dismiss)
     }
   }, [project.name])
   useEffect(() => {
@@ -147,8 +138,8 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
     visitPanel(system ? "synthesize" : "plan")
   }
   const created = () => {
-    edit(undefined)
-    setPlans((previous) => ({ ...previous, [panel]: undefined }))
+    drafts.brief.clear()
+    if (panel === "plan" || panel === "synthesize") drafts[panel].clear()
     visitPanel(panel === "synthesize" ? "System" : "Rounds")
   }
   const fit = () => {
@@ -183,8 +174,22 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
       return
     }
     if (panel === "Review") return
-    pendingFit.current = window.setTimeout(() => latestFit.current(), 90)
-    return () => window.clearTimeout(pendingFit.current)
+    let request = ++pendingFit.current
+    const align = () => {
+      if (request !== pendingFit.current) return
+      latestFit.current()
+      // focusPaths announces its own camera move. Keep following only this fit.
+      request = pendingFit.current
+    }
+    void allShown().then(() => {
+      if (request !== pendingFit.current) return
+      align()
+      window.addEventListener("atelier:frame-resize", align)
+    })
+    return () => {
+      window.removeEventListener("atelier:frame-resize", align)
+      pendingFit.current++
+    }
   }, [layout, panel])
   return (
     <main className={collapsed ? "workspace collapsed" : "workspace"}>
@@ -210,9 +215,11 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
             </button>
           ))}
         </nav>
-        <button type="button" className="primary" onClick={() => plan(false)}>
-          ＋ New round
-        </button>
+        {collapsed ? (
+          <button type="button" className="primary" onClick={() => plan(false)}>
+            {rounds.length ? "Next round" : "Plan first round"} →
+          </button>
+        ) : null}
       </header>
       {!collapsed ? (
         <aside className="ui">
@@ -220,7 +227,8 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
             {panel === "Brief" ? (
               <Brief
                 brief={brief}
-                edit={edit}
+                edit={drafts.brief.update}
+                saved={drafts.brief.clear}
                 project={project}
                 dirty={brief.trim() !== studio.brief}
               />
@@ -228,8 +236,8 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
             {panel === "plan" || panel === "synthesize" ? (
               <Plan
                 project={project}
-                draft={plans[panel] ?? {}}
-                update={(draft) => setPlans((previous) => ({ ...previous, [panel]: draft }))}
+                draft={drafts[panel].value ?? {}}
+                update={drafts[panel].update}
                 studio={studio}
                 brief={brief}
                 system={panel === "synthesize"}
@@ -296,23 +304,25 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
                 {panel === "System" ? (
                   <>
                     {!current ? <MotionControls paths={["system/specimen.html"]} specimen /> : null}
-                    <h3>Shared files</h3>
-                    {[
-                      ...project.system.filter((f) => f.board === "system"),
-                      ...(project.designMd ? [project.designMd] : []),
-                    ].map((f) => (
-                      <button
-                        type="button"
-                        key={f.path}
-                        className="path"
-                        onClick={() => {
-                          setTutorial(false)
-                          focusPaths([f.path])
-                        }}
-                      >
-                        ↗ {f.path}
-                      </button>
-                    ))}
+                    <details className="starter-files" open={!hasEdition(project)}>
+                      <summary>Shared starter files</summary>
+                      {[
+                        ...project.system.filter((f) => f.board === "system"),
+                        ...(project.designMd ? [project.designMd] : []),
+                      ].map((f) => (
+                        <button
+                          type="button"
+                          key={f.path}
+                          className="path"
+                          onClick={() => {
+                            setTutorial(false)
+                            focusPaths([f.path])
+                          }}
+                        >
+                          ↗ {f.path}
+                        </button>
+                      ))}
+                    </details>
                   </>
                 ) : null}
               </>
@@ -368,9 +378,23 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
       </div>
       {hint ? <Empty waiting={!!waiting} /> : null}
       <ReviewBar studio={studio} project={project} />
-      {project.styles.error ? <pre className="banner">{project.styles.error}</pre> : null}
+      <Warnings project={project} />
     </main>
   )
+}
+
+const Warnings = ({ project }: { project: Project }) => {
+  const messages = [
+    project.commentsError,
+    !project.studio &&
+      "Check design/rounds.json and its permissions. Changes are disabled until it can be read.",
+    project.styles.error,
+  ].filter(Boolean)
+  return messages.length ? (
+    <pre className="banner" role="alert">
+      {messages.join("\n")}
+    </pre>
+  ) : null
 }
 
 export const App = () => {
@@ -380,13 +404,11 @@ export const App = () => {
   return (
     <>
       {project.studio ? (
-        <Workspace project={project} studio={project.studio} />
+        <Workspace key={project.root} project={project} studio={project.studio} />
       ) : (
         <>
           <Canvas project={project} />
-          <pre className="banner">
-            Check design/rounds.json and its permissions. Changes are disabled until it can be read.
-          </pre>
+          <Warnings project={project} />
         </>
       )}
       <div className="toasts" role="status">

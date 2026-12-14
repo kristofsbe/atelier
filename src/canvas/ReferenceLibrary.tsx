@@ -11,7 +11,7 @@ import {
   sampleText,
 } from "../shared/library.ts"
 import { type Category, categories } from "../shared/librarySchema.ts"
-import { referenceGroups } from "../shared/paths.ts"
+import { referenceGroups, siteName } from "../shared/paths.ts"
 import { timecode } from "../shared/timeline.ts"
 import { activeReferenceAtom, toast } from "./state.ts"
 import { save, visit } from "./studio.ts"
@@ -24,7 +24,9 @@ export function useReferenceLibrary(project: Project) {
   const [filter, choose] = useState("")
   const collections = [...new Set(rows.flatMap((r) => r.entry.collections))].sort()
   const groups = referenceGroups(project.references)
-  const sites = [...new Set(rows.flatMap((r) => (r.item.host ? [r.item.host] : [])))].sort()
+  const sites = [
+    ...new Set(rows.flatMap((r) => (r.item.host ? [siteName(r.item.host)] : []))),
+  ].sort()
   const site = filter.startsWith("site/") ? filter.slice(5) : undefined
   const category = filter.startsWith("tag/") ? filter.slice(4) : undefined
   const collection = filter.startsWith("collection/") ? filter.slice(11) : undefined

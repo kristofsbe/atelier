@@ -18,7 +18,7 @@ import { renderThread } from "../src/server/Tools.ts"
 import { type Project, Round, type Studio, type Thread } from "../src/shared/contract.ts"
 import { forTarget, ownerNotes } from "../src/shared/rounds.ts"
 import { combined, edition, editorial, graphic, reference } from "./artwork.ts"
-import { connect, waitFor } from "./client.ts"
+import { connect, instanceHeader, waitFor } from "./client.ts"
 
 it("matches only the picked element and owner wording, and reads older rounds", () => {
   const anchor = {
@@ -52,7 +52,14 @@ it("matches only the picked element and owner wording, and reads older rounds", 
     },
   ])
   expect(forTarget(notes, { ...anchor, html: "<h1>Two</h1>" })).toEqual([
-    { id: "c-one", number: 1, anchor, text: "Keep the serif\n\nReduce size", priority: false },
+    {
+      id: "c-one",
+      number: 1,
+      anchor,
+      text: "Keep the serif\n\nReduce size",
+      status: "resolved",
+      priority: false,
+    },
   ])
   expect(forTarget(notes, { ...anchor, selector: "#other" })).toEqual([])
   expect(
@@ -179,10 +186,10 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
   try {
     expect(await waitFor(() => existsSync(serverFile), 15000)).toBe(true)
     const base = () => `http://127.0.0.1:${JSON.parse(readFileSync(serverFile, "utf8")).port}`
-    const post = (body: unknown, origin = base()) =>
+    const post = async (body: unknown, origin = base()) =>
       fetch(`${base()}/_atelier/api/studio`, {
         method: "POST",
-        headers: { origin, "content-type": "application/json" },
+        headers: { ...(await instanceHeader(base())), origin, "content-type": "application/json" },
         body: JSON.stringify(body),
       })
     expect(
@@ -415,7 +422,7 @@ it("directs concurrent MCP workers, mixes picks, then critiques and revises a sy
     expect(
       (
         await page.request.post(`${base()}/_atelier/api/comments/reply`, {
-          headers: { origin: base() },
+          headers: { ...(await instanceHeader(base())), origin: base() },
           data: { id: "1", text: "Later context" },
         })
       ).ok(),

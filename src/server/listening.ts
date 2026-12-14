@@ -1,20 +1,77 @@
-import { execFile } from "node:child_process"
+import { type ExecFileException, execFile } from "node:child_process"
 import { access, constants, realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import path from "node:path"
 import { Effect, FileSystem, Schema } from "effect"
 import { isInside } from "../project/paths.ts"
 import { motionPath, type Project, tracePath } from "../shared/contract.ts"
-import { type ListeningRequest, listeningBrief, type Receipt } from "../shared/listen.ts"
+import {
+  type ListeningInfo,
+  type ListeningRequest,
+  listeningBrief,
+  type Receipt,
+} from "../shared/listen.ts"
 import { projectSessions } from "../shared/sessions.ts"
+import { SessionLog } from "./SessionLog.ts"
 
 export class ListenError extends Schema.TaggedError<ListenError>()("ListenError", {
   message: Schema.String,
+  category: Schema.String,
+  exitCode: Schema.optional(Schema.Int),
 }) {}
-const problem = (message: string) => new ListenError({ message })
-const unavailable =
-  "Could not confirm a T3 launch. Check T3 Code for the thread before retrying. You can also copy the listening request."
+const problem = (message: string) => new ListenError({ message, category: "selection" })
+const failures = {
+  configuration:
+    "Set ATELIER_LISTEN_PROVIDER and ATELIER_LISTEN_MODEL together to valid IDs, or unset both and restart Atelier.",
+  missing: "Install the T3 CLI and open this project in T3 Code, or copy the listening request.",
+  timeout: "T3 took too long to respond. Check for the thread in T3 Code before retrying.",
+  quota: "Check your provider’s usage limits in T3 Code or try again later.",
+  auth: "Check your provider sign-in in T3 Code and try again.",
+  model:
+    "Check that the provider and model are available in T3 Code, or copy the listening request.",
+  project: "Open this project in T3 Code and try again.",
+  unconfirmed: "Could not confirm a T3 launch. Check T3 Code for the thread before retrying.",
+}
+const failed = (category: keyof typeof failures, exitCode?: number) =>
+  new ListenError({ category, message: failures[category], exitCode })
 const titleFor = (id: string) => `Atelier · Spoken notes · ${id.slice(0, 8)}`
+
+// Only the server environment selects a target. T3 requires a provider/model
+// pair, and reasoning options are specific to the model.
+function listeningTarget() {
+  const provider = process.env.ATELIER_LISTEN_PROVIDER
+  const model = process.env.ATELIER_LISTEN_MODEL
+  if (provider === undefined && model === undefined)
+    return {
+      label: "Codex (Astra 6.3 high)",
+      args: ["--provider", "codex", "--model", "gpt-6.3-astra", "--option", "reasoningEffort=high"],
+    }
+  if (provider === "" && model === "") return { label: "the T3 project default", args: [] }
+  const id = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/
+  if (!provider || !model || !id.test(provider) || !id.test(model)) return
+  return { label: `${provider} (${model})`, args: ["--provider", provider, "--model", model] }
+}
+
+export function listeningInfo(): ListeningInfo {
+  const target = listeningTarget()
+  return target ? { target: target.label } : { error: failures.configuration }
+}
+
+// Neither the CLI's stderr nor Node's error message (which includes the
+// command and project path) should reach the response or session log.
+function launchFailure(error: ExecFileException, stderr: string) {
+  if (error.code === "ENOENT" || error.code === "EACCES") return failed("missing")
+  if (error.killed) return failed("timeout")
+  const code = typeof error.code === "number" ? error.code : undefined
+  if (/quota|rate.?limit|usage limit|insufficient credits|\b429\b/i.test(stderr))
+    return failed("quota", code)
+  if (/unauthori[sz]ed|authenticat|sign[ -]?in|log[ -]?in|\b401\b/i.test(stderr))
+    return failed("auth", code)
+  if (/\bproject (?:not found|is missing)|(?:unknown|no matching|find) project/i.test(stderr))
+    return failed("project", code)
+  if (/\b(?:model|provider|reasoningEffort)\b/i.test(stderr)) return failed("model", code)
+  return failed("unconfirmed", code)
+}
 
 // Ignore relative PATH entries and project-local binaries. A reference, a
 // design file and the HTTP caller must never decide what program is run.
@@ -36,9 +93,7 @@ async function findT3(root: string) {
       /* Try the next installation. */
     }
   }
-  throw problem(
-    "Install the T3 CLI and open this project in T3 Code, or copy the listening request.",
-  )
+  throw failed("missing")
 }
 
 export function threadLink(output: string) {
@@ -60,29 +115,25 @@ export function threadLink(output: string) {
 }
 
 export const launchThread = async (root: string, title: string, prompt: string) => {
+  const target = listeningTarget()
+  if (!target) throw failed("configuration")
   const cli = await findT3(root)
   return new Promise<string>((resolve, reject) => {
+    let writeFailed = false
     const child = execFile(
       cli,
-      [
-        "thread",
-        "start",
-        "--title",
-        title,
-        "--provider",
-        "codex",
-        "--model",
-        "gpt-6.3-astra",
-        "--option",
-        "reasoningEffort=high",
-        "--json",
-        root,
-        "-",
-      ],
+      ["thread", "start", "--title", title, ...target.args, "--json", root, "-"],
       { cwd: homedir(), timeout: 20000, maxBuffer: 128 * 1024, encoding: "utf8", shell: false },
-      (error, stdout) => (error ? reject(problem(unavailable)) : resolve(stdout)),
+      (error, stdout, stderr) => {
+        if (error) reject(launchFailure(error, stderr))
+        else if (writeFailed) reject(failed("unconfirmed", 0))
+        else resolve(stdout)
+      },
     )
-    child.stdin?.on("error", () => reject(problem(unavailable)))
+    // Let the exit callback classify an early CLI failure even on EPIPE.
+    child.stdin?.on("error", () => {
+      writeFailed = true
+    })
     child.stdin?.end(prompt)
   })
 }
@@ -93,6 +144,7 @@ export function listening(launch = launchThread) {
   const recent = new Map<string, { time: number; receipt: Receipt }>()
   return Effect.fn("listening")(function* (project: Project, input: ListeningRequest) {
     const fs = yield* FileSystem.FileSystem
+    const log = yield* SessionLog
     const entry = projectSessions(project).get(input.detail)
     const clip = entry?.session.chapters[entry.part]?.clip
     if (!entry || !clip?.detail.motion?.microphone)
@@ -125,15 +177,23 @@ export function listening(launch = launchThread) {
       return yield* problem("A listening request is already starting for this clip.")
     const title = titleFor(input.detail)
     const prompt = listeningBrief(project.root, clips)
+    const meta = { detail: input.detail, scope: input.scope, count: clips.length }
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => {
         for (const id of input.parts) pending.add(id)
       }),
       () =>
-        Effect.tryPromise({
-          try: () => launch(project.root, title, prompt),
-          catch: (e) => (e instanceof ListenError ? e : problem(unavailable)),
-        }).pipe(
+        log.event("listening.start", meta).pipe(
+          Effect.andThen(
+            Effect.tryPromise({
+              try: () => launch(project.root, title, prompt),
+              catch: (e) => (e instanceof ListenError ? e : failed("unconfirmed")),
+            }),
+          ),
+          Effect.tapError(({ category, exitCode }) =>
+            log.event("listening.error", { ...meta, category, exitCode }),
+          ),
+          Effect.tap(() => log.event("listening.exit", { ...meta, exitCode: 0 })),
           Effect.map((output) => {
             const link = threadLink(output)
             const receipt: Receipt = { title, count: clips.length, ...(link ? { link } : {}) }

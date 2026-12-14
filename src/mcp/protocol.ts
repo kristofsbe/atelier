@@ -2,8 +2,30 @@
 import { Schema } from "effect"
 import { FilmRegion, Milliseconds, ProposalBatch, Theme, WorkAction } from "../shared/contract.ts"
 
-export const GuideTopic = Schema.Literals(["start", "design-system"])
+export const GuideTopic = Schema.Literals(["start", "design-system", "recordings"])
 export const CommentStatusFilter = Schema.Literals(["open", "resolved", "all"])
+
+const offset = Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+  description: "Use the continuation offset returned by the previous page.",
+})
+export const WorkQuery = Schema.Struct({
+  ...WorkAction.fields,
+  action: Schema.Literals(["claim", "read", "finish"]),
+  offset,
+  pick: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
+    description:
+      "With action read, fetch a frozen pick by its 1-based position, including saved HTML.",
+  }),
+})
+export const CommentsQuery = Schema.Struct({
+  status: Schema.optional(CommentStatusFilter),
+  path: Schema.optional(Schema.String),
+  id: Schema.optional(Schema.String).annotate({
+    description:
+      "Thread ID or pin number for the full conversation and saved HTML. Includes resolved by default.",
+  }),
+  offset,
+})
 
 export const ReferenceQuery = Schema.Struct({
   query: Schema.optional(Schema.String).annotate({
@@ -26,17 +48,29 @@ export const ReferenceQuery = Schema.Struct({
     description: "Saved detail ID, including any pixel studies.",
   }),
   liked: Schema.optional(Schema.Boolean),
-  offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  offset,
 })
 export type ReferenceQuery = typeof ReferenceQuery.Type
 
+export const FrameMotion = Schema.Struct({
+  atMs: Schema.optional(Milliseconds).annotate({
+    description:
+      "HTML frame or specimen only. Seek CSS keyframes to this millisecond on the canvas clock. Shorter animations hold at the end.",
+  }),
+  reduced: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "HTML frame or specimen only. Use true for the settled reduced-motion state, without atMs.",
+  }),
+})
+
 export const ToolCall = Schema.Union([
   Schema.Struct({ tool: Schema.tag("propose"), ...ProposalBatch.fields }),
-  Schema.Struct({ tool: Schema.tag("work"), ...WorkAction.fields }),
+  Schema.Struct({ tool: Schema.tag("work"), ...WorkQuery.fields }),
   Schema.Struct({ tool: Schema.tag("guide"), topic: Schema.optional(GuideTopic) }),
   Schema.Struct({ tool: Schema.tag("overview"), ...ReferenceQuery.fields }),
   Schema.Struct({
     tool: Schema.tag("view"),
+    ...FrameMotion.fields,
     path: Schema.String,
     theme: Schema.optional(Theme),
     detail: Schema.optional(Schema.String),
@@ -57,11 +91,7 @@ export const ToolCall = Schema.Union([
     selector: Schema.optional(Schema.String),
     full: Schema.optional(Schema.Boolean),
   }),
-  Schema.Struct({
-    tool: Schema.tag("comments"),
-    status: Schema.optional(CommentStatusFilter),
-    path: Schema.optional(Schema.String),
-  }),
+  Schema.Struct({ tool: Schema.tag("comments"), ...CommentsQuery.fields }),
   Schema.Struct({
     tool: Schema.tag("reply"),
     agent: Schema.String,

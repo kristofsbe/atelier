@@ -78,7 +78,7 @@ const onKeyDown = (e: KeyboardEvent) => {
     isEditable(e.target) ||
     (e.target instanceof HTMLElement &&
       (e.target.localName === "select" ||
-        (e.target.closest("button") && ["Enter", " "].includes(e.key))))
+        (e.target.closest("button, summary") && ["Enter", " "].includes(e.key))))
   )
     return
   if (e.key === " ") {

@@ -180,9 +180,11 @@ export async function pick(mode: PickMode): Promise<PickResult | null> {
           }
           if (mode === "font") {
             const s = getComputedStyle(el)
-            const color = hex(s.color)
+            // Gradient text can have no opaque foreground. The specimen keeps
+            // the actual paint, while the font sample requires a solid hex.
+            const color = hex(s.color) || "#000000"
             const family = s.fontFamily.slice(0, 512)
-            if (!color || /[<>;{}()\\/:\p{C}]/u.test(family)) rect = undefined
+            if (!family || /[<>;{}()\\/:\p{C}]/u.test(family)) rect = undefined
             else {
               const width = Math.min(rect.width, 640),
                 height = Math.min(rect.height, 144)

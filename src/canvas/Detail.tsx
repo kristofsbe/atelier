@@ -18,6 +18,7 @@ import {
 import { designUrl } from "../shared/paths.ts"
 import { recordingNotice } from "../shared/timeline.ts"
 import { startsPan } from "./input.ts"
+import { canvasFetch } from "./instance.ts"
 import { TabTheme } from "./RecordingNotes.tsx"
 import { SamplePreview } from "./Samples.tsx"
 import { selectItem } from "./selection.ts"
@@ -40,7 +41,7 @@ export const InspectButton = ({ path, theme, box }: Inspect) => {
       )
     activateReference(path)
     try {
-      const response = await fetch(Routes.inspect, {
+      const response = await canvasFetch(Routes.inspect, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ path, theme, box, recordLoad, graphics: recordLoad && graphics }),

@@ -11,6 +11,7 @@ import { designUrl, markdownUrl, referenceGroups, referenceLabel } from "../shar
 import * as Camera from "./camera.ts"
 import { InspectButton, RegionOutline, useRegion } from "./Detail.tsx"
 import { DocView } from "./DocView.tsx"
+import { canvasFetch } from "./instance.ts"
 import { Overlay } from "./Overlay.tsx"
 import * as Selection from "./selection.ts"
 import { activateReference, pageMode, pageModesAtom, toast } from "./state.ts"
@@ -41,7 +42,7 @@ const LinkCard = ({
   const request = async () => {
     setSending(true)
     try {
-      const response = await fetch(Routes.capture, {
+      const response = await canvasFetch(Routes.capture, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ path: item.path }),

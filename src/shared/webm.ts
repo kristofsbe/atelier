@@ -64,8 +64,11 @@ export function webmTiming(bytes: Uint8Array) {
     if (flags & 8) return
     const offset = (integer(t.next, t.next + 2) << 16) >> 16
     const ms = Math.round(((cluster + offset) * scale) / 1_000_000)
-    if (ms < 0 || ms > RECORD_MS || ms < (times.at(-1) ?? 0) || times.length >= 24000) throw Error()
-    times.push(ms)
+    // MediaRecorder can flush a few more frames after the six-minute stop.
+    // Keep the usable index within the Replay clock and Trace schema.
+    if (ms < 0 || ms > RECORD_MS + 5000 || ms < (times.at(-1) ?? 0) || times.length >= 24000)
+      throw Error()
+    if (ms <= RECORD_MS) times.push(ms)
   }
   const packet: Visit = (id, at, end) => {
     if (id === 0xe7) cluster = integer(at, end)

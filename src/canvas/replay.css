@@ -172,3 +172,17 @@
 .ui .replay .listening-confirm p {
   margin-block: 4px;
 }
+.ui .replay .listening-confirm .line {
+  flex-wrap: wrap;
+}
+.ui .replay .listening-confirm textarea {
+  width: 100%;
+}
+.ui .replay .technical-evidence {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+.ui .replay .technical-evidence > summary {
+  font-weight: 600;
+}

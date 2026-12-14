@@ -9,6 +9,7 @@ import { ToolRequest } from "../mcp/protocol.ts"
 import { writeAtomic } from "../project/atomic.ts"
 import { DESIGN_DIR, isInside, normalizeDesignPath } from "../project/paths.ts"
 import { canvasDistDir } from "../root.ts"
+import { sensitiveLink } from "../shared/browser.ts"
 import {
   CaptureLink,
   DropLink,
@@ -25,7 +26,7 @@ import {
   ThreadStatus,
 } from "../shared/contract.ts"
 import { ListeningRequest, listenRoute } from "../shared/listen.ts"
-import { websiteAddress } from "../shared/paths.ts"
+import { siteName, websiteAddress } from "../shared/paths.ts"
 import { outputs } from "../shared/rounds.ts"
 import { Capture, MAX_DROP_BYTES } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
@@ -33,7 +34,7 @@ import { saveDetail } from "./details.ts"
 import { advertise } from "./discovery.ts"
 import { collectorOrigin, maxUpload, pairing, readCollection } from "./extension.ts"
 import { injectStylesheet } from "./inject.ts"
-import { listening } from "./listening.ts"
+import { listening, listeningInfo } from "./listening.ts"
 import { renderMarkdownPage } from "./markdown.ts"
 import { publicSite } from "./navigation.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
@@ -135,7 +136,7 @@ export const parseHttpUrl = (raw: string) => {
 
 /** <host>-<slug>.url (SPEC §3 "Dropping references"). */
 export const linkFileName = (url: URL) => {
-  const host = url.hostname.replace(/^www\./, "")
+  const host = siteName(url.hostname)
   const slug = url.pathname
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -170,20 +171,20 @@ export const HttpLive = HttpRouter.use((router) =>
     const stopAdvertising = advertise(port, grant.id)
     yield* Effect.addFinalizer(() => Effect.sync(stopAdvertising))
 
-    /** Resolve a design-relative path to a real file inside design/ (realpath containment), or undefined. */
+    // Reject private runtime files by requested path and again after resolving aliases.
+    const privateFile = (name: string) =>
+      /^\.atelier\/(?!styles\.css$|(?:captures|details)\/)/i.test(name)
     const resolveDesignFile = (rel: string) =>
       Effect.gen(function* () {
         const clean = normalizeDesignPath(rel)
+        if (!clean || privateFile(clean)) return undefined
+        const real = yield* fs.realPath(path.join(design, clean)).pipe(Effect.option)
         if (
-          !clean ||
-          clean === ".atelier/server.json" ||
-          clean.toLowerCase().startsWith(".atelier/source/")
+          real._tag === "None" ||
+          !isInside(design, real.value) ||
+          privateFile(path.relative(design, real.value))
         )
           return undefined
-        const real = yield* fs.realPath(path.join(design, clean)).pipe(Effect.option)
-        if (real._tag === "None" || !isInside(design, real.value)) return undefined
-        if (isInside(path.join(design, ".atelier", "source"), real.value)) return undefined
-        if (real.value === path.join(design, ".atelier", "server.json")) return undefined
         const info = yield* fs.stat(real.value).pipe(Effect.option)
         return info._tag === "Some" && info.value.type === "File"
           ? { file: real.value, size: info.value.size }
@@ -245,6 +246,16 @@ export const HttpLive = HttpRouter.use((router) =>
               )
             : HttpServerResponse.text("Not found", { status: 404 })
         }
+        if (urlPath === "/") {
+          const html = yield* fs.readFileString(file)
+          return HttpServerResponse.text(html.replace("__ATELIER_INSTANCE__", grant.id), {
+            contentType: MIME[".html"],
+            headers: {
+              "content-security-policy": "frame-ancestors 'none'",
+              "cache-control": "no-store",
+            },
+          })
+        }
         return yield* HttpServerResponse.file(file, {
           contentType: mimeOf(file),
           headers: {
@@ -256,6 +267,10 @@ export const HttpLive = HttpRouter.use((router) =>
         })
       })
 
+    const canvasProject = (project: Project): Project => ({
+      ...project,
+      chromeConnected: grant.connected,
+    })
     const encoder = Sse.encoder
     const events = Stream.merge(
       state.changes.pipe(
@@ -263,8 +278,8 @@ export const HttpLive = HttpRouter.use((router) =>
           encoder.write({
             _tag: "Event",
             event: "project",
-            id: undefined,
-            data: JSON.stringify({ type: "project", project }),
+            id: grant.id,
+            data: JSON.stringify({ type: "project", project: canvasProject(project) }),
           }),
         ),
       ),
@@ -373,6 +388,7 @@ export const HttpLive = HttpRouter.use((router) =>
         if (action === "status") return HttpServerResponse.jsonUnsafe({ project, fresh })
         if (action === "disconnect") {
           grant.revoke()
+          yield* state.republish
           return HttpServerResponse.jsonUnsafe({ ok: true })
         }
         if (action !== "collect") return jsonError(400, "Unknown collection action.")
@@ -474,8 +490,8 @@ export const HttpLive = HttpRouter.use((router) =>
         if (method === "GET" && p.startsWith(Routes.markdownPrefix))
           return yield* serveMarkdown(decodeURIComponent(p.slice(Routes.markdownPrefix.length)))
         if (method === "GET" && p === Routes.project)
-          return HttpServerResponse.jsonUnsafe(yield* state.current, {
-            headers: { "cache-control": "no-store" },
+          return HttpServerResponse.jsonUnsafe(canvasProject(yield* state.current), {
+            headers: { "cache-control": "no-store", "x-atelier-instance": grant.id },
           })
         if (method === "GET" && p === Routes.events) {
           yield* log.event("sse.connect", { userAgent: headers["user-agent"] })
@@ -489,8 +505,23 @@ export const HttpLive = HttpRouter.use((router) =>
           })
         }
         if (method === "POST" && p === Routes.collect) return yield* collect(request)
-        if (method === "POST" && p === Routes.frameState) {
+        if (method === "GET" && p === listenRoute)
+          return HttpServerResponse.jsonUnsafe(listeningInfo(), {
+            headers: { "cache-control": "no-store" },
+          })
+        const json =
+          headers["content-type"]?.split(";")[0]?.trim().toLowerCase() === "application/json"
+        if (method === "POST" && p.startsWith("/_atelier/api/") && p !== Routes.tool) {
           if (!originAllowed(headers.origin, port)) return jsonError(403, "Origin not allowed")
+          if (headers["x-atelier-instance"] !== grant.id)
+            return HttpServerResponse.jsonUnsafe(
+              { error: "This session ended. Reload Atelier and check the project." },
+              { status: 409, headers: { "x-atelier-stale": "1" } },
+            )
+          if (p !== Routes.dropFile && p !== Routes.pairing && !json)
+            return jsonError(415, "Expected application/json.")
+        }
+        if (method === "POST" && p === Routes.frameState) {
           const body = yield* request.json.pipe(
             Effect.flatMap(Schema.decodeUnknownEffect(FrameState)),
             Effect.option,
@@ -499,22 +530,16 @@ export const HttpLive = HttpRouter.use((router) =>
           yield* state.setFrameState(body.value)
           return HttpServerResponse.empty({ status: 204 })
         }
-        if (
-          method === "POST" &&
-          p.startsWith("/_atelier/api/") &&
-          !originAllowed(headers.origin, port) &&
-          p !== Routes.tool
-        ) {
-          return jsonError(403, "Origin not allowed")
-        }
         if (method === "POST" && p === Routes.pairing) {
           const action = headers["x-atelier-action"]
           if (action === "revoke") {
             grant.revoke()
+            yield* state.republish
             return HttpServerResponse.empty({ status: 204 })
           }
           if (action !== "approve" || !grant.approve(headers["x-atelier-approval"]))
             return jsonError(403, "Connection expired. Click Connect again in Chrome.")
+          yield* state.republish
           return HttpServerResponse.empty({ status: 204 })
         }
         if (method === "POST" && p === Routes.capture) {
@@ -599,11 +624,12 @@ export const HttpLive = HttpRouter.use((router) =>
         if (method === "POST" && p === Routes.dropLink) {
           const body = yield* decodeJson(request, DropLink)
           const url = body._tag === "Some" ? parseHttpUrl(body.value.url) : undefined
-          if (!url || url.username || url.password)
+          if (!url || sensitiveLink(url))
             return jsonError(400, "Enter a public domain or HTTPS address without credentials.")
           const rel = yield* saveReference(
             linkFileName(url),
             new TextEncoder().encode(`${url.href}\n`),
+            url.href,
           )
           yield* log.event("drop.link", { url: url.href, path: rel })
           return HttpServerResponse.jsonUnsafe({ path: rel })
@@ -613,7 +639,9 @@ export const HttpLive = HttpRouter.use((router) =>
           if (body._tag === "None") return jsonError(400, "Expected {events: [{type, at, data?}]}")
           for (const e of body.value.events.slice(0, 1000))
             yield* log.event(`canvas.${e.type}`, e.data ?? {}, "canvas", e.at)
-          return HttpServerResponse.empty({ status: 204 })
+          // A pagehide batch can finish after shutdown starts. Keep Chrome from
+          // reusing that connection when a new instance takes the same port.
+          return HttpServerResponse.empty({ status: 204, headers: { connection: "close" } })
         }
         if (p === Routes.health || p === Routes.tool) {
           if (!bearerAllowed(headers.authorization, token))
@@ -628,6 +656,7 @@ export const HttpLive = HttpRouter.use((router) =>
             })
           }
           if (method === "POST" && p === Routes.tool) {
+            if (!json) return jsonError(415, "Expected application/json.")
             const body = yield* decodeJson(request, ToolRequest)
             if (body._tag === "None") return jsonError(400, "Unknown tool or invalid parameters.")
             return yield* tools.call(body.value.call, body.value.meta).pipe(
@@ -656,7 +685,7 @@ export const HttpLive = HttpRouter.use((router) =>
         if (!p.startsWith("/assets/") && p !== Routes.log && p !== Routes.events) {
           yield* log.event("http", {
             method: request.method,
-            url: request.url,
+            url: p,
             status: response.status,
             ms: Date.now() - started,
             from: (request.headers as Record<string, string | undefined>)["user-agent"]?.includes(

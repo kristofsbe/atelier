@@ -51,6 +51,8 @@ const readSaved = (): typeof cam | null => {
 /** Names the gesture moving the camera, for the "camera settled" log event. */
 export const gesture = (kind: string) => {
   gestures.add(kind)
+  // Cancel pending fits even inside a frame. Keep the active Flip draft.
+  window.dispatchEvent(new Event("atelier:gesture"))
 }
 
 const SETTLE_MS = 1000

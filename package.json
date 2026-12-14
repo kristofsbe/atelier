@@ -19,7 +19,7 @@
     "build:extension": "vite build --config extension/vite.config.ts",
     "build": "pnpm build:extension && tsc -p tsconfig.build.json && vite build --config src/canvas/vite.config.ts && chmod +x dist/cli.js",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/canvas && tsc --noEmit -p extension",
-    "test": "pnpm build:extension && vite build --config src/canvas/vite.config.ts && vitest run",
+    "test": "node test/run.ts",
     "lint": "biome check .",
     "format": "biome check --write ."
   },

@@ -91,7 +91,7 @@ export const editRecording = Effect.fn("editRecording")(function* (
       }
       next = { ...stored, studies }
     } else if (input.action === "propose") {
-      if (input.agent.toLowerCase() === "owner")
+      if (input.agent.trim().toLowerCase() === "owner")
         return yield* error("Use your own agent label. The owner label is reserved.")
       let count = 0
       for (const note of input.notes) {

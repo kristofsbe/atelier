@@ -1,19 +1,48 @@
 // Create design/ with the starter files (SPEC §2, §6). Never overwrites existing files.
 
 import path from "node:path"
-import { Effect, FileSystem } from "effect"
+import { Effect, FileSystem, Schema } from "effect"
 import { templatesDir } from "../root.ts"
 import { writeAtomic } from "./atomic.ts"
 import { markerPath } from "./discover.ts"
 import { DESIGN_DIR } from "./paths.ts"
 
-const FOLDERS = ["references", "system", "assets", "boards", ".atelier"] as const
+class InitError extends Schema.TaggedError<InitError>()("InitError", { message: Schema.String }) {}
+
+const localDirectory = Effect.fn(function* (dir: string) {
+  const fs = yield* FileSystem.FileSystem
+  yield* fs.makeDirectory(dir, { recursive: true })
+  if ((yield* fs.lstat(dir)).type !== "Directory")
+    return yield* new InitError({ message: `Expected a local directory at ${dir}.` })
+})
+
+/** Before claiming the project, create only the two directories needed for the lock. */
+export const prepareRuntimeDir = Effect.fn(function* (root: string) {
+  const design = path.join(root, DESIGN_DIR)
+  const runtime = path.join(design, ".atelier")
+  yield* localDirectory(design)
+  yield* localDirectory(runtime)
+  return runtime
+})
+
+// A dangling symlink is still an existing entry. Never replace one with a starter file.
+const missing = Effect.fn(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.lstat(file).pipe(
+    Effect.as(false),
+    Effect.catchIf(
+      (e) => e.reason._tag === "NotFound",
+      () => Effect.succeed(true),
+    ),
+  )
+})
 
 export const initProject = Effect.fn("initProject")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const design = path.join(root, DESIGN_DIR)
-  for (const folder of FOLDERS)
-    yield* fs.makeDirectory(path.join(design, folder), { recursive: true })
+  yield* ensureRuntimeDir(root)
+  for (const folder of ["references", "system", "assets", "boards"])
+    yield* localDirectory(path.join(design, folder))
 
   // Copy the starter design files (system/*), skipping any that already exist.
   const source = path.join(templatesDir, "design")
@@ -22,12 +51,11 @@ export const initProject = Effect.fn("initProject")(function* (root: string) {
     const from = path.join(source, rel)
     if ((yield* fs.stat(from)).type !== "File") continue
     const to = path.join(design, rel)
-    if (yield* fs.exists(to)) continue
-    yield* fs.makeDirectory(path.dirname(to), { recursive: true })
+    if (!(yield* missing(to))) continue
+    yield* localDirectory(path.dirname(to))
     yield* writeAtomic(to, yield* fs.readFile(from))
   }
-  yield* ensureRuntimeDir(root)
-  if (!(yield* fs.exists(markerPath(root)))) {
+  if (yield* missing(markerPath(root))) {
     yield* writeAtomic(
       markerPath(root),
       `${JSON.stringify({ name: path.basename(root) }, null, 2)}\n`,
@@ -37,9 +65,7 @@ export const initProject = Effect.fn("initProject")(function* (root: string) {
 
 /** design/.atelier/ ignores itself through its own .gitignore (V-18). */
 export const ensureRuntimeDir = Effect.fn("ensureRuntimeDir")(function* (root: string) {
-  const fs = yield* FileSystem.FileSystem
-  const dir = path.join(root, DESIGN_DIR, ".atelier")
-  yield* fs.makeDirectory(dir, { recursive: true })
+  const dir = yield* prepareRuntimeDir(root)
   const ignore = path.join(dir, ".gitignore")
-  if (!(yield* fs.exists(ignore))) yield* writeAtomic(ignore, "*\n")
+  if (yield* missing(ignore)) yield* writeAtomic(ignore, "*\n")
 })

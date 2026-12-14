@@ -4,7 +4,9 @@
 
 import path from "node:path"
 import {
+  Cause,
   Context,
+  Deferred,
   Duration,
   Effect,
   FileSystem,
@@ -14,7 +16,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect"
-import { type FileVersion, type ScanResult, scanProject } from "../project/model.ts"
+import { type ScanResult, scanProject } from "../project/model.ts"
 import { DESIGN_DIR, isRuntimePath, isTempFile } from "../project/paths.ts"
 import type { FrameState, Project, Recording, Styles as StylesState } from "../shared/contract.ts"
 import { currentTheme } from "../shared/rounds.ts"
@@ -27,7 +29,44 @@ import { SessionLog } from "./SessionLog.ts"
 import { StudioStore } from "./Studio.ts"
 import { Styles } from "./Styles.ts"
 
-const SNAPSHOT = /^(boards|system)\/.*\.(html|css|md)$/
+// A close without an error also leaves us blind. Reconcile *after* subscription to
+// include saves during startup, backoff and failed rescans, even with no later event.
+export const watchDesign = (
+  fs: FileSystem.FileSystem,
+  design: string,
+  refresh: Effect.Effect<void, unknown>,
+  log: Pick<SessionLog["Service"], "event">,
+) =>
+  Effect.gen(function* () {
+    let delay = 250
+    while (true) {
+      const ready = yield* Deferred.make<void>()
+      const started = Date.now()
+      const result = yield* Effect.suspend(() =>
+        fs
+          .watch(design, {
+            recursive: true,
+            onReady: () => Deferred.doneUnsafe(ready, Effect.void),
+          })
+          .pipe(
+            Stream.filter((e) => {
+              const rel = e.path.split(path.sep).join("/")
+              return !isRuntimePath(rel) && !isTempFile(path.basename(rel))
+            }),
+            Stream.debounce(Duration.millis(100)),
+            Stream.mergeEffect(Deferred.await(ready).pipe(Effect.andThen(refresh))),
+            Stream.runForEach(() => refresh),
+          ),
+      ).pipe(Effect.exit)
+      if (result._tag === "Failure" && Cause.hasInterruptsOnly(result.cause)) return
+      if (Date.now() - started >= 30_000) delay = 250
+      const cause = result._tag === "Failure" ? String(result.cause) : "Stream closed"
+      yield* log.event("watcher.stopped", { cause, retryMs: delay })
+      yield* Effect.logWarning(`The design/ watcher stopped. Retrying in ${delay} ms.`, cause)
+      yield* Effect.sleep(delay)
+      delay = Math.min(delay * 2, 10_000)
+    }
+  })
 
 export class ProjectState extends Context.Service<
   ProjectState,
@@ -78,18 +117,18 @@ export class ProjectState extends Context.Service<
           return result
         })
 
-      const linksOf = (scan: ScanResult) =>
-        scan.project.references.flatMap((g) =>
+      const linksOf = (project: ScanResult["project"]) =>
+        project.references.flatMap((g) =>
           g.items.flatMap((r) =>
             r.kind === "link" && r.url ? [{ path: r.path, url: r.url }] : [],
           ),
         )
 
-      const compose = (scan: ScanResult, s: StylesState) =>
+      const compose = (project: ScanResult["project"], s: StylesState) =>
         Effect.gen(function* () {
-          const threads = yield* comments.threads
+          const { threads, error: commentsError } = yield* comments.current
           const caps = yield* captures.get
-          const references = scan.project.references.map((g) => ({
+          const references = project.references.map((g) => ({
             ...g,
             items: g.items.map((r) => {
               const c = caps.get(r.path)
@@ -107,10 +146,11 @@ export class ProjectState extends Context.Service<
           }))
           const stored = yield* studio.current
           return {
-            ...scan.project,
+            ...project,
             references,
             styles: s,
             comments: threads.map((t) => ({ ...t, anchor: currentTheme(t.anchor, references) })),
+            commentsError,
             studio: stored && {
               ...stored,
               feedback: stored.feedback.map((f) => ({
@@ -121,9 +161,10 @@ export class ProjectState extends Context.Service<
           } satisfies Project
         })
 
-      let versions: ReadonlyMap<string, FileVersion> = new Map()
-      let lastScan = yield* scanProject(root, versions).pipe(Effect.orDie)
-      versions = lastScan.versions
+      let { project: lastScan, versions } = yield* scanProject(root, new Map()).pipe(
+        Effect.retry({ times: 2, delay: 100 }),
+        Effect.orDie,
+      )
       yield* captures.sync(linksOf(lastScan))
       const ref = yield* SubscriptionRef.make<Project>(
         yield* compose(lastScan, yield* timedStyles("full", styles.full)),
@@ -137,66 +178,40 @@ export class ProjectState extends Context.Service<
 
       const refresh = Effect.gen(function* () {
         const scan = yield* scanProject(root, versions)
-        versions = scan.versions
-        lastScan = scan
+        if (scan.changed.length === 0) {
+          versions = scan.versions
+          return
+        }
         for (const p of scan.changed) {
           const data = scan.changedContents.get(p)
-          const version = versions.get(p)?.version ?? 0
-          const snapshot =
-            data && SNAPSHOT.test(p) ? yield* log.snapshot(p, version, data) : undefined
+          const file = scan.versions.get(p)
+          const snapshot = data && file ? yield* log.snapshot(p, file.version, data) : undefined
           yield* log.event(
             "fs.change",
-            data ? { path: p, version, bytes: data.length, snapshot } : { path: p, removed: true },
+            file
+              ? { path: p, version: file.version, bytes: file.bytes, snapshot }
+              : { path: p, removed: true },
           )
         }
         if (scan.changed.includes("comments.json")) yield* comments.reload
-        yield* captures.sync(linksOf(scan))
+        if (scan.changed.some((p) => p.startsWith("references/")))
+          yield* captures.sync(linksOf(scan.project))
         const cssChanged = scan.changed.some((p) => p.startsWith("system/") && p.endsWith(".css"))
         const htmlChanged = scan.changed
           .filter((p) => p.endsWith(".html"))
           .map((p) => path.join(design, p))
-        const before = yield* SubscriptionRef.get(ref)
         const nextStyles = cssChanged
           ? yield* timedStyles("full", styles.full)
           : htmlChanged.length > 0
             ? yield* timedStyles("incremental", styles.incremental(htmlChanged), htmlChanged.length)
             : yield* styles.state
-        if (
-          scan.changed.length === 0 &&
-          nextStyles.version === before.styles.version &&
-          nextStyles.error === before.styles.error
-        ) {
-          return
-        }
-        yield* SubscriptionRef.set(ref, yield* compose(scan, nextStyles))
-      }).pipe(
-        Effect.catchCause((cause) =>
-          log
-            .event("rescan.failed", { cause: String(cause) })
-            .pipe(
-              Effect.andThen(
-                Effect.logWarning("Rescan failed; will retry on the next change", cause),
-              ),
-            ),
-        ),
-        Effect.provideService(FileSystem.FileSystem, fs),
-      )
+        const next = yield* compose(scan.project, nextStyles)
+        yield* SubscriptionRef.set(ref, next)
+        versions = scan.versions
+        lastScan = scan.project
+      }).pipe(Effect.provideService(FileSystem.FileSystem, fs), lock.withPermit)
 
-      // design/ is watched recursively (nested files report nothing otherwise). Ignore .atelier/ and temp files.
-      yield* fs.watch(design, { recursive: true }).pipe(
-        Stream.filter((e) => {
-          const rel = e.path.split(path.sep).join("/")
-          return !isRuntimePath(rel) && !isTempFile(path.basename(rel))
-        }),
-        Stream.debounce(Duration.millis(100)),
-        Stream.runForEach(() => lock.withPermit(refresh)),
-        Effect.catchCause((cause) =>
-          log
-            .event("watcher.stopped", { cause: String(cause) })
-            .pipe(Effect.andThen(Effect.logError("The design/ watcher stopped", cause))),
-        ),
-        Effect.forkScoped,
-      )
+      yield* watchDesign(fs, design, refresh, log).pipe(Effect.forkScoped)
       // Finished link captures are merged in without a rescan.
       yield* captures.updates.pipe(
         Stream.runForEach(() => lock.withPermit(republish)),
@@ -215,7 +230,9 @@ export class ProjectState extends Context.Service<
             ),
           ),
         frameStates: Ref.get(frameStates),
-        refresh: lock.withPermit(refresh),
+        refresh: refresh.pipe(
+          Effect.catchCause((cause) => log.event("rescan.failed", { cause: String(cause) })),
+        ),
         captureLink: (p) => lock.withPermit(captures.start(p).pipe(Effect.tap(() => republish))),
         editDetail: (change) =>
           lock.withPermit(

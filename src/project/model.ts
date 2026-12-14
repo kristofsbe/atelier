@@ -1,8 +1,9 @@
 // Build the Project model from the files in design/ (SPEC §2–3). Folders and file names are the model (V-9).
 
 import { createHash } from "node:crypto"
+import { lstat, readdir } from "node:fs/promises"
 import path from "node:path"
-import { Effect, FileSystem } from "effect"
+import { Effect, FileSystem, Stream } from "effect"
 import type {
   Board,
   Frame,
@@ -12,7 +13,7 @@ import type {
   ReferenceGroup,
   ReferenceKind,
 } from "../shared/contract.ts"
-import { agentLabel, DESIGN_DIR, isRuntimePath, isTempFile } from "./paths.ts"
+import { agentLabel, DESIGN_DIR } from "./paths.ts"
 
 export const DEFAULT_SIZE: FrameSize = { width: 1440, height: 900 }
 
@@ -85,12 +86,31 @@ export const parseLinkFile = (content: string): string | undefined => {
 
 export interface FileVersion {
   readonly hash: string
+  readonly stamp: string
+  readonly bytes: number
+  readonly title?: string
+  readonly size?: FrameSize
+  readonly url?: string
+  readonly name?: string
   readonly version: number
   readonly changedAt: number
 }
 export type Versions = ReadonlyMap<string, FileVersion>
 
-const hashOf = (data: Uint8Array) => createHash("sha1").update(data).digest("hex")
+// Do not descend into runtime logs, captures, hidden folders or symlinks.
+const designFiles = async (design: string) => {
+  const files: string[] = []
+  const pending = [""]
+  for (const dir of pending) {
+    for (const entry of await readdir(path.join(design, dir), { withFileTypes: true })) {
+      if (entry.name.startsWith(".")) continue
+      const rel = dir ? `${dir}/${entry.name}` : entry.name
+      if (entry.isDirectory()) pending.push(rel)
+      else if (entry.isFile()) files.push(rel)
+    }
+  }
+  return files.sort(byName)
+}
 
 // ---------- Scan ----------
 
@@ -101,7 +121,7 @@ export interface ScanResult {
   readonly changed: ReadonlyArray<string>
   /** Every .html file (for the Tailwind scanner). */
   readonly htmlFiles: ReadonlyArray<string>
-  /** Contents of the changed files that still exist (for the session log snapshots). */
+  /** Only changed artwork needed for session log snapshots. */
   readonly changedContents: ReadonlyMap<string, Uint8Array>
 }
 
@@ -124,33 +144,64 @@ const SYSTEM_FIRST = ["specimen.html", "components.html"]
 export const scanProject = Effect.fn("scanProject")(function* (root: string, previous: Versions) {
   const fs = yield* FileSystem.FileSystem
   const design = path.join(root, DESIGN_DIR)
-  const entries = (yield* fs.readDirectory(design, { recursive: true }))
-    .map((p) => p.split(path.sep).join("/"))
-    .filter(
-      (p) =>
-        !isRuntimePath(p) &&
-        !p.split("/").some((seg) => seg.startsWith(".")) &&
-        !isTempFile(path.basename(p)),
-    )
-    .sort(byName)
-
+  const entries = yield* Effect.tryPromise(() => designFiles(design))
   const versions = new Map<string, FileVersion>()
   const changed: Array<string> = []
-  const now = Date.now()
-  const contents = new Map<string, Uint8Array>()
+  const changedContents = new Map<string, Uint8Array>()
+  const decoder = new TextDecoder()
 
   const track = Effect.fn(function* (rel: string) {
-    const data = yield* fs.readFile(path.join(design, rel))
-    contents.set(rel, data)
-    const hash = hashOf(data)
+    const file = path.join(design, rel)
+    // Effect File.Info lacks ctime and rounds mtime to milliseconds. An atomic replacement
+    // can preserve both size and mtime, and an in-place edit can restore the old mtime.
+    const stat = yield* Effect.tryPromise(() => lstat(file, { bigint: true }))
+    if (!stat.isFile()) return yield* Effect.fail(new Error("Design file changed during scan."))
+    const stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
     const prev = previous.get(rel)
-    if (prev && prev.hash === hash) {
+    if (prev?.stamp === stamp) {
       versions.set(rel, prev)
       return prev
     }
-    const v: FileVersion = { hash, version: (prev?.version ?? 0) + 1, changedAt: now }
+
+    const snapshot = /^(boards|system)\/.*\.(html|css|md)$/i.test(rel)
+    const link = rel.startsWith("references/") && referenceKind(rel) === "link"
+    const data = snapshot || link || rel === "atelier.json" ? yield* fs.readFile(file) : undefined
+    const digest = createHash("sha1")
+    if (data) digest.update(data)
+    else
+      yield* fs.stream(file, { chunkSize: 1024 * 1024 }).pipe(
+        Stream.runForEach((chunk) =>
+          Effect.sync(() => {
+            digest.update(chunk)
+          }),
+        ),
+      )
+    const hash = digest.digest("hex")
+    if (prev?.hash === hash) {
+      const current = { ...prev, stamp }
+      versions.set(rel, current)
+      return current
+    }
+
+    const html = data && snapshot && /\.html$/i.test(rel) ? decoder.decode(data) : undefined
+    const url = link ? parseLinkFile(decoder.decode(data)) : undefined
+    const v: FileVersion = {
+      hash,
+      stamp,
+      bytes: Number(stat.size),
+      version: (prev?.version ?? 0) + 1,
+      changedAt: prev ? Date.now() : Number(stat.mtimeMs),
+      ...(html !== undefined
+        ? { title: parseTitle(html, path.basename(rel)), size: parseSize(html) }
+        : {}),
+      ...(url ? { url } : {}),
+      ...(rel === "atelier.json"
+        ? { name: parseProjectName(decoder.decode(data), path.basename(root)) }
+        : {}),
+    }
     versions.set(rel, v)
     changed.push(rel)
+    if (data && snapshot) changedContents.set(rel, data)
     return v
   })
 
@@ -163,21 +214,18 @@ export const scanProject = Effect.fn("scanProject")(function* (root: string, pre
   let name = path.basename(root)
 
   for (const rel of entries) {
-    const info = yield* fs.stat(path.join(design, rel)).pipe(Effect.option)
-    if (info._tag === "None" || info.value.type !== "File") continue
     const parts = rel.split("/")
     const file = parts[parts.length - 1] ?? rel
     const isHtml = file.toLowerCase().endsWith(".html")
     if (isHtml) htmlFiles.push(path.join(design, rel))
 
     const htmlFrame = (board: string, agent: string, v: FileVersion): Frame => {
-      const html = new TextDecoder().decode(contents.get(rel))
       return {
         path: rel,
         board,
         agent,
-        title: parseTitle(html, file),
-        size: parseSize(html),
+        title: v.title ?? file,
+        size: v.size ?? DEFAULT_SIZE,
         version: v.version,
         changedAt: v.changedAt,
       }
@@ -221,15 +269,14 @@ export const scanProject = Effect.fn("scanProject")(function* (root: string, pre
         changedAt: v.changedAt,
       }
       if (kind === "link") {
-        const url = parseLinkFile(new TextDecoder().decode(contents.get(rel)))
+        const url = v.url
         if (url) ref = { ...ref, url, host: new URL(url).host }
       }
       const list = groups.get(group) ?? []
       list.push(ref)
       groups.set(group, list)
     } else if (rel === "atelier.json") {
-      yield* track(rel) // the project name; an edit renames the project live
-      name = parseProjectName(new TextDecoder().decode(contents.get(rel)), path.basename(root))
+      name = (yield* track(rel)).name ?? name
     } else if (rel === "comments.json" || rel === "rounds.json") {
       yield* track(rel) // written by the server; an outside edit triggers a reload
     } else if (rel.startsWith("system/") && rel.endsWith(".css")) {
@@ -268,8 +315,6 @@ export const scanProject = Effect.fn("scanProject")(function* (root: string, pre
     versions,
     changed,
     htmlFiles,
-    changedContents: new Map(
-      changed.filter((p) => contents.has(p)).map((p) => [p, contents.get(p) ?? new Uint8Array()]),
-    ),
+    changedContents,
   } satisfies ScanResult
 })

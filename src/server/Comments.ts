@@ -36,12 +36,21 @@ export const cleanAnchor = (anchor: Anchor): Anchor | undefined => {
   return { ...anchor, path: p, html }
 }
 
-const decodeFile = Schema.decodeUnknownEffect(Schema.fromJsonString(CommentsFile))
+const decodeFile = Schema.decodeUnknownEffect(Schema.fromJsonString(CommentsFile), {
+  onExcessProperty: "error",
+})
+const invalidComments =
+  "Cannot read design/comments.json. Check the file format and permissions before saving comments."
+
+interface CommentState {
+  readonly threads: ReadonlyArray<Thread>
+  readonly error?: string
+}
 
 export class Comments extends Context.Service<
   Comments,
   {
-    readonly threads: Effect.Effect<ReadonlyArray<Thread>>
+    readonly current: Effect.Effect<CommentState>
     /** Re-read comments.json (after an outside edit). Keeps the old threads if the file is invalid. */
     readonly reload: Effect.Effect<void>
     readonly create: (
@@ -74,25 +83,31 @@ export class Comments extends Context.Service<
       const file = path.join(root, DESIGN_DIR, "comments.json")
       const lock = yield* Semaphore.make(1)
 
+      const state = yield* Ref.make<CommentState>({ threads: [] })
+      // Only a missing file means no comments. Keep the last readable threads on any other error.
       const read = Effect.gen(function* () {
-        if (!(yield* fs.exists(file)))
-          return { ok: true as const, threads: [] as ReadonlyArray<Thread> }
-        const raw = yield* fs.readFileString(file)
-        return yield* decodeFile(raw).pipe(
-          Effect.map((f) => ({ ok: true as const, threads: f.threads })),
-          Effect.orElseSucceed(() => ({
-            ok: false as const,
-            threads: [] as ReadonlyArray<Thread>,
-          })),
+        const info = yield* fs.lstat(file).pipe(
+          Effect.catchIf(
+            (e) => e.reason._tag === "NotFound",
+            () => Effect.succeed(null),
+          ),
         )
+        if (!info) return []
+        if (info.type !== "File" || (yield* fs.realPath(file)) !== file)
+          return yield* new CommentError({ message: invalidComments })
+        return (yield* decodeFile(yield* fs.readFileString(file))).threads
       }).pipe(
-        Effect.orElseSucceed(() => ({ ok: false as const, threads: [] as ReadonlyArray<Thread> })),
+        Effect.tap((threads) => Ref.set(state, { threads })),
+        Effect.catch(() =>
+          Effect.gen(function* () {
+            yield* Ref.update(state, ({ threads }) => ({ threads, error: invalidComments }))
+            yield* log.event("comments.invalid", { file: "comments.json" })
+            return yield* new CommentError({ message: invalidComments })
+          }),
+        ),
       )
-
-      const initial = yield* read
-      if (!initial.ok) yield* log.event("comments.invalid", { file: "comments.json" })
-      const state = yield* Ref.make(initial.threads)
-      const fileOk = yield* Ref.make(initial.ok)
+      const reload = lock.withPermit(read.pipe(Effect.ignore))
+      yield* reload
       const selection = yield* Ref.make<Anchor | null>(null)
 
       const write = (threads: ReadonlyArray<Thread>) =>
@@ -110,13 +125,7 @@ export class Comments extends Context.Service<
       const update = (id: string, f: (t: Thread) => Thread) =>
         lock.withPermit(
           Effect.gen(function* () {
-            if (!(yield* Ref.get(fileOk))) {
-              return yield* new CommentError({
-                message:
-                  "design/comments.json is invalid JSON, so Atelier won't overwrite it. Fix or remove the file, then try again.",
-              })
-            }
-            const threads = yield* Ref.get(state)
+            const threads = yield* read
             const wanted = id.trim().replace(/^#/, "")
             const index = threads.findIndex((t) => t.id === wanted || String(t.number) === wanted)
             const current = threads[index]
@@ -128,7 +137,7 @@ export class Comments extends Context.Service<
             const next = f(current)
             const all = threads.map((t, i) => (i === index ? next : t))
             yield* write(all)
-            yield* Ref.set(state, all)
+            yield* Ref.set(state, { threads: all })
             return next
           }),
         )
@@ -148,13 +157,7 @@ export class Comments extends Context.Service<
               })
             if (!text.trim())
               return yield* new CommentError({ message: "A comment needs some text." })
-            if (!(yield* Ref.get(fileOk))) {
-              return yield* new CommentError({
-                message:
-                  "design/comments.json is invalid JSON, so Atelier won't overwrite it. Fix or remove it first.",
-              })
-            }
-            const threads = yield* Ref.get(state)
+            const threads = yield* read
             const approved = proposal && threads.find((t) => t.proposal?.id === proposal.id)
             if (approved) return approved
             const now = Date.now()
@@ -169,7 +172,7 @@ export class Comments extends Context.Service<
             }
             const all = [...threads, thread]
             yield* write(all)
-            yield* Ref.set(state, all)
+            yield* Ref.set(state, { threads: all })
             yield* log.event("comment.create", {
               id: thread.id,
               number: thread.number,
@@ -206,17 +209,8 @@ export class Comments extends Context.Service<
           ),
         )
 
-      const reload = lock.withPermit(
-        Effect.gen(function* () {
-          const r = yield* read
-          yield* Ref.set(fileOk, r.ok)
-          if (r.ok) yield* Ref.set(state, r.threads)
-          else yield* log.event("comments.invalid", { file: "comments.json" })
-        }),
-      )
-
       return Comments.of({
-        threads: Ref.get(state),
+        current: Ref.get(state),
         reload,
         create,
         reply,

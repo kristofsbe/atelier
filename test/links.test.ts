@@ -8,7 +8,7 @@ import { expect, it, vi } from "vitest"
 import { initProject } from "../src/project/init.ts"
 import { startServer } from "../src/server/main.ts"
 import { type Project, Routes } from "../src/shared/contract.ts"
-import { mcpSession, press, scrub, waitFor } from "./client.ts"
+import { instanceHeader, mcpSession, press, scrub, waitFor } from "./client.ts"
 
 const url = "https://studio.test/type"
 const ref = "references/studio.test-type.url"
@@ -74,7 +74,7 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
       server = start()
       expect(await waitFor(() => existsSync(info), 10000)).toBe(true)
       base = `http://127.0.0.1:${JSON.parse(readFileSync(info, "utf8")).port}`
-      await owner.goto(base)
+      await owner.goto(base, { waitUntil: "domcontentloaded" })
       await owner.getByLabel("Website URL").waitFor()
     }
     const project = async () =>
@@ -128,7 +128,7 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
     expect(
       (
         await owner.request.post(base + Routes.capture, {
-          headers: { origin: base },
+          headers: { ...(await instanceHeader(base)), origin: base },
           data: { path: url },
         })
       ).status(),
@@ -214,7 +214,7 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
       arguments: { path: ref, detail: clip?.detail.id, startMs: 300 },
     }
     const { results } = await mcpSession(root, [
-      { name: "overview", arguments: {} },
+      { name: "overview", arguments: { detail: sample.detail.id } },
       { name: "view", arguments: { path: ref } },
       fontView,
       clipView,

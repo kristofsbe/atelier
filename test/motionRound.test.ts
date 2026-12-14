@@ -121,6 +121,10 @@ it("synchronizes live motion drafts in milliseconds and carries a chosen element
     write("1B", 2500)
     await expect.poll(() => slider.getAttribute("max")).toBe("2500")
     await scrub(1500)
+    await page.evaluate(
+      'window.dispatchEvent(new CustomEvent("atelier:frame-ready", { detail: "boards/round-01/1B.html" }))',
+    )
+    expect(await slider.inputValue()).toBe("1500")
     expect(await position("1A")).toBeCloseTo(100)
     expect(await position("1B")).toBeCloseTo(60)
     await click("Focus")

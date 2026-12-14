@@ -25,7 +25,7 @@ import {
   type Trace,
 } from "../src/shared/contract.ts"
 import { library, matches, organized } from "../src/shared/library.ts"
-import { mcpSession, waitFor } from "./client.ts"
+import { instanceHeader, mcpSession, waitFor } from "./client.ts"
 
 const ref = "references/studio.test-home.url"
 const id = "a".repeat(32)
@@ -269,7 +269,11 @@ it("searches legacy captures, persists collections and serves the same filtered 
     await expect.poll(() => row.count()).toBe(2)
     const res = await fetch(base + Routes.studio, {
       method: "POST",
-      headers: { origin: base, "content-type": "application/json" },
+      headers: {
+        ...(await instanceHeader(base)),
+        origin: base,
+        "content-type": "application/json",
+      },
       body: JSON.stringify({
         action: "organize",
         entry: { ...entry, path: "references/gone.svg" },

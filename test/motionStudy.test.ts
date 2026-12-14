@@ -19,7 +19,7 @@ import { initProject } from "../src/project/init.ts"
 import { detailsIn } from "../src/server/details.ts"
 import { startServer } from "../src/server/main.ts"
 import { MAX_OBSERVATIONS, MAX_STUDIES, Recording, Routes } from "../src/shared/contract.ts"
-import { scrub, waitFor } from "./client.ts"
+import { instanceHeader, scrub, waitFor } from "./client.ts"
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-study-")))
 const design = path.join(root, "design")
@@ -123,7 +123,7 @@ it("validates the recording route and retains only bounded measurements", async 
     (
       await fetch(base + Routes.recording, {
         method: "POST",
-        headers: { origin, "content-type": "application/json" },
+        headers: { ...(await instanceHeader(base)), origin, "content-type": "application/json" },
         body: JSON.stringify({ action: "study", path: ref, detail: id, study: value, ...extras }),
       })
     ).status
@@ -186,6 +186,7 @@ it.skipIf(!canDecode)(
         await owner.getByRole("button", { name: /Replay/ }).click()
         await owner.waitForFunction("document.querySelector('.film video')?.readyState>=2")
         await scrub(owner, 1000)
+        await owner.getByText("Technical evidence", { exact: true }).click()
         await panel.locator("summary").click()
       }
       await open()
