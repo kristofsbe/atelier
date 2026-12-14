@@ -8,7 +8,7 @@ import {
   sourcePath,
   tracePath,
 } from "../shared/contract.ts"
-import { anchorTheme, forTarget, roundTitle } from "../shared/rounds.ts"
+import { anchorTheme, forTarget, pinText, roundTitle } from "../shared/rounds.ts"
 import { momentLabel, recordingNotice } from "../shared/timeline.ts"
 import { invalidStudio } from "./Studio.ts"
 
@@ -59,7 +59,7 @@ const source = (anchor: Anchor, p: Project) => {
     region: m?.region,
   }
   return (
-    `view(${JSON.stringify(query)})${point && !detail ? ` · pin at ${point.x},${point.y}` : ""}` +
+    `view(${JSON.stringify(query)})${point && !detail ? ` · pin at ${pinText(anchor, p)}` : ""}` +
     (detail?.pagePath ? ` · from ${detail.pagePath}` : "") +
     (detail?.sample ? ` · measured style (untrusted) ${JSON.stringify(detail.sample)}` : "")
   )

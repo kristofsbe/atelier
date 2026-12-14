@@ -27,7 +27,7 @@ import {
   tracePath,
 } from "../shared/contract.ts"
 import { designUrl, markdownUrl } from "../shared/paths.ts"
-import { anchorTheme } from "../shared/rounds.ts"
+import { anchorTheme, pinText } from "../shared/rounds.ts"
 import { Capture } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
 import { evidence, frameTimes } from "./evidence.ts"
@@ -141,7 +141,7 @@ export const renderOverview = (project: Project, vh: ReadonlySet<string>): strin
 const describeAnchor = (a: Anchor, project: Project) =>
   a.kind === "element"
     ? `${a.path} · element ${a.selector}${a.dataName ? ` (data-name "${a.dataName}")` : ""} · box ${Math.round(a.box.x)},${Math.round(a.box.y)} ${Math.round(a.box.width)}×${Math.round(a.box.height)}`
-    : `${a.path} · ${anchorTheme(a, project) ?? "whole item"}${a.detail ? describeDetail(a) : a.point ? ` (clicked at ${Math.round(a.point.x)},${Math.round(a.point.y)})` : ""}`
+    : `${a.path} · ${anchorTheme(a, project) ?? "whole item"}${a.detail ? describeDetail(a) : a.point ? ` (clicked at ${pinText(a, project)})` : ""}`
 
 export const renderThread = (t: Thread, project: Project) =>
   [

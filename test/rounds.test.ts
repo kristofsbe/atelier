@@ -13,7 +13,9 @@ import path from "node:path"
 import { Schema } from "effect"
 import { chromium } from "playwright-core"
 import { expect, it } from "vitest"
-import { Round, type Studio, type Thread } from "../src/shared/contract.ts"
+import { handoff, history } from "../src/server/history.ts"
+import { renderThread } from "../src/server/Tools.ts"
+import { type Project, Round, type Studio, type Thread } from "../src/shared/contract.ts"
 import { forTarget, ownerNotes } from "../src/shared/rounds.ts"
 import { combined, edition, editorial, graphic, reference } from "./artwork.ts"
 import { connect, waitFor } from "./client.ts"
@@ -73,6 +75,76 @@ it("matches only the picked element and owner wording, and reads older rounds", 
       ],
     }),
   ).toBe(true)
+})
+
+it("reports website pins in screenshot pixels and keeps other points raw", () => {
+  const website = { kind: "item" as const, path: "references/benji.url", theme: "dark" as const }
+  const pin = { ...website, point: { x: 130, y: 92 } }
+  const photo = { kind: "item" as const, path: "references/photo.png", point: { x: 130, y: 92 } }
+  const box = { x: 900, y: 40, width: 200, height: 100 }
+  const clip = {
+    ...website,
+    point: { x: 200, y: 9 },
+    detail: { id: "d".repeat(32), box, source: "page" as const },
+  }
+  const ref = { name: "x", version: 1, changedAt: 1 }
+  const shot = { status: "ok" as const, png: "references/.captures/benji.png" }
+  const thread = (id: string, number: number, anchor: Thread["anchor"]): Thread => ({
+    id,
+    number,
+    anchor,
+    status: "open",
+    createdAt: 1,
+    messages: [{ author: "owner", text: "Keep the dates aligned", at: 1 }],
+  })
+  const notes = [pin, photo, clip].map((anchor, i) => ({
+    id: `c-${i + 1}`,
+    number: i + 1,
+    anchor,
+    text: "Keep the dates aligned",
+    priority: true,
+  }))
+  const round: Round = {
+    number: 1,
+    kind: "mockups",
+    created: 1,
+    brief: "Index",
+    focus: "",
+    references: [],
+    notes,
+    feedback: [{ anchor: pin, verdict: null, picked: true }],
+    jobs: [],
+  }
+  const project: Project = {
+    name: "Trial",
+    root: "/trial",
+    boards: [],
+    system: [],
+    systemDocs: [],
+    designMd: null,
+    styles: { version: 1, error: null },
+    comments: [],
+    references: [
+      {
+        name: "Loose",
+        items: [
+          { ...ref, path: website.path, kind: "link", capture: { ...shot, dark: shot } },
+          { ...ref, path: photo.path, kind: "image" },
+        ],
+      },
+    ],
+    studio: { version: 1, brief: "Index", feedback: [], rounds: [round] },
+  }
+  const scaled = "585,414 in 1440 px-wide screenshot pixels"
+  expect(renderThread(thread("c-1", 1, pin), project)).toContain(`dark (clicked at ${scaled})`)
+  expect(renderThread(thread("c-2", 2, photo), project)).toContain("whole item (clicked at 130,92)")
+  expect(renderThread(thread("c-3", 3, clip), project)).toContain("detail at 900,40 200×100")
+  const frozen = handoff(project, round)
+  expect(frozen).toContain(`"theme":"dark"}) · pin at ${scaled}`)
+  expect(frozen.match(/pin at 585,414/g)).toHaveLength(2)
+  expect(frozen).toContain('photo.png"}) · pin at 130,92\n')
+  expect(frozen).not.toMatch(/pin at (130,92 in|200,9)/)
+  expect(history(project)).toContain(`pin at ${scaled}`)
 })
 
 it("directs concurrent MCP workers, mixes picks, then critiques and revises a system", async () => {

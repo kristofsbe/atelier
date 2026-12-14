@@ -1,5 +1,7 @@
 import {
   type Anchor,
+  CARD_WIDTH,
+  PAGE_WIDTH,
   type Project,
   type Round,
   type RoundNote,
@@ -53,6 +55,16 @@ export const anchorTheme = (a: Anchor, project: Project) => {
   if (a.theme) return a.theme
   if (project.references.some((g) => g.items.some((r) => r.path === a.path && r.capture?.dark)))
     return "light"
+}
+
+/** A whole-website pin in its full screenshot's pixels. The canvas stores it in the 320 px card. */
+export const pinText = (a: Anchor, project: Project) => {
+  if (a.kind !== "item" || a.detail || !a.point) return
+  const ref = project.references.flatMap((g) => g.items).find((r) => r.path === a.path)
+  const side = anchorTheme(a, project) === "dark" ? ref?.capture?.dark : ref?.capture
+  const scale = ref?.kind === "link" && side?.png && !side.original ? PAGE_WIDTH / CARD_WIDTH : 1
+  const at = `${Math.round(a.point.x * scale)},${Math.round(a.point.y * scale)}`
+  return scale === 1 ? at : `${at} in ${PAGE_WIDTH} px-wide screenshot pixels`
 }
 
 export const sampleLabel = (sample: StyleSample) => {
