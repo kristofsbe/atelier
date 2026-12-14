@@ -2,10 +2,11 @@
 export const RECORD_MS = 6 * 60_000
 export const RECORD_BYTES = 120_000_000
 
-export function recordingWarning(ms: number, bytes: number) {
-  if (bytes >= RECORD_BYTES * 0.9) return "Approaching 120 MB. This part will save automatically."
-  if (ms >= RECORD_MS * 0.9) return "Approaching 6 minutes. This part will save automatically."
-  return ""
+// Leave room for a timeslice and the encoder's final dataavailable event.
+export function segmentLimit(ms: number, bytes: number) {
+  if (bytes >= RECORD_BYTES - 3_000_000) return "size"
+  if (ms >= RECORD_MS - 1000) return "time"
+  return undefined
 }
 
 // Prefer higher temporal resolution for small UI gestures without spending a

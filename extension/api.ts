@@ -30,7 +30,9 @@ export type Session = {
   away: boolean
   stage: Stage
   ms: number
-  warning: string
+  saved: number
+  pending: number
+  markLimit: boolean
   marks: number
   site: string
   mic: boolean

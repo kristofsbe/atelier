@@ -54,9 +54,13 @@ export function Chapters({
         </button>
       )}
       <small title="Recorded time skips switches. Estimates from save times include pauses and processing.">
-        {part && gap >= 100
-          ? `~${(gap / 1000).toFixed(1)}s gap before part`
-          : "Switch gaps skipped"}
+        {current?.automatic
+          ? "Automatic save"
+          : part && gap >= 100
+            ? `~${(gap / 1000).toFixed(1)}s gap before part`
+            : next?.automatic
+              ? "Playback continues automatically"
+              : "Switch gaps skipped"}
       </small>
     </div>
   )
@@ -215,7 +219,7 @@ export function ReplayTimeline({
               {part === i && (
                 <Strip chapter={c} from={a - c.start} to={b - c.start} peaks={peaks} />
               )}
-              {i > 0 && a === c.start && <i className="switch-gap" />}
+              {!c.automatic && i > 0 && a === c.start && <i className="switch-gap" />}
             </div>
           )
         })}
@@ -229,7 +233,7 @@ export function ReplayTimeline({
           />
         )}
         {marks?.map((m) => (
-          <i key={m} className="time-mark" style={{ left: position(m + offset) }} />
+          <i key={m} className="time-mark" style={{ left: position(m) }} />
         ))}
         <div className="playhead" style={{ left: position(time) }} />
         <input

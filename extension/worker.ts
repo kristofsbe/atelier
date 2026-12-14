@@ -235,14 +235,12 @@ type Command = {
   stage: string
   away: boolean
   marked?: boolean
-  nearLimit?: boolean
 }
 function badgeText(m: Command) {
   if (m.stage === "paused") return "Ⅱ"
   if (m.stage === "failed") return "!"
   if (m.stage === "saving") return "…"
   if (m.marked) return "✓"
-  if (m.nearLimit) return "REC!"
   return m.away ? "REC↗" : "REC"
 }
 // The popup can poll while the offscreen document is closing.
@@ -265,6 +263,12 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
     return true
   }
   if (sender.url === chrome.runtime.getURL("recorder.html")) {
+    if (cmd === "part") {
+      const r = await live()
+      if (r?.pointer && !r.paused)
+        await chrome.tabs.sendMessage(r.tabId, { part: r.id }, { frameId: 0 }).catch(() => {})
+      return true
+    }
     if (cmd === "lostMic") {
       await chrome.storage.session.remove(["microphone", "micEnabled"])
       return true
@@ -346,10 +350,10 @@ const runAction = async (m: Action) => {
           throw Error("Update the project server before continuing.")
         await api(r.pair, "status")
         await active(m.tabId, url.href)
-        await start(m.tabId, m.site, r.pair, r.mic, r.pointer, r.part + 1, saved.previous)
+        await start(m.tabId, m.site, r.pair, r.mic, r.pointer, saved.part + 1, saved.previous)
       } catch (e) {
         throw Error(
-          `Stopped. ${savedParts(r.part)} to ${r.pair.project}. Next part did not start. ${message(e)}`,
+          `Stopped. ${savedParts(saved.part ?? r.part)} to ${r.pair.project}. Next part did not start. ${message(e)}`,
         )
       }
       return {}
@@ -364,7 +368,11 @@ const runAction = async (m: Action) => {
     await notify("")
     return {}
   }
-  if (["pause", "resume", "mark", "stop", "discard", "retry", "download"].includes(cmd))
+  if (
+    ["pause", "resume", "mark", "stop", "discard", "retry", "download", "downloadNext"].includes(
+      cmd,
+    )
+  )
     return control(cmd)
   if (!pair) throw Error("Connect a project first.")
   if (cmd === "check") return api(pair, "status")
@@ -421,7 +429,8 @@ async function control(cmd: string) {
     await listen(next)
     return {}
   }
-  if (["mark", "stop", "discard", "retry", "download"].includes(cmd)) return recorder(cmd)
+  if (["mark", "stop", "discard", "retry", "download", "downloadNext"].includes(cmd))
+    return recorder(cmd)
 }
 // Only Chrome's trusted command event can enter here. Use the same approved
 // destination, activeTab checks and explicit session choices as the popup.

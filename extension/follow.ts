@@ -283,10 +283,18 @@ export function follow(id: string) {
     clearTimeout(timer)
     clearInterval(sweep)
   }
-  function cleanup(m: { stop: string }) {
+  function cleanup(m: { stop?: string; part?: string }) {
     if (m.stop === id) stop()
+    else if (m.part === id) {
+      // The new trace needs a baseline even if the canvas never moved.
+      clearTimeout(timer)
+      timer = setTimeout(stop, 30 * 60_000)
+      for (const node of surfaces.keys()) observed.delete(node)
+      scan()
+      send({})
+    }
   }
-  const timer = setTimeout(stop, 30 * 60_000)
+  let timer = setTimeout(stop, 30 * 60_000)
   chrome.runtime.onMessage.addListener(cleanup)
   for (const type of ["pointermove", "pointerdown", "pointerup", "scroll"])
     window.addEventListener(type, observe, opts)

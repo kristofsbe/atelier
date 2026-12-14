@@ -4,6 +4,7 @@ The owner's corrected brief supersedes the v2 scope limits in V-1, V-4, V-7 and 
 
 | Decision | Reason |
 |---|---|
+| Continue long Chrome tab recordings on the same live tracks. | The portfolio extension save at 2026-12-14 12:04 UTC recorded 132.212 s on LeeRob. Its 119,131,127-byte file ended on size, 9.826 s after returning to the tab. Keep the per-file budgets, release saved data and group linked automatic saves in Brief and Replay. Tab switches remain explicit. Isolated Chrome keeps its existing stop limits. |
 | Bind each project to one writer and each open document to one server run. | A concurrent startup trial lost ten of twenty comments. A separate port reuse trial let an old tab edit another project. Lock before initialization, check every canvas write and reload on a changed server ID. Preserve malformed metadata for repair. |
 | Page assignments and retain original pick evidence. | The review's 30-comment, 20-reaction trial produced 222,458 characters and a stranded claim. Give direction and picks first. Recover with an exact claim retry or a read-only request. Pull saved HTML and full threads on demand. Check targets before offering a live crop. |
 | Keep round decisions explicit until implementation. | The portfolio log recorded 18 app starts and one brief save in the reviewed sample. Keep separate local drafts. Freeze selected collection and liked paths, note status and owner priorities. Copy the completed edition and reasoning into the handoff. |

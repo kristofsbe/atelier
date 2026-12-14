@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { captureRate, recordingWarning, videoBitrate } from "../src/shared/quality.ts"
+import { captureRate, segmentLimit, videoBitrate } from "../src/shared/quality.ts"
 import { videoStats, webmTiming } from "../src/shared/webm.ts"
 
 it("scales the encoding budget to captured pixels and expected motion within fixed bounds", () => {
@@ -13,10 +13,10 @@ it("scales the encoding budget to captured pixels and expected motion within fix
   expect(captureRate(8)).toBe(60)
 })
 
-it("warns before either the tab time or byte budget runs out", () => {
-  expect(recordingWarning(300_000, 107_999_999)).toBe("")
-  expect(recordingWarning(324_000, 0)).toContain("6 minutes")
-  expect(recordingWarning(130_000, 108_000_000)).toContain("120 MB")
+it("rotates before the final encoder flush reaches the server limits", () => {
+  expect(segmentLimit(358_999, 116_999_999)).toBeUndefined()
+  expect(segmentLimit(359_000, 0)).toBe("time")
+  expect(segmentLimit(130_000, 117_000_000)).toBe("size")
 })
 
 // Minimal streaming WebM with audio before video, unknown-sized segment and

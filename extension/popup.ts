@@ -78,7 +78,11 @@ function recording(s: Session) {
   action("stop").classList.toggle("primary", !!el("#handoff").hidden)
   const running = paused || s.stage === "recording"
   el("#binding").textContent = [
-    s.part > 1 ? `${savedParts(s.part - 1)}.` : "",
+    s.saved ? `${savedParts(s.saved)}.` : "",
+    running && s.pending ? "Saving in the background." : "",
+    s.stage === "failed" && s.pending > 1
+      ? "Two parts need saving. Retry both or download each one."
+      : "",
     s.stage === "recording"
       ? elsewhere
         ? "Recording another tab only."
@@ -110,9 +114,12 @@ function recording(s: Session) {
   el("#retry").hidden = s.stage !== "failed"
   action("pause").hidden = paused
   action("resume").hidden = !paused
-  action("mark").disabled = paused || s.marks >= 256
+  action("mark").disabled = paused || s.markLimit
   action("discard").hidden = s.stage === "saving" || s.stage === "starting"
-  notice(s.error || handoffError || (running ? s.warning : ""), !!s.error || !!handoffError)
+  action("discard").disabled = running && s.pending > 0
+  action("downloadNext").hidden = s.pending < 2
+  action("download").textContent = s.pending > 1 ? "Download first WebM" : "Download WebM"
+  notice(s.error || handoffError || "", !!s.error || !!handoffError)
 }
 async function status() {
   const { session, notice: text, switching } = await send("status")
@@ -189,7 +196,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
         return
       }
       if (cmd === "discard" && b.textContent === "Discard") {
-        b.textContent = "Confirm discard"
+        b.textContent = "Discard unsaved parts?"
         return
       }
       if (cmd === "start") {
@@ -200,9 +207,10 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
       if (cmd === "continue") {
         action("discard").textContent = "Discard"
       }
-      if (cmd === "download" && result?.url) {
+      if ((cmd === "download" || cmd === "downloadNext") && result?.url) {
         const link = document.createElement("a")
-        link.download = "atelier-recording.webm"
+        link.download =
+          cmd === "downloadNext" ? "atelier-recording-next.webm" : "atelier-recording.webm"
         link.href = result.url
         link.click()
       }

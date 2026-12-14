@@ -1,12 +1,6 @@
 import { pagePath } from "../src/shared/browser.ts"
 import type { PageMarker } from "../src/shared/contract.ts"
-import {
-  captureRate,
-  RECORD_BYTES,
-  RECORD_MS,
-  recordingWarning,
-  videoBitrate,
-} from "../src/shared/quality.ts"
+import { captureRate, RECORD_MS, segmentLimit, videoBitrate } from "../src/shared/quality.ts"
 import {
   type Hover,
   message,
@@ -21,33 +15,82 @@ import {
 
 const video = document.createElement("video")
 video.muted = true
+// Each encoder owns its final dataavailable and stop events, even after
+// another encoder has started writing the same live tab and audio tracks.
+class Segment {
+  readonly recorder: MediaRecorder
+  readonly ready: Promise<void>
+  chunks: Blob[] = []
+  bytes = 0
+  ms = 0
+  endedBy = "manual"
+  focus: { ms: number; away: boolean }[] = []
+  marks: number[] = []
+  sampleBytes = 0
+  samples: (Hover & { ms: number })[] = []
+  pages: PageMarker[] = []
+  pointer: { ms: number; x: number; y: number; buttons: number }[] = []
+  scroll: { ms: number; x: number; y: number }[] = []
+  frames: HTMLCanvasElement[] = []
+  poster?: HTMLCanvasElement
+  stride = 400
+  last = -400
+
+  constructor(stream: MediaStream, settings: MediaRecorderOptions) {
+    const recorder = new MediaRecorder(stream, settings)
+    this.recorder = recorder
+    this.ready = new Promise((resolve) => {
+      recorder.onstop = () => {
+        resolve()
+        if (current === this) finish("closed")
+      }
+    })
+    recorder.onerror = () => {
+      if (current === this) finish("closed")
+    }
+    recorder.ondataavailable = ({ data }) => {
+      if (data.size) {
+        this.chunks.push(data)
+        this.bytes += data.size
+      }
+      if (current === this && recorder.state === "recording") rotateIfNeeded()
+    }
+    recorder.start(500)
+  }
+
+  original() {
+    return new Blob(this.chunks, { type: "video/webm" })
+  }
+}
+
 let options: Start,
-  recorder: MediaRecorder,
+  current: Segment,
+  settings: MediaRecorderOptions,
   stage: Stage = "starting",
   began = 0,
   elapsed = 0,
-  bytes = 0,
+  priorMs = 0,
+  priorMarks = 0,
+  saved = 0,
   timer = 0,
   error = ""
-let endedBy = "manual"
 let cancelled = false
 let lostMic = false,
   markedUntil = 0
 let away = false
-const focus: { ms: number; away: boolean }[] = []
-let handoff: ((result: { previous?: string; error?: string }) => void) | undefined
+let handoff: ((result: { previous?: string; part?: number; error?: string }) => void) | undefined
+const tracks: MediaStreamTrack[] = []
+const queue: Segment[] = []
+let draining = false
+let stopNotice = ""
 function recordFocus() {
+  const focus = current?.focus
   if (stage === "recording" && focus.length < 256 && (focus.at(-1)?.away ?? false) !== away)
     focus.push({ ms: clock(), away })
 }
-const chunks: Blob[] = []
-const tracks: MediaStreamTrack[] = []
-const marks: number[] = []
-let sampleBytes = 0
-const samples: (Hover & { ms: number })[] = []
-const pages: PageMarker[] = []
 let documentIndex = 1
 function navigate(path: string, kind: PageMarker["kind"]) {
+  const pages = current?.pages
   if (stage !== "recording" || pages.length >= 128) return
   const ms = clock()
   const last = pages.at(-1)
@@ -57,23 +100,19 @@ function navigate(path: string, kind: PageMarker["kind"]) {
   if (kind === "document" && pages.length) documentIndex++
   pages.push({ ms, kind, path, document: documentIndex })
 }
-const pointer: { ms: number; x: number; y: number; buttons: number }[] = []
-const scroll: { ms: number; x: number; y: number }[] = []
-let frames: HTMLCanvasElement[] = []
-let poster: HTMLCanvasElement | undefined
-let stride = 400,
-  last = -400
 const clock = () =>
   Math.min(RECORD_MS, Math.round(elapsed + (stage === "recording" ? performance.now() - began : 0)))
 const state = (): Session => ({
   stage,
   tabId: options?.tabId ?? -1,
   part: options?.part ?? 1,
+  saved,
+  pending: queue.length,
   pointer: !!options?.pointer,
   away,
-  ms: clock(),
-  warning: recordingWarning(clock(), bytes),
-  marks: marks.length,
+  ms: priorMs + clock(),
+  marks: priorMarks + (current?.marks.length ?? 0),
+  markLimit: current?.marks.length === 256,
   site: options
     ? `${new URL(options.site.url).host} → ${options.pair.project} · ${options.pair.port}`
     : "",
@@ -89,14 +128,13 @@ const tell = (command: string, text: string) =>
       stage,
       away,
       marked: performance.now() < markedUntil,
-      nearLimit: !!recordingWarning(clock(), bytes),
     })
     .catch(() => {})
 const badge = () =>
   tell(
     "badge",
     error ||
-      `${recordingWarning(clock(), bytes)} ${away && stage === "recording" ? "Recording another tab" : stage} · ${options.mic ? (stage === "paused" ? "Mic paused" : stage === "recording" ? "Mic on" : "Mic stopped") : "Mic off"} · Part ${options.part} · ${time(clock())} · ${state().site}`.trim(),
+      `${away && stage === "recording" ? "Recording another tab" : stage} · ${options.mic ? (stage === "paused" ? "Mic paused" : stage === "recording" ? "Mic on" : "Mic stopped") : "Mic off"} · Part ${options.part} · ${time(priorMs + clock())} · ${state().site}`.trim(),
   )
 const release = () => {
   clearInterval(timer)
@@ -114,16 +152,17 @@ function image(maxWidth: number, maxHeight: number) {
 }
 function snapshot() {
   if (!video.videoWidth || video.readyState < 2) return
-  if (!poster) poster = image(1440, 1080)
+  const { last, stride, frames } = current
+  if (!current.poster) current.poster = image(1440, 1080)
   if (clock() - last < stride) return
-  last = clock()
+  current.last = clock()
   frames.push(image(480, 320))
   if (frames.length > 12) {
-    frames = frames.filter((_, i) => !(i % 2))
-    stride *= 2
+    current.frames = frames.filter((_, i) => !(i % 2))
+    current.stride *= 2
   }
 }
-function sheet() {
+function sheet(frames: HTMLCanvasElement[]) {
   const first = frames[0]
   if (!first) throw Error("No frames received. Download the original if available.")
   const output = document.createElement("canvas")
@@ -148,82 +187,159 @@ const png = (canvas: HTMLCanvasElement) =>
       blob ? resolve(blob) : reject(Error("Could not encode the preview.")),
     ),
   )
-const original = () => new Blob(chunks, { type: "video/webm" })
-async function save() {
-  stage = "saving"
-  error = ""
-  void badge()
+async function save(part: Segment) {
+  if (!part.poster || !part.chunks.length)
+    throw Error("No video frames. Try recording a little longer.")
+  const { pair, site, tab, mic } = options
+  const result = await upload(
+    pair,
+    {
+      ...site,
+      action: "clip",
+      previous: options.previous,
+      focus: part.focus,
+      tab,
+      microphone: !!mic,
+      ms: Math.max(1, part.ms),
+      endedBy: part.endedBy,
+      pages: part.pages,
+      samples: part.samples,
+      limited: part.sampleBytes > 1800000,
+      marks: part.marks,
+      scroll: part.scroll,
+      pointer: part.pointer,
+    },
+    await png(part.poster),
+    await png(sheet(part.frames)),
+    part.original(),
+  )
+  if (!/^[a-f0-9]{32}$/.test(result.id)) throw Error("Update the project server before continuing.")
+  options.previous = result.id
+  saved++
+}
+
+// At most one background save and one live (or final) part. Stop and
+// handoff close the tracks immediately, then wait for every acknowledgement.
+async function drain() {
+  if (draining) return
+  draining = true
   try {
-    if (!poster || !chunks.length) throw Error("No video frames. Try recording a little longer.")
-    const { pair, site, tab, mic } = options
-    const result = await upload(
-      pair,
-      {
-        ...site,
-        action: "clip",
-        previous: options.previous,
-        focus,
-        tab,
-        microphone: !!mic,
-        ms: Math.max(1, clock()),
-        endedBy,
-        pages,
-        samples,
-        limited: sampleBytes > 1800000,
-        marks,
-        scroll,
-        pointer,
-      },
-      await png(poster),
-      await png(sheet()),
-      original(),
-    )
-    if (handoff) {
-      handoff({ previous: result.id })
+    while (queue.length) {
+      const part = queue[0]
+      if (!part) break
+      await part.ready
+      if (part === current && priorMs && !part.bytes) {
+        stopNotice = "Chrome emitted no frames for the final part."
+      } else {
+        await save(part)
+      }
+      queue.shift()
+    }
+    if (stage !== "saving") return
+    if (handoff && options.previous) {
+      handoff({ previous: options.previous, part: saved })
       handoff = undefined
       return
     }
     const reason = lostMic
-      ? " Microphone disconnected. Set it up again."
-      : endedBy === "navigation"
-        ? " Tab left the site."
-        : endedBy === "closed"
-          ? " Tab capture ended."
-          : endedBy === "manual"
-            ? ""
-            : ` Reached the ${endedBy} limit.`
-    await tell("done", `Stopped. ${savedParts(options.part)} to ${pair.project}.${reason}`)
+      ? "Microphone disconnected. Set it up again."
+      : current.endedBy === "navigation"
+        ? "Tab left the site."
+        : current.endedBy === "closed"
+          ? "Tab capture ended."
+          : ""
+    await tell(
+      "done",
+      [`Stopped. ${savedParts(saved)} to ${options.pair.project}.`, reason, stopNotice]
+        .filter(Boolean)
+        .join(" "),
+    )
   } catch (e) {
+    finish("closed")
+    await Promise.all(queue.map((part) => part.ready))
     await tell("release", "")
     stage = "failed"
     error = message(e)
     await badge()
     handoff?.({ error })
     handoff = undefined
+  } finally {
+    draining = false
   }
+}
+function seal(part: Segment, reason: string, ms: number) {
+  part.ms = ms
+  part.endedBy = reason
+  queue.push(part)
+  if (part.recorder.state !== "inactive") part.recorder.stop()
+}
+function rotateIfNeeded() {
+  if (stage !== "recording") return
+  const reason = segmentLimit(clock(), current.bytes)
+  if (!reason) return
+  if (queue.length) {
+    stopNotice = "Recording stopped because the previous part was still saving."
+    finish(reason)
+    return
+  }
+  const old = current
+  let next: Segment
+  try {
+    next = new Segment(old.recorder.stream, settings)
+  } catch {
+    stopNotice = "Chrome could not start the next part."
+    finish(reason)
+    return
+  }
+  const ms = clock()
+  current = next
+  began = performance.now()
+  elapsed = 0
+  priorMs += ms
+  priorMarks += old.marks.length
+  options.part++
+  seal(old, reason, ms)
+  documentIndex = 1
+  next.pages.push({
+    ms: 0,
+    kind: "document",
+    path: old.pages.at(-1)?.path ?? pagePath(options.site.url),
+    document: 1,
+  })
+  const scroll = old.scroll.at(-1)
+  if (scroll) next.scroll.push({ ...scroll, ms: 0 })
+  const pointer = old.pointer.at(-1)
+  if (pointer && pointer.ms >= (old.pages.at(-1)?.ms ?? 0))
+    next.pointer.push({ ...pointer, buttons: 0, ms: 0 })
+  if (away) next.focus.push({ ms: 0, away })
+  if (options.pointer) void tell("part", "")
+  snapshot()
+  void badge()
+  void drain()
 }
 function finish(reason: string) {
   if (stage !== "recording" && stage !== "paused") return
   if (stage === "recording") snapshot()
   elapsed = clock()
-  endedBy = reason
   stage = "saving"
-  clearInterval(timer)
-  if (recorder.state !== "inactive") recorder.stop()
+  seal(current, reason, elapsed)
   release()
+  void badge()
+  void drain()
 }
 function point(p: Point) {
   if (stage !== "recording") return
   const ms = clock()
+  const { scroll, pointer, samples } = current
   if (
     options.pointer &&
     p.hover &&
     p.hover.box.x + p.hover.box.width <= options.tab.width &&
     p.hover.box.y + p.hover.box.height <= options.tab.height &&
-    sampleBytes <= 1800000 &&
+    current.sampleBytes <= 1800000 &&
     samples.length < 1000
   ) {
-    sampleBytes += JSON.stringify(p.hover).length + 24
+    current.sampleBytes += JSON.stringify(p.hover).length + 24
     samples.push({ ms, ...p.hover })
   }
   const prev = scroll.at(-1)
@@ -242,7 +358,7 @@ function point(p: Point) {
 async function start(input: Start) {
   options = input
   const { tab, mic, streamId, left, top } = options
-  scroll.push({ ms: 0, x: left, y: top })
+  saved = options.part - 1
   const maxWidth = Math.max(1, Math.min(2560, Math.round(tab.width * tab.dpr)))
   const maxHeight = Math.max(1, Math.min(1600, Math.round(tab.height * tab.dpr)))
   let smooth: boolean | undefined
@@ -302,27 +418,16 @@ async function start(input: Start) {
   ])
   if (cancelled || tracks.some((track) => track.readyState === "ended"))
     throw Error("The tab or device changed before recording began.")
-  recorder = new MediaRecorder(new MediaStream(tracks), {
+  settings = {
     mimeType: mic ? "video/webm;codecs=vp8,opus" : "video/webm;codecs=vp8",
     videoBitsPerSecond: videoBitrate(
       video.videoWidth,
       video.videoHeight,
       stream.getVideoTracks()[0]?.getSettings().frameRate ?? maxFrameRate,
     ),
-  })
-  recorder.ondataavailable = ({ data }) => {
-    if (data.size) {
-      chunks.push(data)
-      bytes += data.size
-    }
-    if (bytes >= RECORD_BYTES - 1_000_000) finish("size")
   }
-  recorder.onstop = () => {
-    finish("closed")
-    release()
-    if (endedBy !== "discard") void save()
-  }
-  recorder.onerror = () => finish("closed")
+  current = new Segment(new MediaStream(tracks), settings)
+  current.scroll.push({ ms: 0, x: left, y: top })
   for (const track of tracks)
     track.onended = () => {
       if (track.kind === "audio") {
@@ -331,18 +436,17 @@ async function start(input: Start) {
       }
       finish("closed")
     }
-  recorder.start(500)
   stage = "recording"
   began = performance.now()
   recordFocus()
-  pages.push({ ms: 0, kind: "document", path: pagePath(input.site.url), document: 1 })
+  current.pages.push({ ms: 0, kind: "document", path: pagePath(input.site.url), document: 1 })
   snapshot()
   void badge()
   timer = window.setInterval(() => {
     if (stage !== "recording") return
     snapshot()
-    if (clock() >= RECORD_MS) finish("time")
-    else if (clock() % 1000 < 250) void badge()
+    rotateIfNeeded()
+    if (clock() % 1000 < 250) void badge()
   }, 250)
 }
 async function command(
@@ -369,7 +473,8 @@ async function command(
   } else if (cmd === "status") return state()
   else if (cmd === "page") navigate(data.path, data.kind)
   else if (cmd === "point") point(data)
-  else if (cmd === "mark" && stage === "recording" && marks.length < 256) {
+  else if (cmd === "mark" && stage === "recording" && current.marks.length < 256) {
+    const { marks } = current
     const ms = clock()
     if (marks.at(-1) !== ms) {
       marks.push(ms)
@@ -380,14 +485,14 @@ async function command(
       }, 700)
     }
   } else if (cmd === "pause" && stage === "recording") {
-    recorder.pause()
+    current.recorder.pause()
     for (const track of tracks) if (track.kind === "audio") track.enabled = false
     elapsed = clock()
     stage = "paused"
     void badge()
   } else if (cmd === "resume" && stage === "paused") {
     for (const track of tracks) if (track.kind === "audio") track.enabled = true
-    recorder.resume()
+    current.recorder.resume()
     began = performance.now()
     stage = "recording"
     recordFocus()
@@ -397,20 +502,29 @@ async function command(
   } else if (cmd === "stop" || cmd === "navigation" || cmd === "closed") {
     if (stage === "starting") cancelled = true
     finish(cmd === "stop" ? "manual" : cmd)
-  } else if (cmd === "discard" && stage !== "saving") {
+  } else if (
+    cmd === "discard" &&
+    (stage === "recording" || stage === "paused" || stage === "failed")
+  ) {
+    if (draining) throw Error("Wait for the background save to finish.")
     stage = "saving"
-    endedBy = "discard"
-    if (recorder?.state !== "inactive") recorder.stop()
+    if (current.recorder.state !== "inactive") current.recorder.stop()
     release()
     void tell(
       "done",
-      options.part > 1
-        ? `Stopped. Part ${options.part} discarded. ${savedParts(options.part - 1)} to ${options.pair.project}.`
+      saved
+        ? `Stopped. Unsaved parts discarded. ${savedParts(saved)} to ${options.pair.project}.`
         : "Recording discarded.",
     )
-  } else if (cmd === "retry" && stage === "failed") void save()
-  else if (cmd === "download" && stage === "failed") {
-    const url = URL.createObjectURL(original())
+  } else if (cmd === "retry" && stage === "failed") {
+    stage = "saving"
+    error = ""
+    void badge()
+    void drain()
+  } else if ((cmd === "download" || cmd === "downloadNext") && stage === "failed") {
+    const part = queue[cmd === "download" ? 0 : 1]
+    if (!part) throw Error("No recording here.")
+    const url = URL.createObjectURL(part.original())
     setTimeout(() => URL.revokeObjectURL(url), 30000)
     return { url }
   }

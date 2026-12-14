@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Atelier",
   "description": "Save references and recordings to your local Atelier project.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkYtJ/Bsr+pCMlU96zMNfsp5Gz914i0z3tJtQGrnVDjr0uXu1kzARIYFFMBDE4i2g4mJl+vvkze9opoBUUb4tOecxZWAah4vawBr+LyJy/RkHbUE3QNYuaaREoMqPCw7rShJ6EL660qWXa4SSzGRENvVOkPz0HkthKI7eEyIobgAf2VCRbbkEhTPnHa2NdFB84EbAI8ZPgWRr7T3jPH2+Cc2RagOgD3EU0AZapvfp0L0HsqcLFrqOdDPpU/2ZxAo0zRO4Vs1KnonT56Fcvra740iRrwSO+c8kaf98lMeNP77b4gmBLNRi7UXN+cci2wRJ0GQb+dWoPG/cDXtXfOJomQIDAQAB",
   "permissions": ["activeTab", "scripting", "storage", "offscreen", "tabCapture"],

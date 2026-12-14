@@ -290,12 +290,17 @@ const ReferenceEntry = ({
       ))}
       {item.recordings?.map((recording) => {
         const entry = sessions.get(recording.detail.id)
+        if (entry && entry.take[0]?.clip.detail.id !== recording.detail.id) return null
+        const parts = entry?.take.map((c) => c.clip) ?? [recording]
+        const duration = parts.reduce((total, c) => total + (c.detail.motion?.ms ?? 0), 0)
+        const drafts = parts.reduce((total, c) => total + (c.drafts?.length ?? 0), 0)
+        const ids = new Map(parts.map((c) => [c.detail.id, c.theme]))
         return (
           <div className="clip-row" key={recording.detail.id}>
             <button
               type="button"
               className="recording"
-              aria-current={detail === recording.detail.id}
+              aria-current={!!detail && ids.has(detail)}
               title={new Date(recording.created).toLocaleString()}
               onClick={() => visit(detailAnchor(recording))}
             >
@@ -303,16 +308,20 @@ const ReferenceEntry = ({
               <span>
                 <b>
                   ▶ {recording.theme === "dark" ? "Dark" : "Light"} ·{" "}
-                  {Math.round((recording.detail.motion?.ms ?? 0) / 100) / 10}s
+                  {Math.round(duration / 100) / 10}s
                 </b>
-                {entry && entry.session.chapters.length > 1 && (
+                {entry && entry.session.chapters.length > parts.length && (
                   <small className="session-caption">
-                    Session · Part {entry.part + 1}/{entry.session.chapters.length} ·{" "}
-                    {Math.round(entry.session.duration / 1000)}s total
+                    Session ·{" "}
+                    {parts.length === 1
+                      ? `Part ${entry.part + 1}`
+                      : `Parts ${entry.part + 1}–${entry.part + parts.length}`}
+                    /{entry.session.chapters.length} · {Math.round(entry.session.duration / 1000)}s
+                    total
                   </small>
                 )}
                 <small>
-                  {recording.drafts?.length ? `${recording.drafts.length} proposed · ` : ""}
+                  {drafts ? `${drafts} proposed · ` : ""}
                   {recording.detail.previous ? "Continued · " : ""}
                   {recording.detail.pagePath ? `${recording.detail.pagePath} · ` : ""}
                   {recording.detail.element ||
@@ -325,9 +334,7 @@ const ReferenceEntry = ({
               project={project}
               notes={notes.filter(
                 ({ anchor: a }) =>
-                  a.kind === "item" &&
-                  a.detail?.id === recording.detail.id &&
-                  (a.theme ?? "light") === recording.theme,
+                  a.kind === "item" && !!a.detail && ids.get(a.detail.id) === (a.theme ?? "light"),
               )}
             />
           </div>

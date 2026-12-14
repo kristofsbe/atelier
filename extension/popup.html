@@ -31,7 +31,7 @@
       <label><input type="checkbox" id="pointer"> Include pointer, scroll, styles &amp; canvas details</label>
       <p>Settings last this Chrome session. Hide private content.</p>
       <button type="button" id="record" data-action="start"><i></i>Record tab <kbd data-key="record"></kbd></button>
-      <small>Only this tab · up to 6 min or 120 MB</small>
+      <small>Only this tab · long recordings save in parts</small>
     </section>
     <section>
       <button type="button" data-action="fresh">Record fresh visit ↗</button>
@@ -55,7 +55,7 @@
     <button type="button" class="primary" data-action="stop">Stop &amp; save <kbd data-key="record"></kbd></button>
     <small id="live-keys">Mark <kbd data-key="mark"></kbd> · Pause / resume <kbd data-key="pause"></kbd></small>
   </div>
-  <div id="retry" hidden><button type="button" data-action="retry">Retry save</button><button type="button" data-action="download">Download WebM</button></div>
+  <div id="retry" hidden><button type="button" data-action="retry">Retry save</button><button type="button" data-action="download">Download WebM</button><button type="button" data-action="downloadNext" hidden>Download second WebM</button></div>
   <button type="button" class="link" data-action="discard">Discard</button>
 </main>
 <script type="module" src="./popup.ts"></script>

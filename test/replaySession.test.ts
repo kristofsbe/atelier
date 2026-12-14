@@ -228,3 +228,33 @@ it.skipIf(!encoders?.includes("libvpx ") || !encoders.includes("libopus"))(
   },
   30000,
 )
+
+it("groups only automatic saves on the same reference and preserves explicit switches", () => {
+  const part = (
+    id: string,
+    previous: string | undefined,
+    endedBy: "size" | "time" | "manual",
+    page = "a",
+  ) => {
+    const raw = clip(id, previous)
+    return {
+      ...raw,
+      path: clip(page).path,
+      url: clip(page).url,
+      detail: { ...raw.detail, motion: { box, ms: 2000, fromStart: false, endedBy } },
+    }
+  }
+  const a = part("a", undefined, "size")
+  const b = part("b", "a", "time")
+  const c = part("c", "b", "manual")
+  const d = part("d", "c", "size")
+  const e = part("e", "d", "manual", "b")
+  const index = recordingSessions([e, d, c, b, a])
+  const first = index.get(a.detail.id)
+  expect(first?.take.map((c) => c.clip)).toEqual([a, b, c])
+  expect(first?.take.map((c) => c.gap)).toEqual([0, 0, 0])
+  expect(index.get(c.detail.id)?.take).toBe(first?.take)
+  expect(index.get(d.detail.id)?.take.map((c) => c.clip)).toEqual([d])
+  expect(index.get(e.detail.id)?.take.map((c) => c.clip)).toEqual([e])
+  expect(first?.session.duration).toBe(10000)
+})

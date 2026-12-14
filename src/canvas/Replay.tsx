@@ -8,6 +8,7 @@ import {
   type ItemAnchor,
   type Moment,
   motionPath,
+  type Recording,
   sourcePath,
   Trace,
   tracePath,
@@ -42,6 +43,12 @@ import { visit } from "./studio.ts"
 import "./replay.css"
 
 const emptyTrace: Trace = { samples: [], frames: [], pointer: [] }
+const shiftedLabel = (moment: Moment, offset: number) =>
+  momentLabel({
+    ...moment,
+    startMs: moment.startMs + offset,
+    endMs: moment.endMs === undefined ? undefined : moment.endMs + offset,
+  })
 const muteKey = "atelier.replay.muted"
 function readMute() {
   try {
@@ -80,6 +87,11 @@ export const Replay = ({
     duration,
   }
   const multiple = session.chapters.length > 1
+  const next = session.chapters[part + 1]
+  const take = entry?.take
+  const takeDuration = take?.reduce((total, c) => total + c.duration, 0) ?? duration
+  const first = take?.[0]
+  const offset = (session.chapters[part]?.start ?? 0) - (first?.start ?? 0)
   const [continuous, setContinuous] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [loop, setLoop] = useState(false)
@@ -111,6 +123,19 @@ export const Replay = ({
     () => media.video?.times ?? trace.frames.map((t) => t - (trace.frames[0] ?? 0)),
     [media.video, trace.frames],
   )
+  // Keep the full trace local to the playing part. Neighbouring parts
+  // already expose their first marks in the lightweight project index.
+  const marks = useMemo(() => {
+    if (!take || take.length === 1) return trace.marks ?? []
+    return [
+      ...new Set(
+        take.flatMap((c) => {
+          const times = c.clip.detail.id === id ? trace.marks : c.clip.signals?.marks
+          return (times ?? []).map((ms) => c.start - (first?.start ?? 0) + ms)
+        }),
+      ),
+    ]
+  }, [take, trace.marks, id, first])
   const tracks = useMemo(() => timelines(trace, detail), [trace, detail])
   const from = end === undefined ? ms : (start ?? ms)
   const pages = pagesDuring(trace, from, end ?? from)
@@ -162,9 +187,11 @@ export const Replay = ({
     seek(action.ms)
     if (action.play) play()
   }, [id, speed, seek, play])
-  const jump = (time: number, autoplay = false) => {
-    const destination = chapterAt(session, time)
-    if (!destination) return
+  const switchClip = (
+    destination: { clip: Recording; ms: number },
+    autoplay: boolean,
+    note?: Moment,
+  ) => {
     if (destination.clip.detail.id === id) {
       seek(destination.ms)
       if (autoplay) play()
@@ -173,18 +200,26 @@ export const Replay = ({
     video.current?.pause()
     setPlaying(false)
     setRaster(undefined)
-    setView(fitFilm)
+    if (sessions.get(destination.clip.detail.id)?.take !== take) setView(fitFilm)
     setTrace(undefined)
-    setTarget(undefined)
+    setTarget(note?.targetId)
     setError("")
     setMs(destination.ms)
-    setStart(undefined)
-    setEnd(undefined)
+    setStart(note?.endMs === undefined ? undefined : note.startMs)
+    setEnd(note?.endMs)
     setLoop(false)
-    setRegion(undefined)
+    if (note) {
+      setContinuous(false)
+      setView(fitFilm)
+    }
+    setRegion(note?.region)
     setMarking(false)
     pending.current = { id: destination.clip.detail.id, ms: destination.ms, play: autoplay }
     setId(destination.clip.detail.id)
+  }
+  const jump = (time: number, autoplay = false) => {
+    const destination = chapterAt(session, time)
+    if (destination) switchClip(destination, autoplay)
   }
   const show = useCallback(
     (moment?: Moment) => {
@@ -274,6 +309,8 @@ export const Replay = ({
     const v = video.current
     if (!v) return
     if (!v.paused) v.pause()
+    else if (v.ended && first && take && take.length > 1 && start === undefined)
+      jump(first.start, true)
     else {
       if (start !== undefined && end !== undefined && (ms < start || ms >= end)) seek(start)
       play()
@@ -318,13 +355,11 @@ export const Replay = ({
     if (start !== undefined && end !== undefined) {
       seek(start)
       if (loop) play()
-    } else if (continuous) {
-      const next = session.chapters[part + 1]
-      if (next) jump(next.start, true)
-      else {
-        setMs(duration)
-        setContinuous(false)
-      }
+    } else if (next && (continuous || next.automatic)) {
+      jump(next.start, true)
+    } else {
+      setMs(duration)
+      setContinuous(false)
     }
   }
   const stats = media.video
@@ -340,10 +375,11 @@ export const Replay = ({
         className="soft"
         onClick={() => {
           show(original.moment)
-          play()
+          if (!original.moment && first && first.clip.detail.id !== id) jump(first.start, true)
+          else play()
         }}
       >
-        ▶ Replay · {Math.round(duration / 100) / 10}s
+        ▶ Replay · {Math.round(takeDuration / 100) / 10}s
       </button>
       <dialog
         className="replay"
@@ -364,8 +400,12 @@ export const Replay = ({
               : detail.motion?.fromStart
                 ? "First visit"
                 : "Recorded motion"}{" "}
-            · {timecode(ms)}
-            {multiple ? ` in part ${part + 1}` : ""}
+            · {timecode(offset + ms)}
+            {take && take.length > 1
+              ? ` / ${timecode(takeDuration)}`
+              : multiple
+                ? ` in part ${part + 1}`
+                : ""}
           </b>
           <small>
             {stats
@@ -393,7 +433,9 @@ export const Replay = ({
             }}
           />
         )}
-        {recordingNotice(detail.motion) ? <small>{recordingNotice(detail.motion)}</small> : null}
+        {!next?.automatic && recordingNotice(detail.motion) ? (
+          <small>{recordingNotice(detail.motion)}</small>
+        ) : null}
         <ReplayFilm
           key={`film-${id}`}
           video={video}
@@ -535,7 +577,7 @@ export const Replay = ({
             end={end}
             jump={jump}
             peaks={media.peaks}
-            marks={trace.marks}
+            marks={marks.map((t) => (first?.start ?? 0) + t)}
           />
         )}
         {narrated && media.unavailable && <small>Waveform unavailable</small>}
@@ -543,15 +585,15 @@ export const Replay = ({
           <section className="page-markers" aria-label="Tab changes">
             {trace.focus?.map((e) => (
               <button type="button" key={`${e.ms}-${e.away}`} onClick={() => seek(e.ms)}>
-                {e.away ? "Away" : "Returned"} · {timecode(e.ms)}
+                {e.away ? "Away" : "Returned"} · {timecode(offset + e.ms)}
               </button>
             ))}
           </section>
         ) : null}
-        {trace.marks?.length ? (
+        {marks.length ? (
           <section className="page-markers" aria-label="Owner marks">
-            {trace.marks.map((t) => (
-              <button type="button" key={t} onClick={() => seek(t)}>
+            {marks.map((t) => (
+              <button type="button" key={t} onClick={() => jump((first?.start ?? 0) + t)}>
                 Mark · {timecode(t)}
               </button>
             ))}
@@ -572,7 +614,7 @@ export const Replay = ({
                     if (start === undefined) setTarget(undefined)
                   }}
                 >
-                  {timecode(landing)} · {marker.kind === "resume" ? "Resume · " : ""}
+                  {timecode(offset + landing)} · {marker.kind === "resume" ? "Resume · " : ""}
                   {marker.path}
                 </button>
               )
@@ -609,7 +651,7 @@ export const Replay = ({
               <optgroup label="Jump to first appearance">
                 {elsewhere.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name} · #{t.id} · {timecode(t.states[0]?.ms ?? 0)}
+                    {t.name} · #{t.id} · {timecode(offset + (t.states[0]?.ms ?? 0))}
                   </option>
                 ))}
               </optgroup>
@@ -678,7 +720,7 @@ export const Replay = ({
           </button>
         </div>
         <small>
-          {momentLabel(moment)}
+          {shiftedLabel(moment, offset)}
           {start !== undefined && end === undefined ? " · Scrub forward and mark the end" : ""}
         </small>
         {error ? <p>{error}</p> : null}
@@ -694,11 +736,24 @@ export const Replay = ({
         {project?.comments.map((t) => {
           const d = t.anchor.kind === "item" ? t.anchor.detail : undefined
           const m = d?.moment
-          return d?.id === detail.id && m ? (
-            <button type="button" className="time-note" key={t.id} onClick={() => show(m)}>
-              #{t.number} · {momentLabel(m)} · {t.messages[0]?.text}
+          if (!d || !m) return null
+          const chapter = take?.find((c) => c.clip.detail.id === d.id)
+          if (d.id !== id && !chapter) return null
+          const shift = (chapter?.start ?? 0) - (first?.start ?? 0)
+          return (
+            <button
+              type="button"
+              className="time-note"
+              key={t.id}
+              onClick={() =>
+                !chapter || d.id === id
+                  ? show(m)
+                  : switchClip({ clip: chapter.clip, ms: m.startMs }, false, m)
+              }
+            >
+              #{t.number} · {shiftedLabel(m, shift)} · {t.messages[0]?.text}
             </button>
-          ) : null
+          )
         })}
         <details className="technical-evidence">
           <summary>Technical evidence</summary>

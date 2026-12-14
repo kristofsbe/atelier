@@ -1,4 +1,5 @@
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -1042,4 +1043,223 @@ it.skipIf(!existsSync(chromium.executablePath()))(
     }
   },
   90000,
+)
+
+it.skipIf(!existsSync(chromium.executablePath()))(
+  "keeps the tab, mic and evidence across background saves, then retries both unsaved parts",
+  async () => {
+    const p = await project()
+    const dir = path.join(p.root, "test-extension")
+    cpSync(path.resolve(process.env.ATELIER_TEST_DIST ?? "dist", "extension"), dir, {
+      recursive: true,
+    })
+    // Accelerate the two boundaries only inside this disposable Chrome profile.
+    // Hold the second save open so Stop must drain it before the tail.
+    const script = path.join(dir, "recorder.js")
+    const code = readFileSync(script, "utf8")
+    const fast = code
+      .replace(
+        /function segmentLimit\(ms, bytes\) \{[^}]*\}/,
+        `
+      let splits = 0
+      function segmentLimit(ms, bytes) {
+        if (ms >= 2400 && bytes && splits < 2) return ++splits === 1 ? "size" : "time"
+      }
+    `,
+      )
+      .replace(
+        "async function save(part) {",
+        `async function save(part) {
+      if (part.endedBy === "time") await new Promise(resolve => setTimeout(resolve, 2000))
+      if (part.endedBy === "size") await new Promise(resolve => setTimeout(resolve, 600))
+    `,
+      )
+    expect(fast).toContain("let splits")
+    expect(fast).toContain("setTimeout(resolve, 2000)")
+    writeFileSync(script, fast)
+    const browser = await chromium.launchPersistentContext("", {
+      channel: "chromium",
+      viewport: { width: 900, height: 600 },
+      args: [
+        "--enable-unsafe-extension-debugging",
+        "--use-fake-device-for-media-stream",
+        `--load-extension=${dir}`,
+        `--disable-extensions-except=${dir}`,
+      ],
+    })
+    try {
+      const cdp = await browser.browser()?.newBrowserCDPSession()
+      const tab = browser.pages()[0]
+      if (!tab || !cdp) throw Error("No browser")
+      await browser.route("https://*.test/**", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `${fixture}<a href="https://elsewhere.test/" target="_blank">Open link</a>
+            <canvas style="position:fixed;top:50px;left:100px"></canvas>
+            <script>let n = 0; setInterval(() => document.body.style.background = ++n % 2 ? "red" : "blue", 100)</script>`,
+        }),
+      )
+      await tab.goto("https://studio.test/work")
+      const site = (await cdp.send("Target.getTargets", { filter: [{ type: "tab" }] }))
+        .targetInfos[0]
+      if (!site) throw Error("No tab")
+      const open = async () => {
+        await tab.bringToFront()
+        return popup(cdp, site.targetId)
+      }
+      let ui = await open()
+      await expect.poll(ui.text).toContain(String(p.port))
+      const instance = (await directory()).find((d) => d.port === p.port)
+      if (!instance) throw Error("No registration")
+      await ui.evaluate(
+        `document.querySelector("#project").value="${instance.id}";document.querySelector("#project").dispatchEvent(new Event("change"))`,
+      )
+      const approval = browser.waitForEvent("page")
+      await ui.click("[data-action=connect]")
+      const owner = await approval
+      owner.setDefaultTimeout(7500)
+      await owner.getByText("Allow Chrome", { exact: true }).click()
+      await owner.getByText("Connected. Reopen Atelier in Chrome.").waitFor()
+      await ui.close()
+      await browser.grantPermissions(["microphone"])
+      const worker = browser.serviceWorkers()[0]
+      if (!worker) throw Error("No worker")
+      await worker.evaluate(
+        'chrome.storage.session.set({microphone:{device:"default",name:"Test"},micEnabled:true,pointerEnabled:true})',
+      )
+      ui = await open()
+      await expect.poll(ui.text).toContain("Record tab")
+      await ui.click("[data-action=start]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic on")
+      await ui.click("[data-action=mark]")
+      await ui.close()
+      const opened = tab.waitForEvent("popup")
+      await tab.getByText("Open link").click()
+      await (await opened).close()
+      await tab.evaluate('history.pushState(null,"","/new");scrollTo(0,200)')
+      ui = await open()
+      await expect.poll(ui.text, { timeout: 8500 }).toContain("1 part saved")
+      expect(await ui.text()).toContain("Stop & save")
+      await ui.click("[data-action=pause]")
+      await expect.poll(ui.text).toContain("Resume")
+      await ui.click("[data-action=resume]")
+      await expect.poll(ui.text).toContain("Mic on")
+      await expect.poll(ui.text, { timeout: 7500 }).toContain("Part 3")
+      expect(await ui.text()).toContain("Saving in the background")
+      expect(await ui.evaluate("document.querySelector('#timer').innerText")).toMatch(
+        /Part 3 · 0:0[4-9]/,
+      )
+      expect(await ui.text()).toContain("1 mark")
+      await ui.click("[data-action=mark]")
+      await expect.poll(ui.text).toContain("2 marks")
+      await tab.mouse.click(180, 260)
+      await tab.waitForTimeout(300)
+      await ui.click("[data-action=stop]")
+      await expect.poll(ui.text, { timeout: 12000 }).toContain("Stopped. 3 parts saved")
+      await ui.close()
+      const clips = async () => (await p.refs())[0]?.recordings ?? []
+      await expect.poll(async () => (await clips()).length).toBe(3)
+      const parts = [...(await clips())].reverse()
+      expect(parts.map((c) => c.detail.motion?.endedBy)).toEqual(["size", "time", "manual"])
+      const details = path.join(p.root, "design/.atelier/details")
+      const traces = parts.map((c, i) => {
+        expect(c.detail.previous).toBe(parts[i - 1]?.detail.id)
+        expect(c.detail.motion?.microphone).toBe(true)
+        const file = path.join(details, c.detail.id)
+        expect(readFileSync(`${file}.webm`).includes("A_OPUS")).toBe(true)
+        const trace = JSON.parse(readFileSync(`${file}.trace.json`, "utf8"))
+        expect(trace.video.times.length).toBeGreaterThan(1)
+        return trace
+      })
+      expect(traces.map((t) => t.marks.length)).toEqual([1, 0, 1])
+      expect(traces[2].pages[0]).toMatchObject({ ms: 0, path: "/new" })
+      expect(traces[2].scroll[0]).toMatchObject({ ms: 0, y: 200 })
+      expect(traces[2].samples.some((s: { css: { canvasId?: string } }) => s.css.canvasId)).toBe(
+        true,
+      )
+      expect(traces[2].pointer.some((v: { buttons: number }) => v.buttons === 1)).toBe(true)
+      const second = parts[1]
+      if (!second) throw Error("Missing continuation")
+      const { results } = await mcpSession(p.root, [
+        {
+          name: "view",
+          arguments: { path: second.path, detail: second.detail.id, motion: true },
+        },
+      ])
+      const evidence = results[0]?.content[0]?.text
+      expect(evidence).toContain(`Automatic save 2/3 · starts at ${parts[0]?.detail.motion?.ms} ms`)
+      expect(evidence).toContain(parts[2]?.detail.id)
+      await owner.bringToFront()
+      await owner.reload()
+      await owner.locator(".recording").click()
+      await owner.getByRole("button", { name: /Replay/ }).click()
+      const chapter = owner.getByLabel("Session chapters")
+      await expect.poll(() => chapter.inputValue(), { timeout: 6500 }).toBe("1")
+      await owner.getByRole("button", { name: "Pause", exact: true }).click()
+      expect(await owner.locator(".switch-gap").count()).toBe(0)
+      expect(await owner.evaluate("document.querySelector('.film video').muted")).toBe(false)
+      await owner.getByPlaceholder("Comment on this moment").fill("After the automatic save")
+      await owner.getByText("Save note", { exact: true }).click()
+      await owner.locator(".time-note").waitFor()
+      const note = (await p.get()).comments[0]
+      expect(note?.anchor).toMatchObject({ detail: { id: parts[1]?.detail.id } })
+      const marks = owner.getByLabel("Owner marks").getByRole("button")
+      await marks.last().click()
+      await expect.poll(() => chapter.inputValue()).toBe("2")
+      await owner.locator(".time-note").click()
+      await expect.poll(() => chapter.inputValue()).toBe("1")
+      expect(await owner.evaluate("document.querySelector('.film video').paused")).toBe(true)
+      await owner.reload()
+      await owner.getByText("After the automatic save", { exact: false }).first().waitFor()
+      ui = await open()
+      await expect.poll(ui.text).toContain("Record tab")
+      await ui.click("[data-action=start]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic on")
+      renameSync(details, `${details}.offline`)
+      writeFileSync(details, "temporarily unavailable")
+      await expect.poll(ui.text, { timeout: 12000 }).toContain("Download second WebM")
+      expect(await ui.text()).toContain("Download first WebM")
+      rmSync(details)
+      renameSync(`${details}.offline`, details)
+      await ui.click("[data-action=retry]")
+      await expect.poll(ui.text, { timeout: 12000 }).toContain("Stopped. 2 parts saved")
+      const retried = async () =>
+        (await p.refs()).find((r) => r.url === "https://studio.test/new")?.recordings ?? []
+      await expect.poll(async () => (await retried()).length).toBe(2)
+      const recovered = await retried()
+      expect(recovered[0]?.detail.previous).toBe(recovered[1]?.detail.id)
+      expect(recovered[1]?.detail.previous).toBeUndefined()
+      // Continue here must start after the last automatic part, even though
+      // the worker started the original tab at part one.
+      await ui.click("[data-action=start]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic on")
+      await expect.poll(ui.text, { timeout: 8000 }).toContain("1 part saved")
+      await ui.close()
+      const tabIds = async () =>
+        (await cdp.send("Target.getTargets", { filter: [{ type: "tab" }] })).targetInfos.map(
+          (t) => t.targetId,
+        )
+      const before = await tabIds()
+      const next = await browser.newPage()
+      await next.goto("https://elsewhere.test/")
+      await next.bringToFront()
+      const nextId = (await tabIds()).find((t) => !before.includes(t))
+      if (!nextId) throw Error("No next tab")
+      ui = await popup(cdp, nextId)
+      await expect.poll(ui.text).toContain("Continue here")
+      await ui.click("[data-action=continue]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Recording · Part 3")
+      expect(await ui.text()).toContain("2 parts saved")
+      await next.waitForTimeout(600)
+      await ui.click("[data-action=stop]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Stopped. 3 parts saved")
+      const switched = (await p.refs()).find((r) => r.host === "elsewhere.test")?.recordings?.[0]
+      expect(switched?.detail.previous).toBe((await retried())[0]?.detail.id)
+      expect(switched?.detail.motion?.microphone).toBe(true)
+    } finally {
+      await browser.close()
+      await p.close()
+    }
+  },
+  60000,
 )

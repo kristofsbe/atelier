@@ -29,6 +29,7 @@ import { concise } from "../shared/library.ts"
 import { motionSummary } from "../shared/motionStudy.ts"
 import { designUrl, markdownUrl } from "../shared/paths.ts"
 import { anchorTheme, currentTheme, pinText } from "../shared/rounds.ts"
+import { projectSessions } from "../shared/sessions.ts"
 import { momentLabel } from "../shared/timeline.ts"
 import { Capture } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
@@ -395,6 +396,13 @@ export class Tools extends Context.Service<
           if (studies?.length) tracking += `\n${studies.map(motionSummary).join("\n")}`
         }
         if (d.tab && d.motion) {
+          const entry = projectSessions(p).get(d.id)
+          const first = entry?.take[0]
+          const chapter = entry?.session.chapters[entry.part]
+          if (entry && first && chapter && entry.take.length > 1) {
+            const offset = chapter.start - first.start
+            tracking += `\nAutomatic save ${entry.take.indexOf(chapter) + 1}/${entry.take.length} · starts at ${offset} ms on the recording clock. Use local 0–${chapter.duration} ms for this detail’s view and notes.`
+          }
           for (const linked of p.references.flatMap((g) =>
             g.items.flatMap((r) => r.recordings ?? []),
           )) {
