@@ -166,3 +166,21 @@ p:empty {
   font-size: 11px;
   margin-left: auto;
 }
+
+#handoff {
+  margin-bottom: 10px;
+}
+#handoff .row {
+  margin-bottom: 4px;
+}
+#binding {
+  margin-bottom: 10px;
+}
+#notice {
+  font-weight: 550;
+}
+#choose,
+body > select {
+  width: 100%;
+  margin-top: 8px;
+}

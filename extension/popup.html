@@ -6,6 +6,7 @@
 </head>
 <body>
 <header><h1>Atelier</h1><span id="host"></span></header>
+<p role="status" id="notice"></p>
 <main id="collect" hidden>
   <div class="row">
     <select aria-label="Destination project" id="project"></select>
@@ -26,9 +27,9 @@
       <small>Click a detail or drag an area. Esc cancels.</small>
     </section>
     <section>
-      <div class="row"><label><input id="mic" type="checkbox" disabled> Microphone</label><button type="button" class="link" id="setup">Choose mic</button></div>
+      <div class="row"><label><input id="mic" type="checkbox"> Use microphone</label><button type="button" class="link" id="setup">Set up mic</button></div>
       <label><input type="checkbox" id="pointer"> Include pointer, scroll &amp; motion styles</label>
-      <p>Hide private content first. Records only this tab, even if you switch. Saves on leaving the site, at 6 min or about 120 MB.</p>
+      <p>Choices last this Chrome session. Hide private content. Only this tab records, up to 6 min or 120 MB.</p>
       <button type="button" id="record" data-action="start"><i></i>Record tab</button>
     </section>
     <section>
@@ -42,21 +43,18 @@
 <main id="live" hidden>
   <h2 id="timer">Starting…</h2>
   <p id="recording"></p>
+  <small id="binding"></small>
   <div id="controls">
-    <div class="row"><button type="button" data-action="pause">Pause</button><button type="button" data-action="resume">Resume</button><button type="button" data-action="mark">Mark moment</button></div>
-    <button type="button" class="primary" data-action="stop">Stop &amp; save</button>
-    <small id="binding">Only the original tab is recorded. Reopen this popup to control it.</small>
     <section id="handoff" hidden>
       <div class="row"><b id="next"></b><select aria-label="New tab theme" id="next-theme"><option value="light">Light</option><option value="dark">Dark</option></select></div>
-      <label id="next-device"><input type="checkbox" id="next-mic"> Microphone for new clip</label>
-      <label><input type="checkbox" id="next-pointer"> Include pointer, scroll &amp; motion styles</label>
-      <button type="button" class="primary" data-action="continue">Continue in this tab</button>
-      <small>Save the original first, then start a linked clip here in the same project.</small>
+      <button type="button" class="primary" data-action="continue">Continue here</button>
+      <small>Saves the current part, then records only this tab with the same settings.</small>
     </section>
+    <div class="row"><button type="button" data-action="pause">Pause</button><button type="button" data-action="resume">Resume</button><button type="button" data-action="mark">Mark moment</button></div>
+    <button type="button" class="primary" data-action="stop">Stop &amp; save</button>
   </div>
   <div id="retry" hidden><button type="button" data-action="retry">Retry save</button><button type="button" data-action="download">Download WebM</button></div>
   <button type="button" class="link" data-action="discard">Discard</button>
 </main>
-<p role="status" id="notice"></p>
 <script type="module" src="./popup.ts"></script>
 </body></html>

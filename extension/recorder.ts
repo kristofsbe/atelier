@@ -7,6 +7,7 @@ import {
   type Session,
   type Stage,
   type Start,
+  savedParts,
   time,
   upload,
 } from "./api.ts"
@@ -23,6 +24,7 @@ let options: Start,
   error = ""
 let endedBy = "manual"
 let cancelled = false
+let lostMic = false
 let away = false
 const focus: { ms: number; away: boolean }[] = []
 let handoff: ((result: { previous?: string; error?: string }) => void) | undefined
@@ -39,8 +41,13 @@ const pages: PageMarker[] = []
 let documentIndex = 1
 function navigate(path: string, kind: PageMarker["kind"]) {
   if (stage !== "recording" || pages.length >= 128) return
+  const ms = clock()
+  const last = pages.at(-1)
+  // Chrome can repeat a loading notification for one document. Keep
+  // distinct routes, resumes and later visits to the same path.
+  if (kind === "document" && last?.kind === kind && last.path === path && ms - last.ms <= 50) return
   if (kind === "document" && pages.length) documentIndex++
-  pages.push({ ms: clock(), kind, path, document: documentIndex })
+  pages.push({ ms, kind, path, document: documentIndex })
 }
 const pointer: { ms: number; x: number; y: number; buttons: number }[] = []
 const scroll: { ms: number; x: number; y: number }[] = []
@@ -53,6 +60,8 @@ const clock = () =>
 const state = (): Session => ({
   stage,
   tabId: options?.tabId ?? -1,
+  part: options?.part ?? 1,
+  pointer: !!options?.pointer,
   away,
   ms: clock(),
   marks: marks.length,
@@ -68,7 +77,7 @@ const badge = () =>
   tell(
     "badge",
     error ||
-      `${away ? "Other tab · " : ""}${stage} · ${options.mic ? (stage === "paused" ? "Mic paused" : stage === "recording" ? "Mic on" : "Mic stopped") : "Mic off"} · ${time(clock())} · ${state().site}`,
+      `${away && stage === "recording" ? "Recording another tab" : stage} · ${options.mic ? (stage === "paused" ? "Mic paused" : stage === "recording" ? "Mic on" : "Mic stopped") : "Mic off"} · Part ${options.part} · ${time(clock())} · ${state().site}`,
   )
 const release = () => {
   clearInterval(timer)
@@ -155,10 +164,16 @@ async function save() {
       handoff = undefined
       return
     }
-    await tell(
-      "done",
-      `Recording saved to ${pair.project}${endedBy === "manual" ? "" : ` · stopped at ${endedBy}`}`,
-    )
+    const reason = lostMic
+      ? " Microphone disconnected. Set it up again."
+      : endedBy === "navigation"
+        ? " Tab left the site."
+        : endedBy === "closed"
+          ? " Tab capture ended."
+          : endedBy === "manual"
+            ? ""
+            : ` Reached the ${endedBy} limit.`
+    await tell("done", `Stopped. ${savedParts(options.part)} to ${pair.project}.${reason}`)
   } catch (e) {
     await tell("release", "")
     stage = "failed"
@@ -224,12 +239,18 @@ async function start(input: Start) {
   })
   tracks.push(...stream.getVideoTracks())
   if (mic) {
-    const audio = await navigator.mediaDevices
-      .getUserMedia({ audio: { deviceId: { exact: mic } }, video: false })
-      .catch(() => {
-        throw Error("Microphone unavailable. Choose a device again or turn it off.")
+    try {
+      const permission = await navigator.permissions.query({ name: "microphone" as PermissionName })
+      if (permission.state !== "granted") throw Error()
+      const audio = await navigator.mediaDevices.getUserMedia({
+        audio: { deviceId: { exact: mic } },
+        video: false,
       })
-    tracks.push(...audio.getAudioTracks())
+      tracks.push(...audio.getAudioTracks())
+    } catch {
+      await tell("lostMic", "")
+      throw Error("Microphone unavailable. Set up your mic again or record with it off.")
+    }
   }
   video.srcObject = stream
   await Promise.race([
@@ -260,7 +281,14 @@ async function start(input: Start) {
     if (endedBy !== "discard") void save()
   }
   recorder.onerror = () => finish("closed")
-  for (const track of tracks) track.onended = () => finish("closed")
+  for (const track of tracks)
+    track.onended = () => {
+      if (track.kind === "audio") {
+        lostMic = true
+        void tell("lostMic", "")
+      }
+      finish("closed")
+    }
   recorder.start(500)
   stage = "recording"
   began = performance.now()
@@ -325,7 +353,12 @@ async function command(
     endedBy = "discard"
     if (recorder?.state !== "inactive") recorder.stop()
     release()
-    void tell("done", "Recording discarded.")
+    void tell(
+      "done",
+      options.part > 1
+        ? `Stopped. Part ${options.part} discarded. ${savedParts(options.part - 1)} to ${options.pair.project}.`
+        : "Recording discarded.",
+    )
   } else if (cmd === "retry" && stage === "failed") void save()
   else if (cmd === "download" && stage === "failed") {
     const url = URL.createObjectURL(original())

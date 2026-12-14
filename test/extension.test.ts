@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { stripTypeScriptTypes } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { NodeServices } from "@effect/platform-node"
@@ -301,7 +302,13 @@ async function popup(cdp: CDPSession, targetId: string) {
   }
   return { evaluate, click, text, close }
 }
+// Keep a small paint ticking. Headless tabCapture may receive no first frame
+// when switching back to a previously captured, completely static surface.
+const paint = `body::after{content:"";position:fixed;bottom:0;right:0;width:4px;height:4px;
+animation:pulse 500ms linear infinite alternate}
+@keyframes pulse{from{background:#aaa}to{background:#333}}`
 const fixture = `<!doctype html><style>
+${paint}
 body{margin:0;height:3000px;background:#4231ae}
 h1{position:absolute;top:800px;left:100px;margin:0;font:600 36px/51px Georgia;color:#fedcba;letter-spacing:1.5px}
 g{transition:transform 300ms cubic-bezier(.15,.55,.3,1) 30ms;fill:url(#do-not-save)}
@@ -428,21 +435,34 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       expect(JSON.stringify(ref)).not.toMatch(/never-copy-this|do-not-save/)
       ui = await open()
       await expect.poll(ui.text).toContain("Record tab")
-      await browser.grantPermissions(["microphone", "clipboard-read", "clipboard-write"])
+      expect(await ui.evaluate("document.querySelector('#mic').checked")).toBe(false)
       const setup = browser.waitForEvent("page")
       await ui.click("#setup")
       const mic = await setup
       mic.setDefaultTimeout(5000)
+      await mic.locator("#allow").waitFor()
+      await browser.grantPermissions(["microphone", "clipboard-read", "clipboard-write"])
       await mic.locator("#allow").click()
+      await mic.locator("select").waitFor()
       await mic.locator("#choose").click()
       await ui.close()
       ui = await open()
       await expect.poll(ui.text).toContain("Record tab")
-      expect(await ui.evaluate("document.querySelector('#mic').checked")).toBe(false)
-      await ui.click("#mic")
+      const checked = (selector: string) =>
+        ui.evaluate(`document.querySelector("${selector}").checked`)
+      expect(await checked("#mic")).toBe(true)
+      expect(await checked("#pointer")).toBe(false)
+      expect(await worker.evaluate("chrome.offscreen.hasDocument()")).toBe(false)
       await ui.click("#pointer")
+      await ui.close()
+      ui = await open()
+      await expect.poll(ui.text).toContain("Record tab")
+      expect(await checked("#mic")).toBe(true)
+      expect(await checked("#pointer")).toBe(true)
       await ui.click("[data-action=start]")
       await expect.poll(ui.text, { timeout: 8000 }).toContain("Stop & save")
+      expect(await ui.text()).toContain("Mic on")
+      await expect.poll(() => worker.evaluate("chrome.action.getBadgeText({})")).toBe("REC")
       await ui.close()
       // Even if a different popup changes the preference, this clip stays with p.
       await worker.evaluate(`chrome.storage.session.set({selected:"${alternate.id}"})`)
@@ -464,14 +484,26 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await ui.close()
       await tab.goto("https://studio.test/next?token=redacted")
       await tab.waitForTimeout(550)
-      await tab.mouse.move(100, 300)
+      // Two simultaneous complete notifications can both try to install
+      // the observer in the same isolated world. One click must stay one click.
+      const source = stripTypeScriptTypes(
+        readFileSync(path.resolve("extension/follow.ts"), "utf8"),
+      ).replace("export function follow", "function follow")
+      await worker.evaluate(`(async()=>{
+        ${source}
+        const {live}=await chrome.storage.session.get("live")
+        await Promise.all([1,2].map(()=>chrome.scripting.executeScript({target:{tabId:live.tabId},func:follow,args:[live.id]})))
+        const page=()=>chrome.runtime.sendMessage({to:"recorder",command:"page",data:{path:"/next",kind:"document"}})
+        await Promise.all([page(),page()])
+      })()`)
+      await tab.mouse.click(100, 300)
       await tab.waitForTimeout(300)
       ui = await open()
       await expect.poll(ui.text, { timeout: 11000 }).toContain("Stop & save")
       await expect.poll(ui.text).toContain(String(p.port))
       await worker.evaluate(`chrome.storage.session.set({selected:"${instance.id}"})`)
       await ui.click("[data-action=stop]")
-      await expect.poll(ui.text, { timeout: 10000 }).toContain("Recording saved")
+      await expect.poll(ui.text, { timeout: 10000 }).toContain("Stopped. 1 part saved")
       const clip = (await p.refs())[0]?.recordings?.[0]
       if (!clip) throw Error("No clip")
       const mark = JSON.parse(
@@ -494,6 +526,12 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       expect(JSON.stringify(mark.samples)).toContain("M2 3L8 9")
       expect(JSON.stringify(mark.samples)).toContain("matrix(")
       expect(mark.pages.at(-1).path).toBe("/next")
+      expect(
+        mark.pages.filter(
+          (e: { kind: string; path: string }) => e.path === "/next" && e.kind === "document",
+        ),
+      ).toHaveLength(2)
+      expect(mark.pointer.filter((e: { buttons: number }) => e.buttons === 1)).toHaveLength(2)
       expect(JSON.stringify(mark)).not.toMatch(/redacted|token|never-copy-this|do-not-save/)
       expect(await other.refs()).toHaveLength(0)
       await ui.close()
@@ -640,6 +678,15 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await tab.goto("https://studio.test/work")
       ui = await open()
       await expect.poll(ui.text).toContain("Record tab")
+      expect(await checked("#mic")).toBe(true)
+      expect(await checked("#pointer")).toBe(true)
+      await ui.click("#mic")
+      await ui.click("#pointer")
+      await ui.close()
+      ui = await open()
+      await expect.poll(ui.text).toContain("Record tab")
+      expect(await checked("#mic")).toBe(false)
+      expect(await checked("#pointer")).toBe(false)
       await ui.click("[data-action=start]")
       await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic off")
       await ui.click("[data-action=discard]")
@@ -671,12 +718,20 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await ui.click("[data-action=start]")
       await expect.poll(ui.text, { timeout: 11000 }).toContain("Stop & save")
       await ui.close()
-      await tab.waitForTimeout(500)
+      await tab.waitForTimeout(1000)
       await tab.goto("https://other.test/away")
       await expect
-        .poll(async () => (await p.refs())[0]?.recordings?.[0]?.detail.motion?.endedBy, {
-          timeout: 8000,
-        })
+        .poll(
+          async () => {
+            const reason = (await p.refs())[0]?.recordings?.[0]?.detail.motion?.endedBy
+            return reason === "navigation"
+              ? reason
+              : worker.evaluate("chrome.storage.session.get('notice')")
+          },
+          {
+            timeout: 10000,
+          },
+        )
         .toBe("navigation")
       expect(await p.refs()).toHaveLength(1)
       await tab.goto("https://studio.test/work")
@@ -684,6 +739,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await expect.poll(ui.text).toContain("Record tab")
       // Clicking an unrelated tab must never redirect the original recording.
       await ui.click("#mic")
+      await ui.click("#pointer")
       await ui.click("[data-action=start]")
       await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic on")
       await ui.close()
@@ -696,7 +752,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await next.route("**/*", (route) =>
         route.fulfill({
           contentType: "text/html",
-          body: "<style>body{margin:0;color:#171719}main{height:100vh;background:#fff9ed}</style><main>quiet</main>",
+          body: `<style>${paint}body{margin:0;color:#171719}main{height:100vh;background:#fff9ed}</style><main>quiet</main>`,
         }),
       )
       await next.goto("https://private.test/never-in-original")
@@ -709,29 +765,58 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       const nextId = (await tabIds()).find((t) => !before.includes(t))
       if (!nextId) throw Error("Missing second tab")
       ui = await popup(cdp, nextId)
-      await expect.poll(ui.text).toContain("Continue in this tab")
-      await expect.poll(() => worker.evaluate("chrome.action.getBadgeText({})")).toBe("AWAY")
+      await expect.poll(ui.text).toContain("Continue here")
+      await expect.poll(() => worker.evaluate("chrome.action.getBadgeText({})")).toBe("REC↗")
       expect(await ui.text()).toContain("Mic on")
       expect(await ui.evaluate("document.querySelector('#next-theme').value")).toBe("light")
-      expect(await ui.evaluate("document.querySelector('#next-mic').checked")).toBe(false)
+      expect(await ui.text()).toContain("Pointer on")
+      expect(await ui.evaluate("document.querySelectorAll('#handoff input').length")).toBe(0)
+      expect((await ui.text()).indexOf("Continue here")).toBeLessThan(
+        (await ui.text()).indexOf("Stop & save"),
+      )
       await worker.evaluate(`chrome.storage.session.set({selected:"${alternate.id}"})`)
       await ui.click("[data-action=continue]")
       await ui.close()
       ui = await popup(cdp, nextId)
       await expect.poll(ui.text, { timeout: 9000 }).toContain("zebra.test →")
-      await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic off")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic on")
       await expect.poll(ui.text, { timeout: 11000 }).toContain("Stop & save")
-      await next.waitForTimeout(600)
-      await worker.evaluate(`chrome.storage.session.set({selected:"${instance.id}"})`)
-      await ui.click("[data-action=stop]")
-      await expect.poll(ui.text, { timeout: 11000 }).toContain("Recording saved")
+      expect(await ui.text()).toContain("Pointer on")
+      expect(await ui.text()).toContain("1 part saved")
       await ui.close()
-      const original = (await p.refs()).find((r) => r.path === clip.path)?.recordings?.[0]
+      await next.mouse.click(120, 260)
+      await next.waitForTimeout(600)
+      // Continue back to the first tab, then stop from the second one.
+      ui = await open()
+      await expect.poll(ui.text).toContain("Continue here")
+      await ui.click("[data-action=continue]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("2 parts saved")
+      await expect.poll(ui.text, { timeout: 12000 }).toContain("Mic on")
+      await ui.close()
+      await tab.waitForTimeout(600)
+      await next.bringToFront()
+      ui = await popup(cdp, nextId)
+      await expect.poll(ui.text).toContain("Recording · Part 3")
+      expect(await ui.text()).toContain("studio.test →")
+      await ui.click("[data-action=stop]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Stopped. 3 parts saved")
+      await ui.close()
+      expect(await worker.evaluate("chrome.offscreen.hasDocument()")).toBe(false)
+      expect(await worker.evaluate("chrome.storage.session.get('live')")).toEqual({})
+      await worker.evaluate(`chrome.storage.session.set({selected:"${instance.id}"})`)
+      const [last, original] = (await p.refs()).find((r) => r.path === clip.path)?.recordings ?? []
       const linked = (await p.refs()).find((r) => r.host === "zebra.test")?.recordings?.[0]
       expect(original?.detail.motion?.microphone).toBe(true)
       expect(linked?.detail.previous).toBe(original?.detail.id)
       expect(linked?.theme).toBe("light")
-      expect(linked?.detail.motion?.microphone).toBe(false)
+      expect(linked?.detail.motion?.microphone).toBe(true)
+      expect(last?.detail.previous).toBe(linked?.detail.id)
+      expect(last?.detail.motion?.microphone).toBe(true)
+      const second = path.join(p.root, "design/.atelier/details", linked?.detail.id ?? "")
+      expect(readFileSync(`${second}.webm`).includes("A_OPUS")).toBe(true)
+      expect(
+        JSON.parse(readFileSync(`${second}.trace.json`, "utf8")).pointer.length,
+      ).toBeGreaterThan(0)
       const trace = readFileSync(
         path.join(p.root, "design/.atelier/details", `${original?.detail.id}.trace.json`),
         "utf8",
@@ -756,7 +841,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       expect(chain.results[0]?.content[0]?.text).toContain(linked.detail.id)
       expect(chain.results[1]?.content[0]?.text).toContain(original.detail.id)
       await owner.bringToFront()
-      await owner.locator(".recording").filter({ hasText: "Continued" }).click()
+      await owner.locator(".recording").filter({ hasText: "Continued · /cream" }).click()
       await owner.getByRole("button", { name: /Replay/ }).click()
       await owner.getByText("← Previous · studio.test").click()
       await owner.getByText(/Returned ·/).click()
@@ -780,7 +865,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       const retryId = (await tabIds()).find((t) => !prior.includes(t))
       if (!retryId) throw Error("Missing retry tab")
       ui = await popup(cdp, retryId)
-      await expect.poll(ui.text).toContain("Continue in this tab")
+      await expect.poll(ui.text).toContain("Continue here")
       const details = path.join(p.root, "design/.atelier/details")
       renameSync(details, `${details}.offline`)
       writeFileSync(details, "temporarily unavailable")
@@ -793,10 +878,32 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await expect.poll(ui.text).toContain("Download WebM")
       expect(await ui.text()).not.toContain("Stop & save")
       await ui.click("[data-action=retry]")
-      await expect.poll(ui.text, { timeout: 11000 }).toContain("Recording saved")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Stopped. 1 part saved")
       await ui.close()
       expect((await p.refs()).some((r) => r.host === "retry.test")).toBe(false)
       await retry.close()
+      // A revoked permission must never silently select another input or capture a silent clip.
+      await browser.clearPermissions()
+      ui = await open()
+      await expect.poll(ui.text).toContain("Record tab")
+      expect(await checked("#mic")).toBe(true)
+      await ui.click("[data-action=start]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Microphone unavailable")
+      expect(await checked("#mic")).toBe(false)
+      expect(await checked("#pointer")).toBe(true)
+      expect(await worker.evaluate("chrome.offscreen.hasDocument()")).toBe(false)
+      await ui.close()
+      await browser.grantPermissions(["microphone"])
+      await worker.evaluate(
+        "chrome.storage.session.set({microphone:{device:'missing-input',name:'Missing mic'},micEnabled:true})",
+      )
+      ui = await open()
+      await expect.poll(ui.text).toContain("Missing mic")
+      await ui.click("[data-action=start]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Microphone unavailable")
+      expect(await checked("#mic")).toBe(false)
+      expect(await worker.evaluate("chrome.offscreen.hasDocument()")).toBe(false)
+      await ui.close()
       ui = await open()
       await expect.poll(ui.text).toContain("Record tab")
       // Revoking during capture cannot redirect it. Keep a recoverable local original.
@@ -817,7 +924,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await expect
         .poll(() => existsSync(file) && readFileSync(file).subarray(0, 4).toString("hex"))
         .toBe("1a45dfa3")
-      expect((await p.refs()).find((r) => r.path === clip.path)?.recordings).toHaveLength(5)
+      expect((await p.refs()).find((r) => r.path === clip.path)?.recordings).toHaveLength(6)
       expect(await other.refs()).toHaveLength(0)
       await ui.click("[data-action=discard]")
       await ui.click("[data-action=discard]")

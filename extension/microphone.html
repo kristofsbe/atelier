@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Atelier · Microphone</title><link rel="stylesheet" href="./popup.css"></head>
 <body>
-<h1>Choose a microphone</h1>
-<p>Chrome may ask for permission. The test stream closes immediately. Turn narration on separately for each recording.</p>
-<button type="button" id="allow" class="primary">Show microphones</button>
+<h1>Set up microphone</h1>
+<p>Choose a mic for tab recordings in this Chrome session. You can turn it off in the popup.</p>
+<p id="permission" hidden>Chrome briefly opens the mic for permission. No audio is saved.</p>
+<button type="button" id="allow" class="primary" hidden>Allow microphone</button>
 <select aria-label="Microphone" hidden></select>
-<button type="button" id="choose" hidden>Use this microphone</button>
+<button type="button" id="choose" class="primary" hidden>Use this microphone</button>
 <p role="status"></p>
 <script type="module" src="./microphone.ts"></script></body></html>

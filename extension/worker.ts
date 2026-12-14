@@ -9,6 +9,7 @@ import {
   type Session,
   type Site,
   type Start,
+  savedParts,
   upload,
 } from "./api.ts"
 import { follow } from "./follow.ts"
@@ -35,6 +36,7 @@ const active = async (tabId: number, url: string) => {
 const viewport = async (tabId: number, documentId?: string) => {
   const [frame] = await chrome.scripting.executeScript({
     target: documentId ? { tabId, documentIds: [documentId] } : { tabId },
+    injectImmediately: true,
     func: () => ({
       width: innerWidth,
       height: innerHeight,
@@ -91,6 +93,8 @@ const savePick = async (mode: PickMode, tabId: number, site: Site, pair: Pair) =
 
 type Live = {
   pair: Pair
+  part: number
+  mic: string
   paused?: boolean
   tabId: number
   origin: string
@@ -109,9 +113,13 @@ const clear = async () => {
 }
 const listen = async (r: Live) => {
   if (!r.pointer || r.paused) return
-  await unlisten(r)
   await chrome.scripting
-    .executeScript({ target: { tabId: r.tabId }, func: follow, args: [r.id] })
+    .executeScript({
+      target: { tabId: r.tabId },
+      injectImmediately: true,
+      func: follow,
+      args: [r.id],
+    })
     .catch(() => {})
 }
 const start = async (
@@ -120,6 +128,7 @@ const start = async (
   pair: Pair,
   mic: string,
   pointer: boolean,
+  part = 1,
   previous?: string,
 ) => {
   if (await exists()) throw Error("Finish the other recording first.")
@@ -132,9 +141,18 @@ const start = async (
   try {
     await active(tabId, site.url)
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId })
-    const link = { pair, tabId, origin: new URL(site.url).origin, pointer, id: crypto.randomUUID() }
+    const link = {
+      pair,
+      tabId,
+      part,
+      mic,
+      origin: new URL(site.url).origin,
+      pointer,
+      id: crypto.randomUUID(),
+    }
     await chrome.storage.session.set({ live: link })
     const settings: Start = {
+      part,
       tabId,
       site,
       pair,
@@ -230,6 +248,10 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
     return true
   }
   if (sender.url === chrome.runtime.getURL("recorder.html")) {
+    if (cmd === "lostMic") {
+      await chrome.storage.session.remove(["microphone", "micEnabled"])
+      return true
+    }
     if (cmd === "release") {
       await clear()
       return true
@@ -255,9 +277,9 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
             : m.stage === "saving"
               ? "…"
               : m.away
-                ? "AWAY"
+                ? "REC↗"
                 : "REC",
-        "#be382e",
+        m.away && m.stage === "recording" ? "#6946ba" : "#be382e",
       )
     }
     return true
@@ -311,9 +333,11 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
           throw Error("Update the project server before continuing.")
         await api(r.pair, "status")
         await active(m.tabId, url.href)
-        await start(m.tabId, m.site, r.pair, m.mic, m.pointer, saved.previous)
+        await start(m.tabId, m.site, r.pair, r.mic, r.pointer, r.part + 1, saved.previous)
       } catch (e) {
-        throw Error(`Original clip saved. New recording did not start. ${message(e)}`)
+        throw Error(
+          `Stopped. ${savedParts(r.part)} to ${r.pair.project}. Next part did not start. ${message(e)}`,
+        )
       }
       return {}
     } finally {

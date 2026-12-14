@@ -1,11 +1,12 @@
-import { type Destination, message, type Session, time } from "./api.ts"
+import { type Destination, message, preferences, type Session, savedParts, time } from "./api.ts"
 import { renderedTheme } from "./theme.ts"
 
 const el = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector) as T
 const destinations = el<HTMLSelectElement>("#project"),
   theme = el<HTMLSelectElement>("#theme"),
-  mic = el<HTMLInputElement>("#mic")
+  mic = el<HTMLInputElement>("#mic"),
+  pointer = el<HTMLInputElement>("#pointer")
 const action = (cmd: string) => el<HTMLButtonElement>(`[data-action="${cmd}"]`)
 const notice = (text: string, failed = false) => {
   el("#notice").textContent = text
@@ -42,7 +43,15 @@ const render = async () => {
     if (chosen() === d) el("#fresh").textContent = status.fresh
   }
 }
+async function loadPreferences() {
+  const { microphone, micEnabled, pointerEnabled } = await preferences()
+  device = microphone?.device ?? ""
+  mic.checked = !!device && micEnabled === true
+  pointer.checked = pointerEnabled === true
+  el("#setup").textContent = microphone?.name || "Set up mic"
+}
 async function refresh() {
+  await loadPreferences()
   el("#collect").hidden = false
   action("discard").textContent = "Discard"
   const { selected } = (await chrome.storage.session.get("selected")) as { selected?: string }
@@ -66,11 +75,27 @@ function recording(s: Session) {
   const elsewhere = s.tabId !== tab?.id
   el("#handoff").hidden = !elsewhere || !tab?.url?.startsWith("https://") || !!tab.incognito
   el("#next").textContent = el("#host").textContent
-  el("#next-device").hidden = !device
-  el("#binding").textContent = elsewhere
-    ? `Only the original tab is recorded.${s.mic && !paused ? " Your microphone is still on." : ""}`
-    : "Recording is bound to this tab. Changing tabs does not switch the recording."
-  el("#timer").textContent = `${s.stage} · ${time(s.ms)}`
+  action("stop").classList.toggle("primary", !!el("#handoff").hidden)
+  const running = paused || s.stage === "recording"
+  el("#binding").textContent = [
+    s.part > 1 ? `${savedParts(s.part - 1)}.` : "",
+    s.stage === "recording"
+      ? elsewhere
+        ? "Recording another tab only."
+        : "Recording this tab only."
+      : "",
+    running ? "You can stop from any tab." : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+  const stage = {
+    recording: "Recording",
+    paused: "Paused",
+    starting: "Starting",
+    saving: "Saving",
+    failed: "Save failed",
+  }
+  el("#timer").textContent = `${stage[s.stage]} · Part ${s.part} · ${time(s.ms)}`
   const micLabel = {
     paused: "Mic paused",
     recording: "Mic on",
@@ -79,7 +104,7 @@ function recording(s: Session) {
     saving: "Mic stopped",
   }
   el("#recording").textContent = s.site
-    ? `${s.site} · ${s.mic ? micLabel[s.stage] : "Mic off"} · ${s.marks} ${s.marks === 1 ? "mark" : "marks"}`
+    ? `${s.site} · ${s.mic ? micLabel[s.stage] : "Mic off"} · Pointer ${s.pointer ? "on" : "off"}${s.marks ? ` · ${s.marks} ${s.marks === 1 ? "mark" : "marks"}` : ""}`
     : ""
   el("#controls").hidden = !paused && s.stage !== "recording"
   el("#retry").hidden = s.stage !== "failed"
@@ -87,10 +112,7 @@ function recording(s: Session) {
   action("resume").hidden = !paused
   action("mark").disabled = paused || s.marks >= 256
   action("discard").hidden = s.stage === "saving" || s.stage === "starting"
-  notice(
-    s.error || handoffError || "Auto-save at 6 min or about 120 MB.",
-    !!s.error || !!handoffError,
-  )
+  notice(s.error || handoffError || "", !!s.error || !!handoffError)
 }
 async function status() {
   const { session, notice: text, switching } = await send("status")
@@ -102,11 +124,7 @@ async function status() {
     }
     el("#controls").hidden = true
     action("discard").hidden = true
-    notice(
-      session?.stage === "starting"
-        ? "Original clip saved. Starting the new recording…"
-        : "Changing tabs · saving the original before recording here…",
-    )
+    notice(session?.stage === "saving" ? "Saving before switching tabs…" : "Switching tabs…")
     if (!poll) poll = window.setInterval(() => void status().catch(() => {}), 500)
     return
   }
@@ -118,8 +136,9 @@ async function status() {
     poll = 0
     handoffError = ""
     el("#live").hidden = true
+    if (text?.startsWith("Stopped.")) notice(text)
     await refresh()
-    if (text && (chosen()?.connected || text.startsWith("Original clip saved."))) notice(text)
+    if (text && (chosen()?.connected || text.startsWith("Stopped."))) notice(text)
   }
 }
 const fail = (e: unknown) => notice(message(e), true)
@@ -132,8 +151,18 @@ el("#open").onclick = () => {
   const d = chosen()
   if (d) void chrome.tabs.create({ url: `http://127.0.0.1:${d.port}/` })
 }
-el("#setup").onclick = () =>
-  void chrome.tabs.create({ url: chrome.runtime.getURL("microphone.html") })
+const setup = () => void chrome.tabs.create({ url: chrome.runtime.getURL("microphone.html") })
+el("#setup").onclick = setup
+mic.onchange = () => {
+  if (mic.checked && !device) {
+    mic.checked = false
+    setup()
+    return
+  }
+  void chrome.storage.session.set({ micEnabled: mic.checked }).catch(fail)
+}
+pointer.onchange = () =>
+  void chrome.storage.session.set({ pointerEnabled: pointer.checked }).catch(fail)
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[data-pick]")) {
   b.onclick = async () => {
     b.disabled = true
@@ -144,14 +173,14 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
         site: { url: tab?.url, theme: theme.value },
         mode: b.dataset.pick,
         mic: mic.checked ? device : "",
-        pointer: el<HTMLInputElement>("#pointer").checked,
+        pointer: pointer.checked,
       }
       if (cmd === "continue") {
         handoffError = ""
         data.site.theme = el<HTMLSelectElement>("#next-theme").value
-        data.mic = el<HTMLInputElement>("#next-mic").checked ? device : ""
-        data.pointer = el<HTMLInputElement>("#next-pointer").checked
-        notice("Saving the original clip…")
+        el("#controls").hidden = true
+        action("discard").hidden = true
+        notice("Saving before switching tabs…")
       }
       if (cmd === "pick") {
         void send(cmd, data).catch(fail)
@@ -162,13 +191,13 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
         b.textContent = "Confirm discard"
         return
       }
-      if (cmd === "start") notice("Starting…")
+      if (cmd === "start") {
+        el("#collect").hidden = true
+        notice(data.mic ? "Starting with microphone…" : "Starting without microphone…")
+      }
       const result = await send(cmd, data)
-      if (cmd === "start") mic.checked = false
       if (cmd === "continue") {
         action("discard").textContent = "Discard"
-        el<HTMLInputElement>("#next-mic").checked = false
-        el<HTMLInputElement>("#next-pointer").checked = false
       }
       if (cmd === "download" && result?.url) {
         const link = document.createElement("a")
@@ -179,6 +208,8 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
       await status()
     } catch (e) {
       if (b.dataset.action === "continue") handoffError = message(e)
+      if (b.dataset.action === "start" || b.dataset.action === "continue")
+        await status().catch(() => {})
       fail(e)
     } finally {
       b.disabled = false
@@ -192,7 +223,11 @@ async function init() {
     tab?.id && tab.url?.startsWith("https://") && !tab.incognito
       ? (
           await chrome.scripting
-            .executeScript({ target: { tabId: tab.id }, func: renderedTheme })
+            .executeScript({
+              target: { tabId: tab.id },
+              injectImmediately: true,
+              func: renderedTheme,
+            })
             .catch(() => [])
         )[0]?.result
       : null
@@ -202,14 +237,6 @@ async function init() {
     el("#hint").textContent = "Manual"
   }
   el<HTMLSelectElement>("#next-theme").value = theme.value
-  const { microphone } = (await chrome.storage.session.get("microphone")) as {
-    microphone?: { device: string; name: string }
-  }
-  if (microphone) {
-    mic.disabled = false
-    device = microphone.device
-    el("#setup").textContent = microphone.name
-  }
   await status()
 }
 void init().catch(fail)

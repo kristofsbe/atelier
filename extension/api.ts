@@ -15,7 +15,17 @@ export type PickResult = {
   element?: string
 }
 export type Stage = "starting" | "recording" | "paused" | "saving" | "failed"
+export type Preferences = {
+  microphone?: { device: string; name: string }
+  micEnabled?: boolean
+  pointerEnabled?: boolean
+}
+export const preferences = async () =>
+  (await chrome.storage.session.get(["microphone", "micEnabled", "pointerEnabled"])) as Preferences
+export const savedParts = (count: number) => (count === 1 ? "1 part saved" : `${count} parts saved`)
 export type Session = {
+  part: number
+  pointer: boolean
   tabId: number
   away: boolean
   stage: Stage
@@ -26,6 +36,7 @@ export type Session = {
   error?: string
 }
 export type Start = {
+  part: number
   tabId: number
   site: Site
   pair: Pair

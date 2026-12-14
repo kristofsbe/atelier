@@ -3,6 +3,14 @@ import type { Hover } from "./api.ts"
 // Injected in the recorded main frame only, with explicit pointer consent.
 // Never send selectors, text, animation names, custom properties or URLs.
 export function follow(id: string) {
+  // Repeated tab updates can race in the worker. Claim this document
+  // synchronously in the extension's isolated world.
+  const scope = globalThis as typeof globalThis & {
+    atelierFollow?: { id: string; stop: () => void }
+  }
+  if (scope.atelierFollow?.id === id) return
+  scope.atelierFollow?.stop()
+  scope.atelierFollow = { id, stop }
   const events = new AbortController()
   const opts = { capture: true, passive: true, signal: events.signal }
   const sensitive = "input,textarea,select,option,[contenteditable],[role=textbox]"
@@ -185,6 +193,7 @@ export function follow(id: string) {
     if (!frame) frame = requestAnimationFrame(burst)
   }
   function stop() {
+    if (scope.atelierFollow?.stop === stop) delete scope.atelierFollow
     events.abort()
     cancelAnimationFrame(frame)
     chrome.runtime.onMessage.removeListener(cleanup)
