@@ -22,6 +22,7 @@ import {
   pagesDuring,
   pointerAt,
   recordingNotice,
+  tabContent,
   timecode,
   timelines,
   visibleAt,
@@ -34,6 +35,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   const project = useAtomValue(projectAtom)
   const dialog = useRef<HTMLDialogElement>(null)
   const video = useRef<HTMLVideoElement>(null)
+  const [raster, setRaster] = useState<{ width: number; height: number }>()
   const [view, setView] = useState(fitFilm)
   const [open, setOpen] = useState(false)
   const [muted, setMuted] = useState(true)
@@ -130,6 +132,13 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
     return () => controller.abort()
   }, [detail, open, trace.frames.length])
   if (!area) return null
+  const measure = ({ currentTarget: v }: React.SyntheticEvent<HTMLVideoElement>) => {
+    if (detail.tab && v.videoWidth && v.videoHeight)
+      setRaster({ width: v.videoWidth, height: v.videoHeight })
+  }
+  // Expand the padded video around its center inside the existing film.
+  // All overlays, hit testing and zoom remain in the original CSS viewport.
+  const content = detail.tab && raster && tabContent(detail.tab, raster.width, raster.height)
   const activity = activitySummary(trace.activity, from, end, pages)
   const origin = pagePosition(trace, area, ms, region ?? area)
   const box = sample && pagePosition(trace, area, ms, sample.box)
@@ -193,6 +202,17 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
         >
           <video
             ref={video}
+            onLoadedMetadata={measure}
+            onResize={measure}
+            style={
+              content && raster
+                ? {
+                    height: "100%",
+                    objectFit: "fill",
+                    transform: `scale(${raster.width / content.width},${raster.height / content.height})`,
+                  }
+                : undefined
+            }
             muted={muted}
             loop={end === undefined}
             onEnded={() => {

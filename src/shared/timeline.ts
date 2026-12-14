@@ -37,6 +37,16 @@ const latest = <T extends { ms: number }>(events: readonly T[], ms: number) => {
 export const replayMs = (trace: Trace, ms: number) => Math.max(0, ms - (trace.frames[0] ?? 0))
 const traceMs = (trace: Trace, ms: number) => ms + (trace.frames[0] ?? 0)
 export const pageAt = (trace: Trace, ms: number) => latest(trace.pages ?? [], traceMs(trace, ms))
+
+// Chrome fits the tab into the encoded frame with centered padding. Keep
+// fractional edges until sampling pixels. Never infer bars from page colours.
+export const tabContent = (view: Pick<Box, "width" | "height">, width: number, height: number) => {
+  const scale = Math.min(width / view.width, height / view.height)
+  const w = Math.min(width, view.width * scale)
+  const h = Math.min(height, view.height * scale)
+  return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h }
+}
+
 // Navigation commits before the renderer paints and the encoder receives its
 // first new raster. Use actual capture cadence, including on a busy machine.
 export const markerLanding = (trace: Trace, index: number, duration: number) => {

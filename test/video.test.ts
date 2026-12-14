@@ -18,6 +18,7 @@ import { afterAll, beforeAll, expect, it } from "vitest"
 import { initProject } from "../src/project/init.ts"
 import { startServer } from "../src/server/main.ts"
 import { designHeaders } from "../src/server/security.ts"
+import { tabContent } from "../src/shared/timeline.ts"
 import { frameColor, mcpSession, scrub, waitFor } from "./client.ts"
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-video-")))
@@ -26,9 +27,77 @@ const runtime = path.join(design, ".atelier")
 const ref = "references/figure.url"
 const id = "a".repeat(32)
 const file = path.join(runtime, "details", id)
-const ffmpeg = spawnSync("ffmpeg", ["-encoders"], { encoding: "utf8" }).stdout?.includes(
-  "libvpx-vp9",
-)
+const encoders = spawnSync("ffmpeg", ["-encoders"], { encoding: "utf8" }).stdout
+const vp9 = encoders?.includes("libvpx-vp9")
+const vp8 = encoders?.includes("libvpx ")
+const tabs = [
+  {
+    name: "letterbox",
+    id: "b".repeat(32),
+    width: 1728,
+    height: 997,
+    region: { x: 1056, y: 330, width: 27, height: 10 },
+    // Chrome's 2560×1600 frame with ~61 rows of padding above and below.
+    active: "0:60:2560:1478",
+    marker: "1564:550:40:14",
+  },
+  {
+    name: "pillarbox",
+    id: "c".repeat(32),
+    width: 1300,
+    height: 1000,
+    region: { x: 120, y: 720, width: 10, height: 26 },
+    active: "240:0:2080:1600",
+    marker: "432:1152:16:42",
+  },
+]
+function makeTab({ name, id, width, height, region, active, marker }: (typeof tabs)[number]) {
+  const media = path.join(runtime, "details", id)
+  const url = `https://motion.test/${name}`
+  const ref = `references/${name}.url`
+  const box = { x: 0, y: 0, width, height }
+  const detail = {
+    id,
+    source: "still",
+    tab: { width, height, dpr: 2 },
+    pagePath: `/${name}`,
+    box,
+    motion: { box, ms: 2000, fromStart: false, endedBy: "manual" },
+  }
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    `color=black:s=2560x1600:r=4:d=2,drawbox=${active}:blue:t=fill,drawbox=${marker}:red:t=fill`,
+    "-c:v",
+    "libvpx",
+    "-deadline",
+    "realtime",
+    "-cpu-used",
+    "8",
+    `${media}.webm`,
+    "-frames:v",
+    "1",
+    `${media}.png`,
+  ])
+  writeFileSync(path.join(design, ref), url)
+  writeFileSync(
+    `${media}.json`,
+    JSON.stringify({ path: ref, url, theme: "light", created: Date.now(), detail }),
+  )
+  writeFileSync(
+    `${media}.trace.json`,
+    JSON.stringify({
+      frames: [0],
+      pointer: [
+        { ms: 500, x: region.x + region.width / 2, y: region.y + region.height / 2, buttons: 0 },
+      ],
+      samples: [{ ms: 500, box: region, css: {}, svg: [] }],
+    }),
+  )
+}
 const start = () => Effect.runFork(startServer(root).pipe(Effect.provide(NodeServices.layer)))
 let server: ReturnType<typeof start> | undefined
 let base: string
@@ -36,7 +105,8 @@ let base: string
 beforeAll(async () => {
   await Effect.runPromise(initProject(root).pipe(Effect.provide(NodeServices.layer)))
   mkdirSync(path.dirname(file), { recursive: true })
-  if (ffmpeg) {
+  if (vp8) for (const tab of tabs) makeTab(tab)
+  if (vp9) {
     // Mux a finite-duration VP9 clip with a seek index, unlike a streaming MediaRecorder WebM.
     execFileSync("ffmpeg", [
       "-v",
@@ -146,7 +216,7 @@ it("streams single video byte ranges after containment checks and retains design
   expect((await fetch(`${base}/d/.atelier/styles.css`, { headers })).status).toBe(200)
 })
 
-it.skipIf(!ffmpeg)(
+it.skipIf(!vp9)(
   "decodes the annotated VP9 frame when scrubbing, reopening Review and calling view",
   async () => {
     const browser = await chromium.launch({ channel: "chrome" })
@@ -161,7 +231,7 @@ it.skipIf(!ffmpeg)(
       expect(prefix.headers.get("content-range")).toBe(`bytes 0-63/${clip.length}`)
       expect(Buffer.from(await prefix.arrayBuffer())).toEqual(clip.subarray(0, 64))
       await owner.goto(base)
-      await owner.locator(".recording").click()
+      await owner.locator(".recording").filter({ hasText: "First visit" }).click()
       await owner.getByRole("button", { name: /Replay/ }).click()
       await owner.waitForFunction("document.querySelector('.film video')?.readyState>=2")
       await scrub(owner, 5000)
@@ -210,6 +280,93 @@ it.skipIf(!ffmpeg)(
       expect(Buffer.from(crop, "base64").readUInt32BE(16)).toBe(60)
       expect(Buffer.from(crop, "base64").readUInt32BE(20)).toBe(30)
       expect(results[3]?.isError).toBe(true)
+    } finally {
+      await browser.close()
+    }
+  },
+  30000,
+)
+
+it("centers only the active tab raster at matching, wider and narrower ratios", () => {
+  const wide = tabContent({ width: 1728, height: 997 }, 2560, 1600)
+  expect(wide.y).toBeCloseTo(61.48, 2)
+  expect(wide.x).toBe(0)
+  expect(tabContent({ width: 1300, height: 1000 }, 2560, 1600)).toEqual({
+    x: 240,
+    y: 0,
+    width: 2080,
+    height: 1600,
+  })
+  expect(tabContent({ width: 1280, height: 800 }, 2560, 1600)).toEqual({
+    x: 0,
+    y: 0,
+    width: 2560,
+    height: 1600,
+  })
+})
+
+it.skipIf(!vp8).each(tabs)(
+  "aligns $name VP8 pixels, Replay pointers, zoomed notes and MCP crops",
+  async ({ name, id, width, height, region }) => {
+    const browser = await chromium.launch({ channel: "chrome" })
+    try {
+      const owner = await browser.newPage({ viewport: { width: 1440, height: 960 } })
+      owner.setDefaultTimeout(7500)
+      await owner.goto(base)
+      await owner.locator(".recording").filter({ hasText: name }).click()
+      await owner.getByRole("button", { name: /Replay/ }).click()
+      await scrub(owner, 500)
+      const cursor = owner.locator(".film .cursor")
+      await cursor.waitFor()
+      await cursor.click({ force: true })
+      await owner.getByText("Focus target", { exact: true }).click()
+      const marker = await cursor.boundingBox()
+      if (!marker) throw Error("Missing cursor")
+      const x = marker.x + marker.width / 2,
+        y = marker.y + marker.height / 2
+      // Sample the projected video under the pointer after zoom.
+      await owner.mouse.move(0, 0)
+      const image = await owner.screenshot({
+        clip: { x: x - 2, y: y - 2, width: 4, height: 4 },
+        style: ".film .cursor,.film .track {visibility:hidden}",
+      })
+      expect(await frameColor(owner, image.toString("base64"))).toBe("red")
+      await owner.getByText("Mark area", { exact: true }).click()
+      await owner.mouse.move(x - 35, y - 35)
+      await owner.mouse.down()
+      await owner.mouse.move(x + 35, y + 35)
+      await owner.mouse.up()
+      await owner.getByPlaceholder("Comment on this moment").fill(name)
+      await owner.getByText("Save note", { exact: true }).click()
+      await owner.locator(".time-note").waitFor()
+      const { threads } = JSON.parse(readFileSync(path.join(design, "comments.json"), "utf8"))
+      const saved = threads.find(
+        (t: { anchor: { detail: { id: string } } }) => t.anchor.detail.id === id,
+      ).anchor.detail.moment
+      expect(saved.targetId).toBe(0)
+      const centerX = saved.region.x + saved.region.width / 2
+      const centerY = saved.region.y + saved.region.height / 2
+      expect(Math.abs(centerX - (region.x + region.width / 2))).toBeLessThanOrEqual(1)
+      expect(Math.abs(centerY - (region.y + region.height / 2))).toBeLessThanOrEqual(1)
+      await owner.reload()
+      await owner.getByRole("button", { name: "Review" }).click()
+      await owner.locator(".entry").filter({ hasText: name }).click()
+      await owner.locator(".marked-area").waitFor()
+      await owner.waitForFunction(
+        "document.querySelector('.film video')?.currentTime===.5 && document.querySelector('.film video').readyState>=2",
+      )
+      const args = { path: `references/${name}.url`, detail: id, startMs: 500 }
+      const { results } = await mcpSession(root, [
+        { name: "view", arguments: { ...args, region } },
+        { name: "view", arguments: { ...args, region: saved.region } },
+        { name: "view", arguments: args },
+      ])
+      for (const result of results.slice(0, 2))
+        expect(await frameColor(owner, result?.content[1]?.data ?? "")).toBe("red")
+      const full = Buffer.from(results[2]?.content[1]?.data ?? "", "base64")
+      expect(
+        Math.abs(full.readUInt32BE(20) - (full.readUInt32BE(16) * height) / width),
+      ).toBeLessThan(2)
     } finally {
       await browser.close()
     }

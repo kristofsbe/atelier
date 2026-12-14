@@ -8,6 +8,7 @@ import {
   PAGE_WIDTH,
   type Theme,
 } from "../shared/contract.ts"
+import { tabContent } from "../shared/timeline.ts"
 import { GIF_PREVIEW } from "./gif.ts"
 import { type Inspection, inspectLive } from "./inspect.ts"
 import { LINK_FACTS_SCRIPT } from "./linkFacts.ts"
@@ -29,10 +30,31 @@ export interface Shot {
   readonly selector?: string | undefined
   /** Full page (capped at MAX_HEIGHT) instead of the first viewport. */
   readonly full: boolean
-  /** Show `url` as media in a blank page and screenshot just that element (references). */
-  readonly crop?: { region: Box; box: Box } | undefined
+  readonly crop?: { region: Box; box: Box; tab: boolean } | undefined
   readonly times?: readonly number[]
+  /** Show `url` as media in a blank page and screenshot just that element (references). */
   readonly media?: "img" | "gif" | "video" | undefined
+}
+
+// Regions are in recording CSS coordinates. Round outward only after
+// accounting for any tab padding and the recording's page offset.
+const videoCrop = (width: number, height: number, request: Shot["crop"]): Box => {
+  const full = { x: 0, y: 0, width, height }
+  if (!request) return full
+  const { region, box, tab } = request
+  const frame = tab ? tabContent(box, width, height) : full
+  const sx = frame.width / box.width,
+    sy = frame.height / box.height
+  const left = region.x - box.x,
+    top = region.y - box.y
+  const x = Math.floor(frame.x + left * sx),
+    y = Math.floor(frame.y + top * sy)
+  return {
+    x,
+    y,
+    width: Math.min(width, Math.ceil(frame.x + (left + region.width) * sx)) - x,
+    height: Math.min(height, Math.ceil(frame.y + (top + region.height) * sy)) - y,
+  }
 }
 
 const message = (e: unknown) =>
@@ -139,11 +161,16 @@ export class Capture extends Context.Service<
                   }),
                 )
                 await page.goto(viewer, { waitUntil: "load", timeout: 20000 })
-                await page.waitForFunction(
-                  "document.querySelector('video').readyState >= 2",
+                const raster = await page.waitForFunction<[number, number]>(
+                  `(() => {
+                    const v = document.querySelector("video")
+                    return v.readyState >= 2 && [v.videoWidth, v.videoHeight]
+                  })()`,
                   undefined,
                   { timeout: 10000, polling: 50 },
                 )
+                const [videoWidth, videoHeight] = await raster.jsonValue()
+                const crop = videoCrop(videoWidth, videoHeight, shot.crop)
                 const data = await page.evaluate<string>(`(async()=>{
                   const video=document.querySelector('video')
                   video.pause()
@@ -163,16 +190,7 @@ export class Capture extends Context.Service<
                   // MediaRecorder may omit duration. Only a contact sheet needs to discover the end.
                   if(!times.length && !Number.isFinite(video.duration))await seek(1e8)
                   const count=times.length || 4
-                  const request=${JSON.stringify(shot.crop ?? null)}
-                  const crop={x:0,y:0,width:video.videoWidth,height:video.videoHeight}
-                  if(request){
-                    const {region:r,box:b}=request
-                    const sx=video.videoWidth/b.width, sy=video.videoHeight/b.height
-                    crop.x=Math.floor((r.x-b.x)*sx)
-                    crop.y=Math.floor((r.y-b.y)*sy)
-                    crop.width=Math.ceil((r.x-b.x+r.width)*sx)-crop.x
-                    crop.height=Math.ceil((r.y-b.y+r.height)*sy)-crop.y
-                  }
+                  const crop=${JSON.stringify(crop)}
                   const scale=count===1?Math.min(1,${MAX_WIDTH}/crop.width,${MAX_HEIGHT}/crop.height):Math.min(1,720/crop.width,720/crop.height)
                   const w=Math.max(1,Math.round(crop.width*scale)),h=Math.max(1,Math.round(crop.height*scale))
                   const canvas=document.createElement('canvas')

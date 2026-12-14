@@ -342,7 +342,7 @@ export class Tools extends Context.Service<
               full: true,
               media: "video",
               times: frameTimes(d),
-              crop: region && { region, box },
+              crop: region || d.tab ? { region: region ?? box, box, tab: !!d.tab } : undefined,
             })
           }
           const bytes = yield* fs.readFile(file).pipe(Effect.mapError(() => missing))
