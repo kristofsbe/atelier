@@ -279,6 +279,8 @@ const ReferenceEntry = ({
                 {Math.round((recording.detail.motion?.ms ?? 0) / 100) / 10}s
               </b>
               <small>
+                {recording.drafts?.length ? `${recording.drafts.length} proposed · ` : ""}
+                {recording.detail.previous ? "Continued · " : ""}
                 {recording.detail.pagePath ? `${recording.detail.pagePath} · ` : ""}
                 {recording.detail.element ||
                   (recording.detail.motion?.fromStart ? "First visit" : "Recording")}{" "}

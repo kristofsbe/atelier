@@ -18,6 +18,7 @@ import {
 import { designUrl } from "../shared/paths.ts"
 import { recordingNotice } from "../shared/timeline.ts"
 import { startsPan } from "./input.ts"
+import { TabTheme } from "./RecordingNotes.tsx"
 import { Replay } from "./Replay.tsx"
 import { SamplePreview } from "./Samples.tsx"
 import { selectItem } from "./selection.ts"
@@ -215,6 +216,7 @@ export const DetailPreview = ({
           <DetailImage detail={anchor.detail} src={src} />
         </div>
       ) : null}
+      <TabTheme anchor={anchor} />
       {sample ? (
         <SamplePreview
           sample={sample}

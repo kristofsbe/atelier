@@ -183,6 +183,8 @@ export const StyleSample = Schema.Union([
   }),
 ])
 export type StyleSample = typeof StyleSample.Type
+export const DetailId = Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/))
+export const TabFocus = Schema.Struct({ ms: Milliseconds, away: Schema.Boolean })
 export const TabView = Schema.Struct({
   width: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8192 })),
   height: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8192 })),
@@ -190,10 +192,11 @@ export const TabView = Schema.Struct({
 })
 export const Detail = Schema.Struct({
   tab: Schema.optional(TabView),
+  previous: Schema.optional(DetailId),
   sample: Schema.optional(StyleSample),
   pagePath: Schema.optional(Schema.String),
   moment: Schema.optional(Moment),
-  id: Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/)),
+  id: DetailId,
   box: FilmRegion,
   source: Schema.Literals(["page", "still"]),
   element: Schema.optional(Schema.String),
@@ -298,6 +301,7 @@ export const PageMarker = Schema.Struct({
 })
 export type PageMarker = typeof PageMarker.Type
 export const Trace = Schema.Struct({
+  focus: Schema.optional(Schema.Array(TabFocus).check(Schema.isMaxLength(256))),
   marks: Schema.optional(Schema.Array(Milliseconds).check(Schema.isMaxLength(256))),
   activity: Schema.optional(Activity),
   pages: Schema.optional(Schema.Array(PageMarker)),
@@ -317,7 +321,35 @@ export const Trace = Schema.Struct({
   frames: Schema.Array(Schema.Int),
 })
 export type Trace = typeof Trace.Type
+const proposalFields = {
+  startMs: Milliseconds,
+  endMs: Schema.optional(Milliseconds),
+  region: Schema.optional(FilmRegion),
+  text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
+}
+const captureKey = { path: Schema.String, detail: DetailId }
+const agentName = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_.-]{1,60}$/))
+export const ProposalBatch = Schema.Struct({
+  ...captureKey,
+  agent: agentName,
+  notes: Schema.Array(Schema.Struct(proposalFields)).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(24),
+  ),
+})
+export type ProposalBatch = typeof ProposalBatch.Type
+const ProposedNote = Schema.Struct({ id: DetailId, agent: agentName, ...proposalFields })
+export type ProposedNote = typeof ProposedNote.Type
+export const RecordingAction = Schema.Union([
+  Schema.Struct({ ...captureKey, action: Schema.tag("theme"), theme: Theme }),
+  Schema.Struct({ ...captureKey, action: Schema.tag("dismiss"), id: DetailId }),
+  Schema.Struct({ ...captureKey, action: Schema.tag("approve"), id: DetailId, ...proposalFields }),
+])
+export type RecordingAction = typeof RecordingAction.Type
 export const Recording = Schema.Struct({
+  originalTheme: Schema.optional(Theme),
+  drafts: Schema.optional(Schema.Array(ProposedNote)),
+  reviewed: Schema.optional(Schema.Array(DetailId)),
   path: Schema.String,
   url: Schema.String,
   theme: Theme,
@@ -376,6 +408,7 @@ export const Message = Schema.Struct({
 export type Message = typeof Message.Type
 
 export const Thread = Schema.Struct({
+  proposal: Schema.optional(Schema.Struct({ id: DetailId, agent: agentName })),
   id: Schema.String,
   /** Pin number shown on the canvas (1, 2, 3, … in creation order). */
   number: Schema.Number,
@@ -566,6 +599,7 @@ export const Routes = {
   frameState: "/_atelier/api/frame-state",
   selection: "/_atelier/api/selection",
   pairing: "/_atelier/api/pairing",
+  recording: "/_atelier/api/recording",
   collect: "/_atelier/api/collect",
   inspect: "/_atelier/api/inspect",
   capture: "/_atelier/api/capture",

@@ -23,9 +23,17 @@ let options: Start,
   error = ""
 let endedBy = "manual"
 let cancelled = false
+let away = false
+const focus: { ms: number; away: boolean }[] = []
+let handoff: ((result: { previous?: string; error?: string }) => void) | undefined
+function recordFocus() {
+  if (stage === "recording" && focus.length < 256 && (focus.at(-1)?.away ?? false) !== away)
+    focus.push({ ms: clock(), away })
+}
 const chunks: Blob[] = []
 const tracks: MediaStreamTrack[] = []
 const marks: number[] = []
+let sampleBytes = 0
 const samples: (Hover & { ms: number })[] = []
 const pages: PageMarker[] = []
 let documentIndex = 1
@@ -44,6 +52,8 @@ const clock = () =>
   Math.min(360000, Math.round(elapsed + (stage === "recording" ? performance.now() - began : 0)))
 const state = (): Session => ({
   stage,
+  tabId: options?.tabId ?? -1,
+  away,
   ms: clock(),
   marks: marks.length,
   site: options
@@ -53,8 +63,13 @@ const state = (): Session => ({
   error,
 })
 const tell = (command: string, text: string) =>
-  chrome.runtime.sendMessage({ to: "worker", command, text, stage }).catch(() => {})
-const badge = () => tell("badge", error || `${stage} · ${time(clock())} · ${state().site}`)
+  chrome.runtime.sendMessage({ to: "worker", command, text, stage, away }).catch(() => {})
+const badge = () =>
+  tell(
+    "badge",
+    error ||
+      `${away ? "Other tab · " : ""}${stage} · ${options.mic ? (stage === "paused" ? "Mic paused" : stage === "recording" ? "Mic on" : "Mic stopped") : "Mic off"} · ${time(clock())} · ${state().site}`,
+  )
 const release = () => {
   clearInterval(timer)
   for (const t of tracks) t.stop()
@@ -113,17 +128,20 @@ async function save() {
   try {
     if (!poster || !chunks.length) throw Error("No video frames. Try recording a little longer.")
     const { pair, site, tab, mic } = options
-    await upload(
+    const result = await upload(
       pair,
       {
         ...site,
         action: "clip",
+        previous: options.previous,
+        focus,
         tab,
         microphone: !!mic,
         ms: Math.max(1, clock()),
         endedBy,
         pages,
         samples,
+        limited: sampleBytes > 1800000,
         marks,
         scroll,
         pointer,
@@ -132,6 +150,11 @@ async function save() {
       await png(sheet()),
       original(),
     )
+    if (handoff) {
+      handoff({ previous: result.id })
+      handoff = undefined
+      return
+    }
     await tell(
       "done",
       `Recording saved to ${pair.project}${endedBy === "manual" ? "" : ` · stopped at ${endedBy}`}`,
@@ -141,6 +164,8 @@ async function save() {
     stage = "failed"
     error = message(e)
     await badge()
+    handoff?.({ error })
+    handoff = undefined
   }
 }
 function finish(reason: string) {
@@ -161,9 +186,12 @@ function point(p: Point) {
     p.hover &&
     p.hover.box.x + p.hover.box.width <= options.tab.width &&
     p.hover.box.y + p.hover.box.height <= options.tab.height &&
+    sampleBytes <= 1800000 &&
     samples.length < 1000
-  )
+  ) {
+    sampleBytes += JSON.stringify(p.hover).length + 24
     samples.push({ ms, ...p.hover })
+  }
   const prev = scroll.at(-1)
   if ((prev?.x !== p.left || prev?.y !== p.top) && scroll.length < 16000)
     scroll.push({ ms, x: p.left, y: p.top })
@@ -236,6 +264,7 @@ async function start(input: Start) {
   recorder.start(500)
   stage = "recording"
   began = performance.now()
+  recordFocus()
   pages.push({ ms: 0, kind: "document", path: pagePath(input.site.url), document: 1 })
   snapshot()
   void badge()
@@ -257,6 +286,16 @@ async function command(
       release()
       throw e
     }
+  } else if (cmd === "handoff") {
+    if (stage !== "recording" && stage !== "paused") throw Error("Recording already ended.")
+    return new Promise((resolve) => {
+      handoff = resolve
+      finish("manual")
+    })
+  } else if (cmd === "away" || cmd === "back") {
+    away = cmd === "away"
+    recordFocus()
+    if (stage === "recording" || stage === "paused") void badge()
   } else if (cmd === "status") return state()
   else if (cmd === "page") navigate(data.path, data.kind)
   else if (cmd === "point") point(data)
@@ -274,6 +313,7 @@ async function command(
     recorder.resume()
     began = performance.now()
     stage = "recording"
+    recordFocus()
     navigate(data.path, "resume")
     point(data)
     void badge()

@@ -1,7 +1,7 @@
 # AGENTS.md: rules for agents working on Atelier
 
 Atelier is a local, MIT-licensed design workspace for one project folder. Agents create distinct HTML/CSS and inline SVG mockups. The owner collects references, directs rounds, annotates and combines picks, and iterates a design system with one agent. Read these before writing code.
-- `docs/SPEC.md` (v3) describes the product and six MCP tools.
+- `docs/SPEC.md` (v3) describes the product and seven MCP tools.
 - `docs/PLAN.md` covers validation.
 - `docs/DECISIONS.md` records the corrected scope and earlier history.
 

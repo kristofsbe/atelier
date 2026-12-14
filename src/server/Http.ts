@@ -18,6 +18,7 @@ import {
   NewComment,
   OwnerReply,
   type Project,
+  RecordingAction,
   Routes,
   SelectionBody,
   StudioAction,
@@ -385,6 +386,16 @@ export const HttpLive = HttpRouter.use((router) =>
           return jsonError(403, "Pairing changed during upload.")
         const { action: kind, url, theme, result } = decoded.value
         if (kind === "validate") return HttpServerResponse.jsonUnsafe({ ok: true })
+        const previous = result?.detail.previous
+        if (
+          previous &&
+          !(yield* state.current).references.some((g) =>
+            g.items.some((r) =>
+              r.recordings?.some((c) => c.detail.tab && c.detail.id === previous),
+            ),
+          )
+        )
+          return jsonError(409, "The previous clip is unavailable.")
         const ref = yield* saveReference(
           linkFileName(url),
           new TextEncoder().encode(`${url.href}\n`),
@@ -433,7 +444,7 @@ export const HttpLive = HttpRouter.use((router) =>
           yield* state.addDetail(entry)
         }
         yield* log.event("extension.collect", { kind, path: ref, theme, id: result?.detail.id })
-        return HttpServerResponse.jsonUnsafe({ ok: true })
+        return HttpServerResponse.jsonUnsafe({ ok: true, id: result?.detail.id })
       }).pipe(
         Effect.catch(() =>
           Effect.succeed(
@@ -520,6 +531,14 @@ export const HttpLive = HttpRouter.use((router) =>
                 inspecting = false
               }),
             ),
+          )
+        }
+        if (method === "POST" && p === Routes.recording) {
+          const body = yield* decodeJson(request, RecordingAction)
+          if (body._tag === "None") return jsonError(400, "Invalid recording change.")
+          return yield* state.editDetail(body.value).pipe(
+            Effect.map((message) => HttpServerResponse.jsonUnsafe({ message })),
+            Effect.catch((e) => Effect.succeed(jsonError(422, e.message))),
           )
         }
         if (method === "POST" && p === Routes.studio) {

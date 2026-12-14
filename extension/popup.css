@@ -156,3 +156,13 @@ p:empty {
 #notice[data-error="true"] {
   color: #a72944;
 }
+#next {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#hint {
+  color: #68667b;
+  font-size: 11px;
+  margin-left: auto;
+}

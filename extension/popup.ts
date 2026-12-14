@@ -1,4 +1,5 @@
 import { type Destination, message, type Session, time } from "./api.ts"
+import { renderedTheme } from "./theme.ts"
 
 const el = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector) as T
@@ -23,7 +24,8 @@ const send = async (command: string, data: object = {}) => {
 let projects: Destination[] = [],
   tab: chrome.tabs.Tab | undefined,
   device = "",
-  poll = 0
+  poll = 0,
+  handoffError = ""
 const chosen = () => projects.find((p) => p.id === destinations.value)
 const render = async () => {
   const d = chosen()
@@ -61,28 +63,63 @@ function recording(s: Session) {
   el("#collect").hidden = true
   el("#live").hidden = false
   const paused = s.stage === "paused"
+  const elsewhere = s.tabId !== tab?.id
+  el("#handoff").hidden = !elsewhere || !tab?.url?.startsWith("https://") || !!tab.incognito
+  el("#next").textContent = el("#host").textContent
+  el("#next-device").hidden = !device
+  el("#binding").textContent = elsewhere
+    ? `Only the original tab is recorded.${s.mic && !paused ? " Your microphone is still on." : ""}`
+    : "Recording is bound to this tab. Changing tabs does not switch the recording."
   el("#timer").textContent = `${s.stage} · ${time(s.ms)}`
-  el("#recording").textContent =
-    `${s.site} · ${s.mic ? "Mic on" : "Mic off"} · ${s.marks} ${s.marks === 1 ? "mark" : "marks"}`
+  const micLabel = {
+    paused: "Mic paused",
+    recording: "Mic on",
+    starting: "Starting mic",
+    failed: "Mic stopped",
+    saving: "Mic stopped",
+  }
+  el("#recording").textContent = s.site
+    ? `${s.site} · ${s.mic ? micLabel[s.stage] : "Mic off"} · ${s.marks} ${s.marks === 1 ? "mark" : "marks"}`
+    : ""
   el("#controls").hidden = !paused && s.stage !== "recording"
   el("#retry").hidden = s.stage !== "failed"
   action("pause").hidden = paused
   action("resume").hidden = !paused
   action("mark").disabled = paused || s.marks >= 256
   action("discard").hidden = s.stage === "saving" || s.stage === "starting"
-  notice(s.error || "Auto-save at 6 min or about 120 MB.", !!s.error)
+  notice(
+    s.error || handoffError || "Auto-save at 6 min or about 120 MB.",
+    !!s.error || !!handoffError,
+  )
 }
 async function status() {
-  const { session, notice: text } = await send("status")
+  const { session, notice: text, switching } = await send("status")
+  if (switching) {
+    if (session) recording(session)
+    else {
+      el("#collect").hidden = true
+      el("#live").hidden = true
+    }
+    el("#controls").hidden = true
+    action("discard").hidden = true
+    notice(
+      session?.stage === "starting"
+        ? "Original clip saved. Starting the new recording…"
+        : "Changing tabs · saving the original before recording here…",
+    )
+    if (!poll) poll = window.setInterval(() => void status().catch(() => {}), 500)
+    return
+  }
   if (session) {
     recording(session)
     if (!poll) poll = window.setInterval(() => void status().catch(() => {}), 500)
   } else {
     clearInterval(poll)
     poll = 0
+    handoffError = ""
     el("#live").hidden = true
     await refresh()
-    if (text && chosen()?.connected) notice(text)
+    if (text && (chosen()?.connected || text.startsWith("Original clip saved."))) notice(text)
   }
 }
 const fail = (e: unknown) => notice(message(e), true)
@@ -109,6 +146,13 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
         mic: mic.checked ? device : "",
         pointer: el<HTMLInputElement>("#pointer").checked,
       }
+      if (cmd === "continue") {
+        handoffError = ""
+        data.site.theme = el<HTMLSelectElement>("#next-theme").value
+        data.mic = el<HTMLInputElement>("#next-mic").checked ? device : ""
+        data.pointer = el<HTMLInputElement>("#next-pointer").checked
+        notice("Saving the original clip…")
+      }
       if (cmd === "pick") {
         void send(cmd, data).catch(fail)
         close()
@@ -121,6 +165,11 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
       if (cmd === "start") notice("Starting…")
       const result = await send(cmd, data)
       if (cmd === "start") mic.checked = false
+      if (cmd === "continue") {
+        action("discard").textContent = "Discard"
+        el<HTMLInputElement>("#next-mic").checked = false
+        el<HTMLInputElement>("#next-pointer").checked = false
+      }
       if (cmd === "download" && result?.url) {
         const link = document.createElement("a")
         link.download = "atelier-recording.webm"
@@ -129,6 +178,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
       }
       await status()
     } catch (e) {
+      if (b.dataset.action === "continue") handoffError = message(e)
       fail(e)
     } finally {
       b.disabled = false
@@ -138,7 +188,20 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
 async function init() {
   ;[tab] = await chrome.tabs.query({ currentWindow: true, active: true })
   el("#host").textContent = tab?.url?.startsWith("https://") ? new URL(tab.url).host : ""
-  theme.value = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+  const detected =
+    tab?.id && tab.url?.startsWith("https://") && !tab.incognito
+      ? (
+          await chrome.scripting
+            .executeScript({ target: { tabId: tab.id }, func: renderedTheme })
+            .catch(() => [])
+        )[0]?.result
+      : null
+  theme.value = detected ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+  el("#hint").textContent = detected ? "Detected" : "Check theme"
+  theme.onchange = () => {
+    el("#hint").textContent = "Manual"
+  }
+  el<HTMLSelectElement>("#next-theme").value = theme.value
   const { microphone } = (await chrome.storage.session.get("microphone")) as {
     microphone?: { device: string; name: string }
   }

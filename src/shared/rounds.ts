@@ -49,6 +49,16 @@ export const targets = (p: Project) => [
   ...p.systemDocs,
   ...(p.designMd ? [p.designMd] : []),
 ]
+// A correction belongs to the saved capture. Resolve current notes and feedback
+// without changing the owner’s original files or already dispatched rounds.
+export function currentTheme(a: Anchor, references: Project["references"]): Anchor {
+  if (a.kind !== "item" || !a.detail?.tab) return a
+  const id = a.detail.id
+  const ref = references.flatMap((g) => g.items).find((r) => r.path === a.path)
+  const saved = (a.detail.motion ? ref?.recordings : ref?.details)?.find((r) => r.detail.id === id)
+  return saved && saved.theme !== a.theme ? { ...a, theme: saved.theme } : a
+}
+
 /** Old website notes predate themes. Other files (including linked media) stay unthemed. */
 export const anchorTheme = (a: Anchor, project: Project) => {
   if (a.kind !== "item") return

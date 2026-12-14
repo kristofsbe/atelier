@@ -12,7 +12,14 @@ import { findProjectRoot } from "../project/discover.ts"
 import { templatesDir } from "../root.ts"
 import { runningServer } from "../server/main.ts"
 import { eventsFile, logDir, logLine } from "../server/SessionLog.ts"
-import { FilmRegion, Milliseconds, Routes, Theme, WorkAction } from "../shared/contract.ts"
+import {
+  FilmRegion,
+  Milliseconds,
+  ProposalBatch,
+  Routes,
+  Theme,
+  WorkAction,
+} from "../shared/contract.ts"
 import {
   CommentStatusFilter,
   GuideTopic,
@@ -132,7 +139,16 @@ export const WorkTool = Tool.make("work", {
   dependencies: [McpSchema.McpRequestContext],
 })
 
+const ProposeTool = Tool.make("propose", {
+  description:
+    "Suggest 1–24 time notes for an existing recording. Use path and detail ID from overview, your agent label and notes with text, startMs, optional endMs and optional region in recording CSS coordinates. Only the owner can approve in Replay. Never invent unheard narration.",
+  parameters: Schema.Struct({ ...ProposalBatch.fields, project }),
+  success: Schema.String,
+  failure: AtelierError,
+  dependencies: [McpSchema.McpRequestContext],
+})
 export const AtelierTools = Toolkit.make(
+  ProposeTool,
   WorkTool,
   GuideTool,
   OverviewTool,
@@ -241,6 +257,8 @@ const Handlers = AtelierTools.toLayer(
     const withImage = (r: { text: string; png?: string | undefined }) =>
       r.png ? { text: r.text, png: new Uint8Array(Buffer.from(r.png, "base64")) } : { text: r.text }
     return {
+      propose: ({ project, ...input }) =>
+        run(project, { tool: "propose", ...input }).pipe(Effect.map((r) => r.text)),
       work: ({ project, ...input }) =>
         run(project, { tool: "work", ...input }).pipe(Effect.map((r) => r.text)),
       guide: ({ topic, project }) =>

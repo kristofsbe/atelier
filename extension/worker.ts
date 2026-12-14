@@ -11,6 +11,7 @@ import {
   type Start,
   upload,
 } from "./api.ts"
+import { follow } from "./follow.ts"
 import { pick, preview } from "./pick.ts"
 
 const recorder = (command: string, data?: unknown) =>
@@ -88,80 +89,14 @@ const savePick = async (mode: PickMode, tabId: number, site: Site, pair: Pair) =
   await notify(`Saved to ${pair.project}`, "✓")
 }
 
-// Installed only in the explicitly recorded main frame. Pointer geometry
-// never includes a selector, page text, input value or keystroke.
-function follow(id: string) {
-  const events = new AbortController()
-  const opts = { capture: true, passive: true, signal: events.signal }
-  let last = 0
-  let measured = -200
-  function measure(target: EventTarget | null, now: number) {
-    if (!(target instanceof Element) || now - measured < 160) return
-    measured = now
-    const r = target.getBoundingClientRect()
-    const x = Math.max(0, Math.floor(r.x)),
-      y = Math.max(0, Math.floor(r.y))
-    const width = Math.min(innerWidth, Math.ceil(r.right)) - x,
-      height = Math.min(innerHeight, Math.ceil(r.bottom)) - y
-    if (width <= 0 || height <= 0) return
-    const style = getComputedStyle(target)
-    const css = {
-      tag: target.localName,
-      color: style.color,
-      backgroundColor: style.backgroundColor,
-      opacity: style.opacity,
-      transform: style.transform,
-      transitionDuration: style.transitionDuration,
-    }
-    if (Object.values(css).some((value) => !/^[a-zA-Z0-9.,%() +/-]{1,180}$/.test(value))) return
-    return { box: { x, y, width, height }, css }
-  }
-  const send = (event: Event) => {
-    if (!event.isTrusted) return
-    if (
-      event instanceof PointerEvent &&
-      event.target instanceof Element &&
-      event.target.closest("input,textarea,select,[contenteditable]")
-    )
-      return
-    const now = performance.now()
-    if (now - last < 50 && (event.type === "pointermove" || event.type === "scroll")) return
-    last = now
-    const point =
-      event instanceof PointerEvent
-        ? {
-            x: Math.round(event.clientX),
-            y: Math.round(event.clientY),
-            buttons: event.buttons,
-            hover: measure(event.target, now),
-          }
-        : {}
-    void chrome.runtime
-      .sendMessage({
-        to: "worker",
-        command: "point",
-        id,
-        data: { ...point, left: Math.round(scrollX), top: Math.round(scrollY) },
-      })
-      .then((ok) => {
-        if (!ok) stop()
-      }, stop)
-  }
-  function stop() {
-    events.abort()
-    chrome.runtime.onMessage.removeListener(cleanup)
-    clearTimeout(timer)
-  }
-  function cleanup(m: { stop: string }) {
-    if (m.stop === id) stop()
-  }
-  const timer = setTimeout(stop, 30 * 60_000)
-  chrome.runtime.onMessage.addListener(cleanup)
-  for (const type of ["pointermove", "pointerdown", "pointerup", "scroll"])
-    window.addEventListener(type, send, opts)
-  window.addEventListener("pagehide", stop, opts)
+type Live = {
+  pair: Pair
+  paused?: boolean
+  tabId: number
+  origin: string
+  pointer: boolean
+  id: string
 }
-type Live = { paused?: boolean; tabId: number; origin: string; pointer: boolean; id: string }
 const live = async () => (await chrome.storage.session.get("live")).live as Live | undefined
 const unlisten = async (recording?: Live) => {
   if (recording?.pointer)
@@ -179,7 +114,14 @@ const listen = async (r: Live) => {
     .executeScript({ target: { tabId: r.tabId }, func: follow, args: [r.id] })
     .catch(() => {})
 }
-const start = async (tabId: number, site: Site, pair: Pair, mic: string, pointer: boolean) => {
+const start = async (
+  tabId: number,
+  site: Site,
+  pair: Pair,
+  mic: string,
+  pointer: boolean,
+  previous?: string,
+) => {
   if (await exists()) throw Error("Finish the other recording first.")
   const { width, height, dpr, left, top } = await viewport(tabId)
   await chrome.offscreen.createDocument({
@@ -190,7 +132,7 @@ const start = async (tabId: number, site: Site, pair: Pair, mic: string, pointer
   try {
     await active(tabId, site.url)
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId })
-    const link = { tabId, origin: new URL(site.url).origin, pointer, id: crypto.randomUUID() }
+    const link = { pair, tabId, origin: new URL(site.url).origin, pointer, id: crypto.randomUUID() }
     await chrome.storage.session.set({ live: link })
     const settings: Start = {
       tabId,
@@ -200,6 +142,7 @@ const start = async (tabId: number, site: Site, pair: Pair, mic: string, pointer
       pointer,
       tab: { width, height, dpr },
       streamId,
+      previous,
       left,
       top,
     }
@@ -212,6 +155,20 @@ const start = async (tabId: number, site: Site, pair: Pair, mic: string, pointer
     throw e
   }
 }
+// Observe identity only. No history or tabs permission and no URL lookup for other tabs.
+const checkFocus = async () => {
+  const r = await live()
+  if (!r) return
+  const [recorded, focused] = await Promise.all([
+    chrome.tabs.get(r.tabId),
+    chrome.windows.getLastFocused(),
+  ])
+  await recorder(recorded.active && recorded.windowId === focused.id ? "back" : "away")
+}
+chrome.tabs.onActivated.addListener(() => void checkFocus().catch(() => {}))
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId !== chrome.windows.WINDOW_ID_NONE) void checkFocus().catch(() => {})
+})
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (!change.status && !change.url) return
   void (async () => {
@@ -251,9 +208,11 @@ type Command = {
   data: unknown
   text: string
   stage: string
+  away: boolean
 }
 // The popup can poll while the offscreen document is closing.
 let closing: Promise<void> | undefined
+let switching = false
 const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
   const cmd = m.command
   if (cmd === "point") {
@@ -295,7 +254,9 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
             ? "!"
             : m.stage === "saving"
               ? "…"
-              : "REC",
+              : m.away
+                ? "AWAY"
+                : "REC",
         "#be382e",
       )
     }
@@ -325,8 +286,39 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
       : undefined
     await closing
     const { notice } = await chrome.storage.session.get("notice")
-    if (!session) await chrome.action.setBadgeText({ text: "" })
-    return { session: (await exists()) ? session : undefined, notice }
+    if (!session && !switching) await chrome.action.setBadgeText({ text: "" })
+    return { session: (await exists()) ? session : undefined, notice, switching }
+  }
+  if (switching) throw Error("Finishing the tab change.")
+  if (cmd === "continue") {
+    switching = true
+    try {
+      const r = await live()
+      if (!r || m.tabId === r.tabId) throw Error("Choose another tab and reopen Atelier.")
+      const url = new URL(m.site.url)
+      if (url.protocol !== "https:" || url.href.length > 8192 || sensitiveLink(url))
+        throw Error("Choose a public HTTPS page without private tokens.")
+      await active(m.tabId, url.href)
+      await viewport(m.tabId)
+      await upload(r.pair, { action: "validate", theme: m.site.theme, url: `${url.origin}/` })
+      await active(m.tabId, url.href)
+      const saved = await recorder("handoff")
+      if (saved?.error) throw Error(saved.error)
+      await clear()
+      await chrome.offscreen.closeDocument()
+      try {
+        if (!/^[a-f0-9]{32}$/.test(saved?.previous))
+          throw Error("Update the project server before continuing.")
+        await api(r.pair, "status")
+        await active(m.tabId, url.href)
+        await start(m.tabId, m.site, r.pair, m.mic, m.pointer, saved.previous)
+      } catch (e) {
+        throw Error(`Original clip saved. New recording did not start. ${message(e)}`)
+      }
+      return {}
+    } finally {
+      switching = false
+    }
   }
   const pair = m.destination ? await paired(m.destination) : undefined
   if (cmd === "disconnect") {
@@ -385,7 +377,7 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
 chrome.runtime.onMessage.addListener((m: Command, sender, reply) => {
   if (m.to !== "worker" || sender.id !== chrome.runtime.id) return
   void run(m, sender).then(reply, async (e) => {
-    if (m.command !== "point" && m.command !== "check") await report(e)
+    if (m.command !== "point" && m.command !== "check" && !(await exists())) await report(e)
     reply({ error: message(e) })
   })
   return true

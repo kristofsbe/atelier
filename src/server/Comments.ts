@@ -48,6 +48,7 @@ export class Comments extends Context.Service<
       anchor: Anchor,
       text: string,
       author: string,
+      proposal?: Thread["proposal"],
     ) => Effect.Effect<Thread, CommentError>
     readonly reply: (
       id: string,
@@ -132,7 +133,12 @@ export class Comments extends Context.Service<
           }),
         )
 
-      const create = (anchor: Anchor, text: string, author: string) =>
+      const create = (
+        anchor: Anchor,
+        text: string,
+        author: string,
+        proposal?: Thread["proposal"],
+      ) =>
         lock.withPermit(
           Effect.gen(function* () {
             const clean = cleanAnchor(anchor)
@@ -149,8 +155,11 @@ export class Comments extends Context.Service<
               })
             }
             const threads = yield* Ref.get(state)
+            const approved = proposal && threads.find((t) => t.proposal?.id === proposal.id)
+            if (approved) return approved
             const now = Date.now()
             const thread: Thread = {
+              ...(proposal ? { proposal } : {}),
               id: `c-${randomBytes(4).toString("hex")}`,
               number: threads.reduce((n, t) => Math.max(n, t.number), 0) + 1,
               anchor: clean,

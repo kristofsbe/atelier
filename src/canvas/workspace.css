@@ -994,3 +994,19 @@ section.pair-chrome {
   background: #eeedff;
   border-radius: 10px;
 }
+.replay .spoken {
+  border-top: 1px solid var(--line);
+  margin-top: 7px;
+  padding-top: 4px;
+}
+.replay .spoken textarea {
+  width: 100%;
+  display: block;
+}
+.review-bar select[aria-label="Correct tab theme"] {
+  font: inherit;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+}

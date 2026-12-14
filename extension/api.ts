@@ -16,6 +16,8 @@ export type PickResult = {
 }
 export type Stage = "starting" | "recording" | "paused" | "saving" | "failed"
 export type Session = {
+  tabId: number
+  away: boolean
   stage: Stage
   ms: number
   marks: number
@@ -27,6 +29,7 @@ export type Start = {
   tabId: number
   site: Site
   pair: Pair
+  previous?: string | undefined
   streamId: string
   tab: View
   mic: string
@@ -34,7 +37,11 @@ export type Start = {
   left: number
   top: number
 }
-export type Hover = { box: Box; css: Record<string, string> }
+export type Hover = {
+  box: Box
+  css: Record<string, string>
+  svg?: { node: string; transform: string; d: string }[]
+}
 export type Point = {
   hover?: Hover | undefined
   x: number

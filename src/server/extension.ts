@@ -3,10 +3,12 @@ import { Schema } from "effect"
 import { sensitiveLink } from "../shared/browser.ts"
 import {
   type Detail,
+  DetailId,
   FilmRegion,
   Milliseconds,
   RECORD_BYTES,
   StyleSample,
+  TabFocus,
   TabView,
   Theme,
   type Trace,
@@ -63,14 +65,28 @@ const request = Schema.Union([
   Schema.Struct({
     ...address,
     action: Schema.Literal("clip"),
+    previous: Schema.optional(DetailId),
+    focus: Schema.optional(Schema.Array(TabFocus).check(Schema.isMaxLength(256))),
     tab: TabView,
     ms: Milliseconds,
     microphone: Schema.Boolean,
     endedBy: Schema.Literals(["manual", "size", "time", "navigation", "closed"]),
+    limited: Schema.optional(Schema.Boolean),
     samples: Schema.Array(
       Schema.Struct({
         ms: Milliseconds,
         box: FilmRegion,
+        svg: Schema.optional(
+          Schema.Array(
+            Schema.Struct({
+              node: Schema.Literals(["g", "svg", "path", "rect", "circle"]),
+              transform: Schema.String.check(
+                Schema.isPattern(/^(?:none|matrix(?:3d)?\([0-9eE+., -]{1,168}\))?$/),
+              ),
+              d: Schema.String.check(Schema.isPattern(/^[mMzZhHvVcCsSqQtTaAlL0-9eE+., -]{0,360}$/)),
+            }),
+          ).check(Schema.isMaxLength(3)),
+        ),
         css: Schema.Struct({
           tag: property,
           color: property,
@@ -78,6 +94,20 @@ const request = Schema.Union([
           opacity: property,
           transform: property,
           transitionDuration: property,
+          translate: Schema.optionalKey(property),
+          scale: Schema.optionalKey(property),
+          rotate: Schema.optionalKey(property),
+          transformOrigin: Schema.optionalKey(property),
+          transitionDelay: Schema.optionalKey(property),
+          transitionTimingFunction: Schema.optionalKey(property),
+          transitionProperty: Schema.optionalKey(property),
+          animationDuration: Schema.optionalKey(property),
+          animationTimingFunction: Schema.optionalKey(property),
+          animationDelay: Schema.optionalKey(property),
+          fill: Schema.optionalKey(property),
+          stroke: Schema.optionalKey(property),
+          strokeDashoffset: Schema.optionalKey(property),
+          activeTiming: Schema.optionalKey(property),
         }),
       }),
     ).check(Schema.isMaxLength(1000)),
@@ -156,6 +186,7 @@ export function readCollection(body: Buffer) {
     return
   const { ms, microphone, endedBy, marks, scroll, pointer } = data
   if (
+    data.focus?.some((e) => e.ms > ms) ||
     data.samples.some(
       (s) => s.ms > ms || s.box.x + s.box.width > tab.width || s.box.y + s.box.height > tab.height,
     ) ||
@@ -169,16 +200,20 @@ export function readCollection(body: Buffer) {
   const detail: Detail = {
     ...common,
     box,
+    previous: data.previous,
     motion: { box, ms, microphone, endedBy, fromStart: false },
   }
   const trace: Trace = {
-    samples: data.samples.map((s) => ({ ...s, svg: [] })),
+    samples: data.samples.map((s) => ({ ...s, svg: s.svg ?? [] })),
     pages: data.pages,
+    focus: data.focus,
     frames: [0],
     marks,
     scroll,
     pointer,
     limited:
+      !!data.limited ||
+      data.focus?.length === 256 ||
       data.samples.length >= 1000 ||
       pointer.length >= 8000 ||
       scroll.length >= 16000 ||

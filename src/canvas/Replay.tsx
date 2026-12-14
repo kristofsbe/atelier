@@ -28,6 +28,7 @@ import {
   visibleAt,
 } from "../shared/timeline.ts"
 import { create } from "./comments.ts"
+import { linkedMoment, RecordingNotes } from "./RecordingNotes.tsx"
 import { fitFilm, ReplayFilm } from "./ReplayFilm.tsx"
 import { projectAtom } from "./state.ts"
 
@@ -63,6 +64,14 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   const sample = active && atTime(active, ms)
   const visible = visibleAt(tracks, ms)
   const elsewhere = tracks.filter((t) => t.states.length && !atTime(t, ms))
+  const clips = useMemo(
+    () => project?.references.flatMap((g) => g.items.flatMap((r) => r.recordings ?? [])) ?? [],
+    [project],
+  )
+  const clip = clips.find((r) => r.detail.id === detail.id)
+  const links = clips.filter(
+    (r) => r.detail.id === detail.previous || r.detail.previous === detail.id,
+  )
   const duration = detail.motion?.ms ?? 0
   const area = detail.motion?.box
   const page = pageAt(trace, ms)
@@ -261,6 +270,32 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
           />
           {timecode(duration)}
         </div>
+        {links.length || trace.focus?.length ? (
+          <section className="page-markers" aria-label="Tab changes">
+            {links.map((c) => (
+              <button
+                type="button"
+                key={c.detail.id}
+                onClick={() => {
+                  dialog.current?.close()
+                  linkedMoment(c)
+                }}
+              >
+                {c.detail.id === detail.previous ? "← Previous" : "Next →"} ·{" "}
+                {URL.canParse(c.url) ? new URL(c.url).host : c.path}
+              </button>
+            ))}
+            {trace.focus?.map((e) => (
+              <button
+                type="button"
+                key={`${e.ms}-${e.away}`}
+                onClick={() => show({ startMs: e.ms })}
+              >
+                {e.away ? "Away" : "Returned"} · {timecode(e.ms)}
+              </button>
+            ))}
+          </section>
+        ) : null}
         {trace.marks?.length ? (
           <section className="page-markers" aria-label="Owner marks">
             {trace.marks.map((t) => (
@@ -403,6 +438,15 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
           {start !== undefined && end === undefined ? " · Scrub forward and mark the end" : ""}
         </small>
         {error ? <p>{error}</p> : null}
+        {clip && project ? (
+          <RecordingNotes
+            root={project.root}
+            clip={clip}
+            show={show}
+            moment={moment}
+            ready={!marking && !playing && (start === undefined || end !== undefined)}
+          />
+        ) : null}
         {project?.comments.map((t) => {
           const d = t.anchor.kind === "item" ? t.anchor.detail : undefined
           const m = d?.moment

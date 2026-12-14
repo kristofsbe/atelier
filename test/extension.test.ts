@@ -1,17 +1,28 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { NodeServices } from "@effect/platform-node"
 import { Effect, Fiber } from "effect"
 import { type CDPSession, chromium, type Page } from "playwright-core"
 import { expect, it, vi } from "vitest"
+import { initProject } from "../src/project/init.ts"
 import { collectorOrigin } from "../src/server/extension.ts"
 import { startServer } from "../src/server/main.ts"
 import { type Project, Routes } from "../src/shared/contract.ts"
 import { mcpSession, waitFor } from "./client.ts"
 
-const project = async () => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-extension-")))
+const project = async (
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-extension-"))),
+) => {
   const info = path.join(root, "design/.atelier/server.json")
   const server = Effect.runFork(startServer(root).pipe(Effect.provide(NodeServices.layer)))
   expect(await waitFor(() => existsSync(info), 12000)).toBe(true)
@@ -19,11 +30,12 @@ const project = async () => {
   const base = `http://127.0.0.1:${port}`
   const get = async () => (await (await fetch(base + Routes.project)).json()) as Project
   const refs = async () => (await get()).references.flatMap((g) => g.items)
+  const stop = () => Effect.runPromise(Fiber.interrupt(server))
   const close = async () => {
-    await Effect.runPromise(Fiber.interrupt(server))
+    await stop()
     rmSync(root, { recursive: true, force: true })
   }
-  return { root, base, port, token, get, refs, close }
+  return { root, base, port, token, get, refs, stop, close }
 }
 const directory = async () =>
   (await (
@@ -150,6 +162,95 @@ it("discovers only live projects, requires project approval and retires grants o
   }
 }, 30000)
 
+it("keeps a legacy clip, corrected label and pending notes across restart without rewriting media or frozen choices", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-drafts-")))
+  await Effect.runPromise(initProject(root).pipe(Effect.provide(NodeServices.layer)))
+  const design = path.join(root, "design")
+  const dir = path.join(design, ".atelier", "details")
+  mkdirSync(dir, { recursive: true })
+  const url = "https://studio.test/legacy"
+  const key = { path: "references/legacy.url", detail: "1".repeat(32) }
+  writeFileSync(path.join(design, key.path), url)
+  const base = path.join(dir, key.detail)
+  const box = { x: 0, y: 0, width: 900, height: 600 }
+  const detail = {
+    id: key.detail,
+    source: "still",
+    tab: { width: 900, height: 600, dpr: 2 },
+    box,
+    motion: { box, ms: 2000, fromStart: false, microphone: true },
+  }
+  const manifest = { url, path: key.path, detail, created: 12345, theme: "dark" }
+  writeFileSync(`${base}.json`, JSON.stringify(manifest))
+  writeFileSync(`${base}.webm`, "original bytes")
+  let p = await project(root)
+  const update = (route: string, data: object) =>
+    fetch(p.base + route, {
+      method: "POST",
+      headers: { origin: p.base, "content-type": "application/json" },
+      body: JSON.stringify(data),
+    })
+  const note = { text: "Preserve this one", startMs: 1500 }
+  const args = { ...key, agent: "test", notes: [note] }
+  try {
+    const anchor = { kind: "item", path: key.path, point: null, detail, theme: "dark" }
+    expect(
+      (
+        await update(Routes.studio, {
+          action: "feedback",
+          feedback: { anchor, verdict: "like", picked: false },
+        })
+      ).ok,
+    ).toBe(true)
+    expect(
+      (
+        await update(Routes.studio, {
+          action: "round",
+          kind: "mockups",
+          brief: "Example",
+          directions: ["Try"],
+          focus: "",
+        })
+      ).ok,
+    ).toBe(true)
+    const { results } = await mcpSession(root, [
+      {
+        name: "propose",
+        arguments: { ...args, notes: [note, { text: "Outside", startMs: 2001 }] },
+      },
+      { name: "propose", arguments: args },
+    ])
+    expect(results[0]?.isError).toBe(true)
+    expect(results[1]?.content[0]?.text).toContain("Added 1 draft.")
+    expect((await update(Routes.recording, { ...key, action: "theme", theme: "light" })).ok).toBe(
+      true,
+    )
+    await p.stop()
+    p = await project(root)
+    const state = await p.get()
+    const saved = (await p.refs())[0]?.recordings?.[0]
+    expect(saved).toMatchObject({
+      ...manifest,
+      theme: "light",
+      originalTheme: "dark",
+      drafts: [note],
+    })
+    expect(state.comments).toHaveLength(0)
+    expect(state.studio?.feedback[0]?.anchor).toMatchObject({ theme: "light" })
+    expect(state.studio?.rounds[0]?.feedback[0]?.anchor).toMatchObject({ theme: "dark" })
+    const approve = { ...key, action: "approve", id: saved?.drafts?.[0]?.id, ...note }
+    const approvals = await Promise.all([
+      update(Routes.recording, approve),
+      update(Routes.recording, approve),
+    ])
+    expect(approvals.filter((r) => r.ok)).toHaveLength(1)
+    expect((await p.get()).comments).toHaveLength(1)
+    expect(readFileSync(`${base}.webm`, "utf8")).toBe("original bytes")
+  } finally {
+    await p.close()
+  }
+}, 20000)
+
 async function popup(cdp: CDPSession, targetId: string) {
   await cdp.send("Extensions.triggerAction", {
     id: collectorOrigin.slice("chrome-extension://".length),
@@ -203,8 +304,10 @@ async function popup(cdp: CDPSession, targetId: string) {
 const fixture = `<!doctype html><style>
 body{margin:0;height:3000px;background:#4231ae}
 h1{position:absolute;top:800px;left:100px;margin:0;font:600 36px/51px Georgia;color:#fedcba;letter-spacing:1.5px}
+g{transition:transform 300ms cubic-bezier(.15,.55,.3,1) 30ms;fill:url(#do-not-save)}
+body.moving g{transform:translateX(10px)}
 svg{position:absolute;top:900px;left:200px;pointer-events:none}
-</style><h1>River bend</h1><svg width="100" height="100"><g data-bird="do-not-save"><rect width="50" height="50" fill="orange"/></g></svg>
+</style><h1>River bend</h1><svg width="100" height="100"><g data-bird="do-not-save"><rect width="50" height="50" fill="orange"/><path d="M1 1L8 9" stroke="white"/></g></svg>
 <input type="password" value="never-copy-this">`
 
 it.skipIf(!existsSync(chromium.executablePath()))(
@@ -217,6 +320,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       channel: "chromium",
       viewport: { width: 1180, height: 840 },
       deviceScaleFactor: 2,
+      colorScheme: "dark",
       args: [
         "--enable-unsafe-extension-debugging",
         "--use-fake-device-for-media-stream",
@@ -315,6 +419,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       }
       const ref = (await p.refs())[0]
       expect(ref?.capture?.status).toBe("idle")
+      expect(ref?.details?.every((d) => d.theme === "dark")).toBe(true)
       expect(ref?.details?.map((d) => d.detail.sample?.kind ?? d.detail.element ?? "area")).toEqual(
         ["palette", "font", "area", "g[data-bird]", "color"],
       )
@@ -323,7 +428,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       expect(JSON.stringify(ref)).not.toMatch(/never-copy-this|do-not-save/)
       ui = await open()
       await expect.poll(ui.text).toContain("Record tab")
-      await browser.grantPermissions(["microphone"])
+      await browser.grantPermissions(["microphone", "clipboard-read", "clipboard-write"])
       const setup = browser.waitForEvent("page")
       await ui.click("#setup")
       const mic = await setup
@@ -341,7 +446,11 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await ui.close()
       // Even if a different popup changes the preference, this clip stays with p.
       await worker.evaluate(`chrome.storage.session.set({selected:"${alternate.id}"})`)
-      await tab.mouse.click(230, 350)
+      await tab.evaluate(`document.body.addEventListener("pointerdown",()=>{
+        document.body.classList.add("moving")
+        setTimeout(()=>document.querySelector("path")?.setAttribute("d","M2 3L8 9"),120)
+      })`)
+      await tab.mouse.click(220, 320)
       await tab.waitForTimeout(600)
       ui = await open()
       await expect.poll(ui.text).toContain("Mark moment")
@@ -358,7 +467,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await tab.mouse.move(100, 300)
       await tab.waitForTimeout(300)
       ui = await open()
-      await expect.poll(ui.text).toContain("Stop & save")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Stop & save")
       await expect.poll(ui.text).toContain(String(p.port))
       await worker.evaluate(`chrome.storage.session.set({selected:"${instance.id}"})`)
       await ui.click("[data-action=stop]")
@@ -380,6 +489,10 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       expect(mark.marks).toHaveLength(1)
       expect(mark.pointer.length).toBeGreaterThan(0)
       expect(mark.samples[0]?.css).toHaveProperty("backgroundColor")
+      expect(JSON.stringify(mark.samples)).toContain("cubic-bezier")
+      expect(JSON.stringify(mark.samples)).toContain("300ms delay 30ms")
+      expect(JSON.stringify(mark.samples)).toContain("M2 3L8 9")
+      expect(JSON.stringify(mark.samples)).toContain("matrix(")
       expect(mark.pages.at(-1).path).toBe("/next")
       expect(JSON.stringify(mark)).not.toMatch(/redacted|token|never-copy-this|do-not-save/)
       expect(await other.refs()).toHaveLength(0)
@@ -440,14 +553,98 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       expect(results[2]?.content[0]?.text).toContain('"tracking":"1.5px"')
       expect(results[0]?.content[0]?.text).toContain("Owner marks")
       expect(results[0]?.content[1]?.type).toBe("image")
+      const key = { path: clip.path, detail: clip.detail.id }
+      const note = {
+        text: "Save this exact easing",
+        startMs: 150,
+        endMs: 450,
+        region: { x: 200, y: 300, width: 60, height: 50 },
+      }
+      const suggest = { ...key, agent: "astra", notes: [note] }
+      const draftCalls = await mcpSession(p.root, [
+        ...[
+          { ...suggest, agent: "Owner" },
+          { ...suggest, notes: [{ ...note, startMs: 500 }] },
+          { ...suggest, notes: [{ ...note, endMs: 330000 }] },
+          { ...suggest, notes: [{ ...note, region: { ...note.region, x: 1170 } }] },
+          { ...suggest, detail: ref?.details?.[0]?.detail.id },
+          { ...suggest, path: "../other.url" },
+          suggest,
+          suggest,
+          { ...suggest, notes: [{ text: "dismiss this", startMs: 200 }] },
+        ].map((args) => ({ name: "propose", arguments: args })),
+        { name: "comments", arguments: {} },
+        { name: "view", arguments: { ...key, startMs: 0, endMs: 550 } },
+      ])
+      for (const r of draftCalls.results.slice(0, 6)) expect(r?.isError).toBe(true)
+      expect(draftCalls.results[6]?.content[0]?.text).toContain("Added 1 draft.")
+      expect(draftCalls.results[7]?.content[0]?.text).toContain("Added 0 drafts.")
+      expect(draftCalls.results[9]?.content[0]?.text).not.toContain(note.text)
+      expect(draftCalls.results[10]?.content[0]?.text).toContain("cubic-bezier")
+      expect(draftCalls.results[10]?.content[0]?.text).toContain("SVG geometry")
+      expect(draftCalls.results[10]?.content[0]?.text).toContain("Active animation timings")
+      expect((await p.get()).comments).toHaveLength(1)
+      const pending = (await p.refs())[0]?.recordings?.[0]?.drafts
+      expect(pending).toHaveLength(2)
+      expect(
+        readFileSync(path.join(p.root, "design/.atelier/log/events.ndjson"), "utf8"),
+      ).not.toContain(note.text)
+      expect(
+        (
+          await fetch(p.base + Routes.recording, {
+            method: "POST",
+            headers: { origin: "https://other.invalid", "content-type": "application/json" },
+            body: JSON.stringify({ ...key, action: "dismiss", id: pending?.[0]?.id }),
+          })
+        ).status,
+      ).toBe(403)
+      await owner.reload()
+      await owner.locator(".recording").click()
+      await owner.getByLabel("Correct tab theme").selectOption("light")
+      await expect.poll(async () => (await p.refs())[0]?.recordings?.[0]?.theme).toBe("light")
+      expect((await p.refs())[0]?.recordings?.[0]?.originalTheme).toBe("dark")
+      expect((await p.get()).comments[0]?.anchor).toMatchObject({
+        theme: "light",
+        detail: { id: key.detail },
+      })
+      await owner.getByRole("button", { name: /Replay/ }).click()
+      await owner.getByText("Copy T3 listening request").click()
+      const prompt = await owner.evaluate<string>("navigator.clipboard.readText()")
+      expect(prompt).toContain(`${key.detail}.webm`)
+      expect(prompt).toContain("propose")
+      await owner.getByLabel("Proposed notes").selectOption({ index: 1 })
+      await owner.locator(".marked-area").waitFor()
+      await owner.getByLabel("Proposed note text").fill("Keep this easing")
+      await owner.getByText("Approve note", { exact: true }).click()
+      await owner.locator(".time-note").filter({ hasText: "Keep this easing" }).waitFor()
+      await owner.getByLabel("Proposed notes").selectOption({ index: 1 })
+      await owner.getByText("Dismiss", { exact: true }).click()
+      await owner.getByLabel("Proposed notes").waitFor({ state: "detached" })
+      const approved = (await p.get()).comments.find((t) => t.proposal)
+      expect(approved).toMatchObject({
+        proposal: { agent: "astra" },
+        anchor: {
+          theme: "light",
+          detail: { id: key.detail, moment: { startMs: 150, endMs: 450, region: note.region } },
+        },
+      })
+      const after = await mcpSession(p.root, [
+        { name: "propose", arguments: suggest },
+        { name: "comments", arguments: {} },
+      ])
+      expect(after.results[0]?.content[0]?.text).toContain("0 pending")
+      expect(after.results[1]?.content[0]?.text).toContain("owner approved draft by astra")
+      expect(after.results[1]?.content[0]?.text).toContain("Keep this easing")
+      expect(after.results[1]?.content[0]?.text).not.toContain("dismiss this")
+      await owner.reload()
       await tab.goto("https://studio.test/work")
       ui = await open()
       await expect.poll(ui.text).toContain("Record tab")
       await ui.click("[data-action=start]")
-      await expect.poll(ui.text).toContain("Mic off")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic off")
       await ui.click("[data-action=discard]")
       await ui.click("[data-action=discard]")
-      await expect.poll(ui.text).toContain("Recording discarded")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Recording discarded")
       expect((await p.refs())[0]?.recordings).toHaveLength(1)
       await ui.close()
       ui = await open()
@@ -472,7 +669,7 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       expect((await p.refs())[0]?.details).toHaveLength(5)
       // A new origin is a new reference. Close the recording on the old page.
       await ui.click("[data-action=start]")
-      await expect.poll(ui.text).toContain("Stop & save")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Stop & save")
       await ui.close()
       await tab.waitForTimeout(500)
       await tab.goto("https://other.test/away")
@@ -485,9 +682,126 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await tab.goto("https://studio.test/work")
       ui = await open()
       await expect.poll(ui.text).toContain("Record tab")
+      // Clicking an unrelated tab must never redirect the original recording.
+      await ui.click("#mic")
+      await ui.click("[data-action=start]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic on")
+      await ui.close()
+      const tabIds = async () =>
+        (await cdp.send("Target.getTargets", { filter: [{ type: "tab" }] })).targetInfos.map(
+          (t) => t.targetId,
+        )
+      const before = await tabIds()
+      const next = await browser.newPage()
+      await next.route("**/*", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: "<style>body{margin:0;color:#171719}main{height:100vh;background:#fff9ed}</style><main>quiet</main>",
+        }),
+      )
+      await next.goto("https://private.test/never-in-original")
+      await next.bringToFront()
+      await next.waitForTimeout(300)
+      await tab.bringToFront()
+      await tab.waitForTimeout(300)
+      await next.bringToFront()
+      await next.goto("https://zebra.test/cream")
+      const nextId = (await tabIds()).find((t) => !before.includes(t))
+      if (!nextId) throw Error("Missing second tab")
+      ui = await popup(cdp, nextId)
+      await expect.poll(ui.text).toContain("Continue in this tab")
+      await expect.poll(() => worker.evaluate("chrome.action.getBadgeText({})")).toBe("AWAY")
+      expect(await ui.text()).toContain("Mic on")
+      expect(await ui.evaluate("document.querySelector('#next-theme').value")).toBe("light")
+      expect(await ui.evaluate("document.querySelector('#next-mic').checked")).toBe(false)
+      await worker.evaluate(`chrome.storage.session.set({selected:"${alternate.id}"})`)
+      await ui.click("[data-action=continue]")
+      await ui.close()
+      ui = await popup(cdp, nextId)
+      await expect.poll(ui.text, { timeout: 9000 }).toContain("zebra.test →")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Mic off")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Stop & save")
+      await next.waitForTimeout(600)
+      await worker.evaluate(`chrome.storage.session.set({selected:"${instance.id}"})`)
+      await ui.click("[data-action=stop]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Recording saved")
+      await ui.close()
+      const original = (await p.refs()).find((r) => r.path === clip.path)?.recordings?.[0]
+      const linked = (await p.refs()).find((r) => r.host === "zebra.test")?.recordings?.[0]
+      expect(original?.detail.motion?.microphone).toBe(true)
+      expect(linked?.detail.previous).toBe(original?.detail.id)
+      expect(linked?.theme).toBe("light")
+      expect(linked?.detail.motion?.microphone).toBe(false)
+      const trace = readFileSync(
+        path.join(p.root, "design/.atelier/details", `${original?.detail.id}.trace.json`),
+        "utf8",
+      )
+      expect(trace).not.toMatch(/private.test|never-in-original|zebra|cream/)
+      expect(JSON.parse(trace).focus.map((e: { away: boolean }) => e.away)).toEqual([
+        true,
+        false,
+        true,
+      ])
+      expect(await other.refs()).toHaveLength(0)
+      if (!linked || !original) throw Error("Missing linked recordings")
+      const chain = await mcpSession(
+        p.root,
+        [original, linked].map(({ path, detail }) => ({
+          name: "view",
+          arguments: { path, detail: detail.id, motion: true },
+        })),
+      )
+      expect(chain.results[0]?.content[0]?.text).toContain("ms · away")
+      expect(chain.results[0]?.content[0]?.text).toContain("ms · returned")
+      expect(chain.results[0]?.content[0]?.text).toContain(linked.detail.id)
+      expect(chain.results[1]?.content[0]?.text).toContain(original.detail.id)
+      await owner.bringToFront()
+      await owner.locator(".recording").filter({ hasText: "Continued" }).click()
+      await owner.getByRole("button", { name: /Replay/ }).click()
+      await owner.getByText("← Previous · studio.test").click()
+      await owner.getByText(/Returned ·/).click()
+      await owner.getByText("Next → · zebra.test").click()
+      await owner.getByText("← Previous · studio.test").waitFor()
+      await owner.reload()
+      await next.close()
+      ui = await open()
+      await expect.poll(ui.text).toContain("Record tab")
+      await ui.click("[data-action=start]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Stop & save")
+      await ui.close()
+      await tab.waitForTimeout(500)
+      const prior = await tabIds()
+      const retry = await browser.newPage()
+      await retry.route("**/*", (route) =>
+        route.fulfill({ contentType: "text/html", body: fixture }),
+      )
+      await retry.goto("https://retry.test/")
+      await retry.bringToFront()
+      const retryId = (await tabIds()).find((t) => !prior.includes(t))
+      if (!retryId) throw Error("Missing retry tab")
+      ui = await popup(cdp, retryId)
+      await expect.poll(ui.text).toContain("Continue in this tab")
+      const details = path.join(p.root, "design/.atelier/details")
+      renameSync(details, `${details}.offline`)
+      writeFileSync(details, "temporarily unavailable")
+      await ui.click("[data-action=continue]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Retry save")
+      await ui.close()
+      rmSync(details)
+      renameSync(`${details}.offline`, details)
+      ui = await popup(cdp, retryId)
+      await expect.poll(ui.text).toContain("Download WebM")
+      expect(await ui.text()).not.toContain("Stop & save")
+      await ui.click("[data-action=retry]")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Recording saved")
+      await ui.close()
+      expect((await p.refs()).some((r) => r.host === "retry.test")).toBe(false)
+      await retry.close()
+      ui = await open()
+      await expect.poll(ui.text).toContain("Record tab")
       // Revoking during capture cannot redirect it. Keep a recoverable local original.
       await ui.click("[data-action=start]")
-      await expect.poll(ui.text).toContain("Stop & save")
+      await expect.poll(ui.text, { timeout: 11000 }).toContain("Stop & save")
       await tab.waitForTimeout(600)
       const revoked = await fetch(p.base + Routes.pairing, {
         method: "POST",
@@ -499,13 +813,36 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await cdp.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: p.root })
       await ui.click("[data-action=download]")
       const file = path.join(p.root, "atelier-recording.webm")
-      await expect.poll(() => existsSync(file)).toBe(true)
-      expect(readFileSync(file).readUInt32BE(0)).toBe(0x1a45dfa3)
-      expect((await p.refs())[0]?.recordings).toHaveLength(3)
+      // Chrome can reserve an empty download before writing the file.
+      await expect
+        .poll(() => existsSync(file) && readFileSync(file).subarray(0, 4).toString("hex"))
+        .toBe("1a45dfa3")
+      expect((await p.refs()).find((r) => r.path === clip.path)?.recordings).toHaveLength(5)
       expect(await other.refs()).toHaveLength(0)
       await ui.click("[data-action=discard]")
       await ui.click("[data-action=discard]")
       await expect.poll(ui.text).toContain("Connect")
+      const round = await fetch(p.base + Routes.studio, {
+        method: "POST",
+        headers: { origin: p.base, "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "round",
+          kind: "mockups",
+          brief: "Use approved motion",
+          focus: "",
+          directions: ["Combine"],
+          noteIds: [approved?.id],
+        }),
+      })
+      expect(round.ok).toBe(true)
+      expect((await p.get()).studio?.rounds.at(-1)?.notes).toMatchObject([
+        {
+          id: approved?.id,
+          priority: true,
+          text: "Keep this easing",
+          anchor: { theme: "light", detail: { id: key.detail, moment: { startMs: 150 } } },
+        },
+      ])
     } finally {
       vi.restoreAllMocks()
       await other.close()
@@ -513,5 +850,5 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await p.close()
     }
   },
-  60000,
+  90000,
 )

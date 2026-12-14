@@ -17,10 +17,12 @@ import {
 import { type FileVersion, type ScanResult, scanProject } from "../project/model.ts"
 import { DESIGN_DIR, isRuntimePath, isTempFile } from "../project/paths.ts"
 import type { FrameState, Project, Recording, Styles as StylesState } from "../shared/contract.ts"
+import { currentTheme } from "../shared/rounds.ts"
 import { Comments } from "./Comments.ts"
 import { detailsIn } from "./details.ts"
 import { LinkCaptures } from "./LinkCaptures.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
+import { type Edit, EditError, editRecording } from "./recordingEdits.ts"
 import { SessionLog } from "./SessionLog.ts"
 import { StudioStore } from "./Studio.ts"
 import { Styles } from "./Styles.ts"
@@ -38,6 +40,7 @@ export class ProjectState extends Context.Service<
     /** Rescan now (after the server changes files itself, and in tests). */
     readonly refresh: Effect.Effect<void>
     readonly captureLink: (path: string) => Effect.Effect<boolean>
+    readonly editDetail: (change: Edit) => Effect.Effect<string, EditError>
     readonly addDetail: (r: Recording) => Effect.Effect<void>
     /** Re-publish without rescanning (comments or captures changed in memory). */
     readonly republish: Effect.Effect<void>
@@ -102,12 +105,19 @@ export class ProjectState extends Context.Service<
               }
             }),
           }))
+          const stored = yield* studio.current
           return {
             ...scan.project,
             references,
             styles: s,
-            comments: threads,
-            studio: yield* studio.current,
+            comments: threads.map((t) => ({ ...t, anchor: currentTheme(t.anchor, references) })),
+            studio: stored && {
+              ...stored,
+              feedback: stored.feedback.map((f) => ({
+                ...f,
+                anchor: currentTheme(f.anchor, references),
+              })),
+            },
           } satisfies Project
         })
 
@@ -207,6 +217,44 @@ export class ProjectState extends Context.Service<
         frameStates: Ref.get(frameStates),
         refresh: lock.withPermit(refresh),
         captureLink: (p) => lock.withPermit(captures.start(p).pipe(Effect.tap(() => republish))),
+        editDetail: (change) =>
+          lock.withPermit(
+            Effect.gen(function* () {
+              const project = yield* SubscriptionRef.get(ref)
+              const index = saved.findIndex(
+                (r) => r.path === change.path && r.detail.id === change.detail,
+              )
+              const current = saved[index]
+              if (
+                !current ||
+                !project.references.some((g) =>
+                  g.items.some((r) => r.path === current.path && r.url === current.url),
+                )
+              )
+                return yield* new EditError({
+                  message: "No saved capture matches this path and detail ID.",
+                })
+              const { next, message } = yield* editRecording(
+                design,
+                current,
+                change,
+                comments,
+              ).pipe(
+                Effect.provideService(FileSystem.FileSystem, fs),
+                Effect.mapError((e) =>
+                  e instanceof EditError
+                    ? e
+                    : new EditError({
+                        message:
+                          "Could not update this capture. Check the original recording and file permissions.",
+                      }),
+                ),
+              )
+              saved[index] = next
+              yield* republish
+              return message
+            }),
+          ),
         addDetail: (r) =>
           lock.withPermit(
             Effect.gen(function* () {

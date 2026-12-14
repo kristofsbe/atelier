@@ -1,4 +1,4 @@
-// Tool implementations behind POST /_atelier/api/tool (SPEC §5): guide, overview, view, comments, reply, work.
+// Tool implementations behind POST /_atelier/api/tool (SPEC §5): guide, overview, view, comments, reply, work, propose.
 // Every call is written to the session log with who called, timings, the full text result and the PNG.
 
 import path from "node:path"
@@ -27,7 +27,7 @@ import {
   tracePath,
 } from "../shared/contract.ts"
 import { designUrl, markdownUrl } from "../shared/paths.ts"
-import { anchorTheme, pinText } from "../shared/rounds.ts"
+import { anchorTheme, currentTheme, pinText } from "../shared/rounds.ts"
 import { Capture } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
 import { evidence, frameTimes } from "./evidence.ts"
@@ -145,7 +145,7 @@ const describeAnchor = (a: Anchor, project: Project) =>
 
 export const renderThread = (t: Thread, project: Project) =>
   [
-    `### #${t.number} · id ${t.id} · ${t.status}`,
+    `### #${t.number} · id ${t.id} · ${t.status}${t.proposal ? ` · owner approved draft by ${t.proposal.agent}` : ""}`,
     describeAnchor(t.anchor, project),
     ...(t.anchor.kind === "element"
       ? ["Element when the comment was made:", "```html", t.anchor.html, "```"]
@@ -161,7 +161,10 @@ const findReference = (project: Project, p: string): Reference | undefined =>
     : (project.systemDocs.find((d) => d.path === p) ??
       project.references.flatMap((g) => g.items).find((r) => r.path === p))
 
-const summarize = (c: ToolCall): Record<string, unknown> => ({ ...c })
+const summarize = (c: ToolCall): Record<string, unknown> =>
+  c.tool === "propose"
+    ? { path: c.path, detail: c.detail, agent: c.agent, count: c.notes.length }
+    : { ...c }
 
 export class Tools extends Context.Service<
   Tools,
@@ -361,6 +364,14 @@ export class Tools extends Context.Service<
           }).pipe(Effect.orElseSucceed(() => undefined))
           tracking = data ? `\n${evidence(data, d)}` : "\nNo tracking data available."
         }
+        if (d.tab && d.motion) {
+          for (const linked of p.references.flatMap((g) =>
+            g.items.flatMap((r) => r.recordings ?? []),
+          )) {
+            if (linked.detail.id === d.previous || linked.detail.previous === d.id)
+              tracking += `\n${linked.detail.id === d.previous ? "Previous" : "Next"} clip · view(${JSON.stringify({ path: linked.path, detail: linked.detail.id, motion: true })})`
+          }
+        }
         return {
           png,
           what: `${theme}${describeDetail(a)}${motion ? (d.moment ? ` · frame times ${frameTimes(d).join(", ")} ms` : " · sampled frames, left to right then top to bottom") : ""}${tracking}`,
@@ -483,7 +494,8 @@ export class Tools extends Context.Service<
         if (pathFilter !== undefined && !filter)
           return yield* new ToolError({ message: `"${pathFilter}" isn't a path inside design/.` })
         const project = yield* state.current
-        const selection = yield* comments.selection
+        const selected = yield* comments.selection
+        const selection = selected && currentTheme(selected, project.references)
         const lines: Array<string> = ["## Current selection"]
         let png: Uint8Array | undefined
         if (!selection) {
@@ -508,7 +520,7 @@ export class Tools extends Context.Service<
             if (selection.kind === "item" && selection.detail?.moment) lines.push(shot.success.what)
           } else lines.push(`(No image: ${shot.failure.message})`)
         }
-        const threads = (yield* comments.threads).filter(
+        const threads = project.comments.filter(
           (t) => (status === "all" || t.status === status) && (!filter || t.anchor.path === filter),
         )
         lines.push("", `## Comments (${status}${filter ? `, ${filter}` : ""}): ${threads.length}`)
@@ -547,6 +559,11 @@ export class Tools extends Context.Service<
 
       const run = (c: ToolCall): Effect.Effect<ToolResult, ToolError> => {
         switch (c.tool) {
+          case "propose":
+            return state.editDetail({ ...c, action: "propose" }).pipe(
+              Effect.map((text) => ({ text })),
+              Effect.mapError((e) => new ToolError({ message: e.message })),
+            )
           case "work":
             return Effect.gen(function* () {
               const result = yield* studio

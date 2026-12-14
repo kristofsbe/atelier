@@ -11,7 +11,7 @@ import {
   sameTarget,
   type WorkAction,
 } from "../shared/contract.ts"
-import { ownerNotes, systemDirection, targets } from "../shared/rounds.ts"
+import { currentTheme, ownerNotes, systemDirection, targets } from "../shared/rounds.ts"
 import { cleanAnchor } from "./Comments.ts"
 import { ProjectRoot } from "./ProjectRoot.ts"
 import { SessionLog } from "./SessionLog.ts"
@@ -91,8 +91,15 @@ export class StudioStore extends Context.Service<
       const change = (a: Change, project: Project) =>
         lock.withPermit(
           Effect.gen(function* () {
-            const previous = yield* current
-            if (!previous) return yield* error(invalidStudio)
+            const fileState = yield* current
+            if (!fileState) return yield* error(invalidStudio)
+            const previous = {
+              ...fileState,
+              feedback: fileState.feedback.map((f) => ({
+                ...f,
+                anchor: currentTheme(f.anchor, project.references),
+              })),
+            }
             let next: Studio = previous
             let result: Round | Assignment | undefined
             switch (a.action) {

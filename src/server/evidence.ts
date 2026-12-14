@@ -35,6 +35,42 @@ export function evidence(trace: Trace, d: Detail) {
     lines.push(
       "Chrome tab. Page markers and pointer styles are approximate. Positions use the initial viewport, with observed scroll offsets when available.",
     )
+  if (d.tab && trace.samples.length) {
+    // At a single frame, use nearby observations from the same route. A
+    // pointer target can change identity, so avoid inferring a continuous track.
+    const nearby = trace.samples.filter((s) =>
+      endMs !== undefined || !d.moment
+        ? s.ms >= startMs && s.ms <= stop
+        : Math.abs(s.ms - startMs) <= 250 && pageAt(trace, s.ms) === pageAt(trace, startMs),
+    )
+    if (nearby.length) {
+      const changed = new Set<string>()
+      const timing = new Set<string>()
+      for (const [index, s] of nearby.entries()) {
+        const prev = nearby[index - 1]
+        if (prev && s.css.tag === prev.css.tag) {
+          for (const [key, value] of Object.entries(s.css))
+            if (prev.css[key] !== value) changed.add(key)
+          if (JSON.stringify(prev.svg) !== JSON.stringify(s.svg)) changed.add("SVG geometry")
+        }
+        if (s.css.activeTiming) timing.add(s.css.activeTiming)
+      }
+      lines.push(
+        `Pointer vicinity · ${nearby[0]?.ms}–${nearby.at(-1)?.ms} ms · ${nearby.length} observations. Targets can differ. No page source or JS profile.`,
+      )
+      if (changed.size) lines.push(`Observed differences: ${[...changed].join(", ")}`)
+      if (timing.size)
+        lines.push(`Active animation timings: ${[...timing].slice(0, 4).join(" / ")}`)
+    }
+  }
+  if (trace.focus?.length) {
+    const events = trace.focus.filter((e) => e.ms >= startMs && e.ms <= stop)
+    const away = trace.focus.findLast((e) => e.ms <= startMs)?.away
+    lines.push(
+      `Tab focus at ${startMs} ms: ${away ? "away" : "on recorded tab"}. Video stayed on the original tab.`,
+      ...events.map((e) => `${e.ms} ms · ${e.away ? "away" : "returned"}`),
+    )
+  }
   if (trace.marks?.length) lines.push(`Owner marks in Replay ms: ${trace.marks.join(", ")}`)
   if (pages.length) {
     lines.push("Page timeline (Replay ms · document ID · event · path)")

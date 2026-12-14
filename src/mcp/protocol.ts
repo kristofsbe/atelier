@@ -1,11 +1,12 @@
 // Bridge ↔ server tool protocol: POST /_atelier/api/tool with a bearer token. Body: ToolRequest.
 import { Schema } from "effect"
-import { FilmRegion, Milliseconds, Theme, WorkAction } from "../shared/contract.ts"
+import { FilmRegion, Milliseconds, ProposalBatch, Theme, WorkAction } from "../shared/contract.ts"
 
 export const GuideTopic = Schema.Literals(["start", "design-system"])
 export const CommentStatusFilter = Schema.Literals(["open", "resolved", "all"])
 
 export const ToolCall = Schema.Union([
+  Schema.Struct({ tool: Schema.tag("propose"), ...ProposalBatch.fields }),
   Schema.Struct({ tool: Schema.tag("work"), ...WorkAction.fields }),
   Schema.Struct({ tool: Schema.tag("guide"), topic: Schema.optional(GuideTopic) }),
   Schema.Struct({ tool: Schema.tag("overview") }),

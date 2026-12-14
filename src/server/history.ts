@@ -21,6 +21,7 @@ export const describeDetail = (a: Anchor) => {
     (a.detail.tab
       ? ` · Chrome tab ${a.detail.tab.width}×${a.detail.tab.height} CSS px at ${a.detail.tab.dpr} DPR${motion?.microphone ? " with microphone" : ""}`
       : "") +
+    (a.detail.previous ? ` · continued from recording ${a.detail.previous}` : "") +
     (a.detail.pagePath ? ` · captured on ${a.detail.pagePath}` : "") +
     (sample?.kind === "palette" || (a.detail.tab && motion)
       ? ""

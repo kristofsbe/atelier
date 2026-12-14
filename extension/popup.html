@@ -18,7 +18,7 @@
   <section id="tools" hidden>
     <div class="row"><button type="button" class="primary" data-action="save">Save link</button><button type="button" data-action="capture">Capture both themes</button></div>
     <section>
-      <div class="row"><b>From this tab</b><select aria-label="Theme" id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></div>
+      <div class="row"><b>From this tab</b><span id="hint"></span><select aria-label="Theme" id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></div>
       <div class="grid">
         <button type="button" data-pick="element">Element</button><button type="button" data-pick="area">Area</button>
         <button type="button" data-pick="colour">Colour</button><button type="button" data-pick="palette">Palette</button><button type="button" data-pick="font">Font</button>
@@ -27,8 +27,8 @@
     </section>
     <section>
       <div class="row"><label><input id="mic" type="checkbox" disabled> Microphone</label><button type="button" class="link" id="setup">Choose mic</button></div>
-      <label><input type="checkbox" id="pointer"> Include pointer, scrolling &amp; hover styles</label>
-      <p>Hide private content first. Captures this tab until you leave the site, reach 6 min or about 120 MB.</p>
+      <label><input type="checkbox" id="pointer"> Include pointer, scroll &amp; motion styles</label>
+      <p>Hide private content first. Records only this tab, even if you switch. Saves on leaving the site, at 6 min or about 120 MB.</p>
       <button type="button" id="record" data-action="start"><i></i>Record tab</button>
     </section>
     <section>
@@ -45,7 +45,14 @@
   <div id="controls">
     <div class="row"><button type="button" data-action="pause">Pause</button><button type="button" data-action="resume">Resume</button><button type="button" data-action="mark">Mark moment</button></div>
     <button type="button" class="primary" data-action="stop">Stop &amp; save</button>
-    <small>Keep browsing. Reopen this popup to control the recording. Only the original tab is recorded.</small>
+    <small id="binding">Only the original tab is recorded. Reopen this popup to control it.</small>
+    <section id="handoff" hidden>
+      <div class="row"><b id="next"></b><select aria-label="New tab theme" id="next-theme"><option value="light">Light</option><option value="dark">Dark</option></select></div>
+      <label id="next-device"><input type="checkbox" id="next-mic"> Microphone for new clip</label>
+      <label><input type="checkbox" id="next-pointer"> Include pointer, scroll &amp; motion styles</label>
+      <button type="button" class="primary" data-action="continue">Continue in this tab</button>
+      <small>Save the original first, then start a linked clip here in the same project.</small>
+    </section>
   </div>
   <div id="retry" hidden><button type="button" data-action="retry">Retry save</button><button type="button" data-action="download">Download WebM</button></div>
   <button type="button" class="link" data-action="discard">Discard</button>
