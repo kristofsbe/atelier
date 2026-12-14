@@ -141,7 +141,7 @@ export const timelines = (trace: Trace, d: Detail): Timeline[] => {
     tracks.push({
       id: 0,
       nodeId: trace.pickedNode,
-      name: d.element ?? "Picked element",
+      name: d.tab ? "Pointer target" : (d.element ?? "Picked element"),
       states,
     })
   }
@@ -180,6 +180,8 @@ export const visibleAt = (tracks: Timeline[], ms: number) =>
 
 export const recordingNotice = (motion: Detail["motion"]) => {
   if (!motion || motion.endedBy === "manual") return ""
+  if (motion.endedBy === "navigation") return "Saved when the tab left the site."
+  if (motion.endedBy === "closed") return "Saved when tab capture ended."
   if (!motion.endedBy)
     return "Older recording. Retina video may be cropped and highlights may be offset. Record again for full coverage."
   const limit =

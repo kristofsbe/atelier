@@ -37,6 +37,25 @@ In T3 Code, add a stdio MCP server named **atelier** under **Settings → Tools*
 5. **Next round** — with picks, start with one combined draft. To compare treatments, choose more agents and describe the difference to test. For a wider search, select **Explore broadly around the picks**. Expand **Use a note in this round** and choose **Use** to prioritize an existing note. Remove it with ×. Queueing saves the wording and source alongside your picks. Workers also receive the full discussion. Find the saved instructions under **Brief & sources**.
 6. **Create system** — after picking at least one frame or element, queue the system and paste its single instruction into T3. The worker produces semantic tokens, type, spacing, reusable components and states, a specimen and written usage and source notes. Open **How picks shaped this system** to see how the worker used each pick. Annotate the resulting pages, then **Revise system** for another edition. Use **Flip specimens** to compare it with the previous edition.
 
+### Collect from Chrome
+
+The optional Chrome extension sends references to a running Atelier on this Mac. It uses no account, hosted service or AI key.
+
+1. Build with `pnpm build`. In Chrome 120 or newer, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select **`dist/extension`** inside this checkout. Pin Atelier in Chrome. After upgrading, rebuild, reload the extension and restart the project servers.
+2. Run `atelier` in each project you want to use. Click the extension and select the destination by project name. The number distinguishes projects with the same name. **Refresh** updates the list.
+3. Click **Connect**. In the project that opens, check its name and click **Allow Chrome** within two minutes. Return to the website and reopen the extension. Each running project needs its own approval. Switch between connected projects in the dropdown.
+4. To remove access, choose **Disconnect** in the popup or **Brief → Chrome extension → Revoke Chrome access** in Atelier. Reconnect after restarting Atelier or Chrome, or reloading the extension.
+
+Use a public HTTPS page in a normal tab. **Save link** saves the exact URL, including its query and fragment, without visiting it again. It reuses a matching page card. **Capture both themes** asks Atelier for its usual isolated screenshots. For samples, select the theme that matches the tab. This labels the result and leaves the page as you see it.
+
+- **Element** saves the visible part of a clicked element or SVG group. **Area** saves a rectangle you drag. **Colour** samples an actual pixel, **Palette** estimates colours from CSS, and **Font** saves a text specimen and its computed CSS stack. Use **Inspect live** for rendered font detection. Press Esc to cancel. Keep the tab active and reset pinch zoom for precise picks.
+- **Record tab** records the original tab while you interact normally. Close the popup and reopen it for **Pause**, **Resume**, **Mark moment**, **Stop & save** or **Discard**. The REC badge stays visible. To narrate, use **Choose mic**, allow microphone access, select a device and tick **Microphone** for that recording. Tab sound is excluded. Pointer, scroll and hover style samples are optional. Keep the window size and zoom steady for the best alignment.
+- **Record fresh visit** uses the chosen theme in a separate, clean Chrome window with Atelier’s floating controls. Choose **Stop & save** there or press **Space**. Use this for first paint, local source history and deeper element tracking.
+
+Find the results under the page in **Brief**. Open **Replay**, click a mark, **Unmute** narration if present and save a timed note. The original WebM stays in `design/.atelier/details/`. Agents can retrieve frames, measurements, marks and comments via MCP. Audio remains in the video.
+
+**Privacy and recovery.** Hide sensitive information before collecting. Pixels and narration can contain private information, even though the extension never logs keystrokes or reads form values. Check the URL for secrets. Chrome internal pages, restricted sites and incognito tabs are unsupported. Picks work in the main document. Tab recording follows same-origin browsing and saves when Chrome reports leaving the origin or closing the tab, or at six minutes or about 120 MB. The boundary can include a transition frame. A recording keeps its original destination. If saving fails, retry while the original project is available or download the WebM before closing Chrome or reloading the extension. Unsaved recordings are held in memory.
+
 ### Save a link and choose what to collect
 
 Add, paste or drop a domain such as `example.com/work?sort=new#intro` or a full HTTPS address. Atelier adds `https://` when needed. New cards use Light for live visits. The **Light** and **Dark** buttons appear once a screenshot exists. You can inspect or record before taking any screenshots.
@@ -69,7 +88,7 @@ On startup Atelier reuses saved captures and fills in a missing theme on a previ
 
 For an intro that disappears quickly, click **Record page load** on the card or above a saved screenshot. Atelier starts recording a blank viewport, then opens the saved URL in a fresh Chrome window. If Chrome retries to send the site your colour preference, the recording still shows one page visit. Let the intro play. The floating Chrome controls work from the first visit. Choose **Stop & save** or press **Space** in Chrome.
 
-Recordings include local HTML, CSS, sampled JavaScript activity and DOM history for each main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Opening **Inspect live**, sampling a style and clicking **Capture** do not start recording history.
+Isolated Chrome recordings include local HTML, CSS, sampled JavaScript activity and DOM history for each main document, even when filming a small area. Only record public pages. Page text, including hidden text, can be sensitive. Opening **Inspect live**, sampling a style and clicking **Capture** do not start recording history.
 
 ### Inspect a live detail
 

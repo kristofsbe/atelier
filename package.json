@@ -16,9 +16,10 @@
   "packageManager": "pnpm@12.26.0",
   "scripts": {
     "atelier": "node src/cli.ts",
-    "build": "tsc -p tsconfig.build.json && vite build --config src/canvas/vite.config.ts && chmod +x dist/cli.js",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p src/canvas",
-    "test": "vite build --config src/canvas/vite.config.ts && vitest run",
+    "build:extension": "vite build --config extension/vite.config.ts",
+    "build": "pnpm build:extension && tsc -p tsconfig.build.json && vite build --config src/canvas/vite.config.ts && chmod +x dist/cli.js",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/canvas && tsc --noEmit -p extension",
+    "test": "pnpm build:extension && vite build --config src/canvas/vite.config.ts && vitest run",
     "lint": "biome check .",
     "format": "biome check --write ."
   },
@@ -38,6 +39,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@effect/vitest": "4.2.1",
+    "@types/chrome": "0.3.10",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",

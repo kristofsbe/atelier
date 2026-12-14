@@ -54,7 +54,13 @@ const Workspace = ({ project, studio }: { project: Project; studio: Studio }) =>
   const rounds = studio.rounds
   const latest = rounds.at(-1)
   const [panel, setPanel] = useState<Panel>(
-    latest?.kind === "system" ? "System" : latest ? "Rounds" : "Brief",
+    location.hash.startsWith("#chrome-")
+      ? "Brief"
+      : latest?.kind === "system"
+        ? "System"
+        : latest
+          ? "Rounds"
+          : "Brief",
   )
   const [number, select] = useState<number | undefined>()
   const [draft, edit] = useState<string | undefined>()

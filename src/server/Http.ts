@@ -28,6 +28,8 @@ import { outputs } from "../shared/rounds.ts"
 import { Capture, MAX_DROP_BYTES } from "./Capture.ts"
 import { Comments } from "./Comments.ts"
 import { saveDetail } from "./details.ts"
+import { advertise } from "./discovery.ts"
+import { collectorOrigin, maxUpload, pairing, readCollection } from "./extension.ts"
 import { injectStylesheet } from "./inject.ts"
 import { renderMarkdownPage } from "./markdown.ts"
 import { publicSite } from "./navigation.ts"
@@ -151,6 +153,9 @@ export const HttpLive = HttpRouter.use((router) =>
     const state = yield* ProjectState
     const studio = yield* StudioStore
     const capture = yield* Capture
+    const scope = yield* Effect.scope
+    const grant = pairing()
+    let fresh = ""
     let inspecting = false
     const uploads = yield* Semaphore.make(1)
     const tools = yield* Tools
@@ -158,6 +163,8 @@ export const HttpLive = HttpRouter.use((router) =>
     const log = yield* SessionLog
     const { port, token } = yield* ServerConfig
     const design = yield* fs.realPath(path.join(root, DESIGN_DIR))
+    const stopAdvertising = advertise(port, grant.id)
+    yield* Effect.addFinalizer(() => Effect.sync(stopAdvertising))
 
     /** Resolve a design-relative path to a real file inside design/ (realpath containment), or undefined. */
     const resolveDesignFile = (rel: string) =>
@@ -237,6 +244,7 @@ export const HttpLive = HttpRouter.use((router) =>
         return yield* HttpServerResponse.file(file, {
           contentType: mimeOf(file),
           headers: {
+            "content-security-policy": "frame-ancestors 'none'",
             "cache-control": urlPath.startsWith("/assets/")
               ? "public, max-age=31536000, immutable"
               : "no-store",
@@ -275,9 +283,15 @@ export const HttpLive = HttpRouter.use((router) =>
         }
       })
 
-    const saveReference = (name: string, bytes: Uint8Array) =>
+    const saveReference = (name: string, bytes: Uint8Array, reuseUrl?: string) =>
       uploads.withPermit(
         Effect.gen(function* () {
+          if (reuseUrl) {
+            const existing = (yield* state.current).references
+              .flatMap((g) => g.items)
+              .find((r) => r.url === reuseUrl)
+            if (existing) return existing.path
+          }
           yield* fs.makeDirectory(path.join(design, "references"), { recursive: true })
           if (
             (yield* fs.realPath(path.join(design, "references"))) !==
@@ -332,6 +346,102 @@ export const HttpLive = HttpRouter.use((router) =>
         return HttpServerResponse.jsonUnsafe(detail)
       }).pipe(Effect.catch((e) => Effect.succeed(jsonError(422, e.message))))
 
+    const collect = (request: HttpServerRequest.HttpServerRequest) =>
+      Effect.gen(function* () {
+        const { origin, authorization } = request.headers
+        const action = request.headers["x-atelier-action"]
+        const project = (yield* state.current).name
+        if (origin !== collectorOrigin || request.headers["x-atelier-instance"] !== grant.id)
+          return jsonError(403, "Refresh projects and reconnect.")
+        if (action === "discover")
+          return HttpServerResponse.jsonUnsafe({
+            project,
+            connected: grant.authorized(origin, authorization),
+          })
+        if (action === "connect") {
+          const approval = grant.request(authorization)
+          return approval
+            ? HttpServerResponse.jsonUnsafe({ approval })
+            : jsonError(400, "Invalid connection request.")
+        }
+        if (!grant.authorized(origin, authorization))
+          return jsonError(403, "Connect Chrome to this project again.")
+        if (action === "status") return HttpServerResponse.jsonUnsafe({ project, fresh })
+        if (action === "disconnect") {
+          grant.revoke()
+          return HttpServerResponse.jsonUnsafe({ ok: true })
+        }
+        if (action !== "collect") return jsonError(400, "Unknown collection action.")
+        const size = Number(request.headers["content-length"])
+        if (!Number.isSafeInteger(size) || size < 12 || size > maxUpload)
+          return jsonError(413, "Invalid collection size.")
+        const bytes = yield* request.arrayBuffer
+        const decoded = yield* Effect.try(() => readCollection(Buffer.from(bytes))).pipe(
+          Effect.option,
+        )
+        if (decoded._tag === "None" || !decoded.value)
+          return jsonError(400, "Invalid website or capture. Choose a public HTTPS page.")
+        if (!grant.authorized(origin, authorization))
+          return jsonError(403, "Pairing changed during upload.")
+        const { action: kind, url, theme, result } = decoded.value
+        if (kind === "validate") return HttpServerResponse.jsonUnsafe({ ok: true })
+        const ref = yield* saveReference(
+          linkFileName(url),
+          new TextEncoder().encode(`${url.href}\n`),
+          url.href,
+        )
+        const stored = (yield* state.current).references
+          .flatMap((g) => g.items)
+          .find((r) => r.path === ref)
+        if (stored?.url !== url.href) return jsonError(409, "The website reference changed.")
+        if (kind === "capture" && !stored.capture?.original && !(yield* state.captureLink(ref)))
+          return jsonError(400, "Capture unavailable for this reference.")
+        if (kind === "fresh") {
+          if (inspecting) return jsonError(409, "Finish the open inspector first.")
+          inspecting = true
+          fresh = "Recording in a separate Chrome window"
+          yield* inspect({ path: ref, theme, recordLoad: true }).pipe(
+            Effect.tap((response) =>
+              Effect.sync(() => {
+                fresh =
+                  response.status === 200
+                    ? "Fresh visit saved"
+                    : response.status === 204
+                      ? "Fresh visit cancelled"
+                      : "Fresh visit failed. Check the URL in Atelier."
+              }),
+            ),
+            Effect.ensuring(
+              Effect.sync(() => {
+                inspecting = false
+              }),
+            ),
+            Effect.forkIn(scope),
+          )
+        }
+        if (result) {
+          const entry = {
+            path: ref,
+            url: url.href,
+            theme,
+            detail: result.detail,
+            created: Date.now(),
+          }
+          yield* saveDetail(design, entry, result).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+          )
+          yield* state.addDetail(entry)
+        }
+        yield* log.event("extension.collect", { kind, path: ref, theme, id: result?.detail.id })
+        return HttpServerResponse.jsonUnsafe({ ok: true })
+      }).pipe(
+        Effect.catch(() =>
+          Effect.succeed(
+            jsonError(422, "Could not save to this project. Check its references folder."),
+          ),
+        ),
+      )
+
     const handle = (request: HttpServerRequest.HttpServerRequest) =>
       Effect.gen(function* () {
         const headers = request.headers as Record<string, string | undefined>
@@ -364,6 +474,7 @@ export const HttpLive = HttpRouter.use((router) =>
             },
           })
         }
+        if (method === "POST" && p === Routes.collect) return yield* collect(request)
         if (method === "POST" && p === Routes.frameState) {
           if (!originAllowed(headers.origin, port)) return jsonError(403, "Origin not allowed")
           const body = yield* request.json.pipe(
@@ -381,6 +492,16 @@ export const HttpLive = HttpRouter.use((router) =>
           p !== Routes.tool
         ) {
           return jsonError(403, "Origin not allowed")
+        }
+        if (method === "POST" && p === Routes.pairing) {
+          const action = headers["x-atelier-action"]
+          if (action === "revoke") {
+            grant.revoke()
+            return HttpServerResponse.empty({ status: 204 })
+          }
+          if (action !== "approve" || !grant.approve(headers["x-atelier-approval"]))
+            return jsonError(403, "Connection expired. Click Connect again in Chrome.")
+          return HttpServerResponse.empty({ status: 204 })
         }
         if (method === "POST" && p === Routes.capture) {
           const body = yield* decodeJson(request, CaptureLink)

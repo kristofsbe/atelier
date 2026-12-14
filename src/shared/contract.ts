@@ -105,12 +105,27 @@ export const ElementAnchor = Schema.Struct({
 export type ElementAnchor = typeof ElementAnchor.Type
 
 /** Website rectangles are in source pixels, independent of the canvas zoom. */
-export const Region = Schema.Struct({
+const PixelBox = Schema.Struct({
   x: Schema.Int,
   y: Schema.Int,
   width: Schema.Int,
   height: Schema.Int,
-}).check(
+})
+// A browser tab may be wider than the isolated 1440 px page, or scrolled past its cap.
+export const FilmRegion = PixelBox.check(
+  Schema.makeFilter(
+    (b) =>
+      b.x >= 0 &&
+      b.y >= 0 &&
+      b.width > 0 &&
+      b.height > 0 &&
+      b.width <= 8192 &&
+      b.height <= 8192 &&
+      b.x + b.width <= 100000000 &&
+      b.y + b.height <= 100000000,
+  ),
+)
+export const Region = PixelBox.check(
   Schema.makeFilter(
     (b) =>
       b.x >= 0 &&
@@ -136,7 +151,7 @@ const sameRegion = (a?: Box, b?: Box) =>
   a?.x === b?.x && a?.y === b?.y && a?.width === b?.width && a?.height === b?.height
 
 export const Moment = Schema.Struct({
-  region: Schema.optional(Region),
+  region: Schema.optional(FilmRegion),
   startMs: Milliseconds,
   endMs: Schema.optional(Milliseconds),
   targetId: Schema.optional(Schema.Int),
@@ -168,26 +183,40 @@ export const StyleSample = Schema.Union([
   }),
 ])
 export type StyleSample = typeof StyleSample.Type
+export const TabView = Schema.Struct({
+  width: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8192 })),
+  height: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8192 })),
+  dpr: Schema.Number.check(Schema.isBetween({ minimum: 0.1, maximum: 32 })),
+})
 export const Detail = Schema.Struct({
+  tab: Schema.optional(TabView),
   sample: Schema.optional(StyleSample),
   pagePath: Schema.optional(Schema.String),
   moment: Schema.optional(Moment),
   id: Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/)),
-  box: Region,
+  box: FilmRegion,
   source: Schema.Literals(["page", "still"]),
   element: Schema.optional(Schema.String),
   motion: Schema.optional(
     Schema.Struct({
-      box: Region,
+      box: FilmRegion,
       ms: Schema.Int,
       fromStart: Schema.Boolean,
-      endedBy: Schema.optional(Schema.Literals(["manual", "time", "size"])),
+      microphone: Schema.optional(Schema.Boolean),
+      endedBy: Schema.optional(Schema.Literals(["manual", "time", "size", "navigation", "closed"])),
       history: Schema.optional(Schema.Literals(["saved", "partial"])),
     }),
   ),
 }).check(
   Schema.makeFilter(
     (d) =>
+      (d.tab
+        ? d.source === "still" &&
+          d.box.width <= d.tab.width &&
+          d.box.height <= d.tab.height &&
+          (!d.motion ||
+            (d.motion.box.width === d.tab.width && d.motion.box.height === d.tab.height))
+        : Schema.is(Region)(d.box) && (!d.motion || Schema.is(Region)(d.motion.box))) &&
       (!d.sample || (d.source === "still" && !d.motion && !d.moment)) &&
       (!d.moment?.region || (!!d.motion && containsRegion(d.motion.box, d.moment.region))),
   ),
@@ -269,6 +298,7 @@ export const PageMarker = Schema.Struct({
 })
 export type PageMarker = typeof PageMarker.Type
 export const Trace = Schema.Struct({
+  marks: Schema.optional(Schema.Array(Milliseconds).check(Schema.isMaxLength(256))),
   activity: Schema.optional(Activity),
   pages: Schema.optional(Schema.Array(PageMarker)),
   /** Current page CSS origin of the recorded rectangle, including any area offset. */
@@ -535,6 +565,8 @@ export const Routes = {
   events: "/_atelier/api/events",
   frameState: "/_atelier/api/frame-state",
   selection: "/_atelier/api/selection",
+  pairing: "/_atelier/api/pairing",
+  collect: "/_atelier/api/collect",
   inspect: "/_atelier/api/inspect",
   capture: "/_atelier/api/capture",
   studio: "/_atelier/api/studio",

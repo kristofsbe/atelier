@@ -12,7 +12,7 @@ import { findProjectRoot } from "../project/discover.ts"
 import { templatesDir } from "../root.ts"
 import { runningServer } from "../server/main.ts"
 import { eventsFile, logDir, logLine } from "../server/SessionLog.ts"
-import { Milliseconds, Region, Routes, Theme, WorkAction } from "../shared/contract.ts"
+import { FilmRegion, Milliseconds, Routes, Theme, WorkAction } from "../shared/contract.ts"
 import {
   CommentStatusFilter,
   GuideTopic,
@@ -66,7 +66,7 @@ export const ViewTool = Tool.make("view", {
     endMs: Schema.optional(Milliseconds).annotate({
       description: "Optional end of a range, after startMs.",
     }),
-    region: Schema.optional(Region).annotate({
+    region: Schema.optional(FilmRegion).annotate({
       description:
         "With startMs, crop each frame to a fixed rectangle in the original recording box (CSS pixels). The result identifies its page position at each sampled time.",
     }),

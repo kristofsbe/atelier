@@ -1,0 +1,158 @@
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none;
+}
+body {
+  width: 350px;
+  margin: 0;
+  padding: 12px 16px;
+  font: 13px / 1.4 system-ui;
+  color: #252436;
+  background: #fff;
+}
+h1,
+h2 {
+  margin: 0;
+  font: 650 18px / 1.2 system-ui;
+  letter-spacing: -0.6px;
+}
+header,
+.row,
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+header {
+  margin-bottom: 10px;
+}
+#host,
+#setup {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 205px;
+  color: #66657a;
+}
+#setup {
+  max-width: 148px;
+}
+button,
+input,
+select {
+  font: inherit;
+  accent-color: #5a48d4;
+}
+select,
+button {
+  padding: 6px 8px;
+  cursor: pointer;
+  background: #f3f2f8;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 550;
+  min-width: 0;
+}
+select {
+  background: white;
+  border-color: #dddce6;
+}
+:where(section, main, #retry, #controls, #approval) > button {
+  width: 100%;
+  margin: 3px 0;
+}
+button:hover {
+  background: #e8e6f5;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.primary {
+  color: white;
+  background: #5c49cf;
+}
+.primary:hover {
+  background: #4938b7;
+}
+.link {
+  background: none;
+  color: #6557ac;
+  padding: 4px 1px;
+}
+#project,
+.row > :where(button:not(.link):not(#refresh)) {
+  flex: 1;
+}
+#project {
+  font-size: 13px;
+}
+label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 3px 0;
+  font-size: 12px;
+}
+input {
+  margin: 0;
+}
+section,
+footer {
+  margin-top: 8px;
+  border-top: 1px solid #eeedf3;
+  padding-top: 7px;
+}
+#theme {
+  padding: 4px 6px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+  margin: 7px 0;
+}
+.grid button {
+  grid-column: span 2;
+}
+.grid button:nth-child(-n + 2) {
+  grid-column: span 3;
+}
+i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: #d93551;
+  border-radius: 50%;
+  margin-right: 7px;
+}
+small,
+p {
+  display: block;
+  color: #6b6a7c;
+  font-size: 11.5px;
+  line-height: 1.43;
+  margin: 4px 0;
+}
+small:empty,
+p:empty {
+  display: none;
+}
+#timer {
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+#recording,
+#notice {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: #4b4377;
+}
+#notice[data-error="true"] {
+  color: #a72944;
+}

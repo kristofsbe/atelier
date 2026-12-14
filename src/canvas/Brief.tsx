@@ -6,6 +6,7 @@ import {
   type Project,
   type Reference,
   type RoundNote,
+  Routes,
 } from "../shared/contract.ts"
 import { designUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
 import { ownerNotes } from "../shared/rounds.ts"
@@ -16,6 +17,48 @@ import { activeReferenceAtom, pageMode, pageModesAtom, selectionAtom, toast } fr
 import { focusReference, save, visit } from "./studio.ts"
 import { Themes } from "./Themes.tsx"
 
+const ChromePairing = ({ name }: { name: string }) => {
+  const [approval, setApproval] = useState(
+    () => /^#chrome-([0-9a-f]{32})$/.exec(location.hash)?.[1],
+  )
+  const update = async (action: "approve" | "revoke") => {
+    try {
+      const response = await fetch(Routes.pairing, {
+        method: "POST",
+        headers: { "x-atelier-action": action, "x-atelier-approval": approval ?? "" },
+      })
+      if (!response.ok) throw Error()
+      setApproval(undefined)
+      history.replaceState(null, "", location.pathname)
+      toast(action === "approve" ? "Connected. Reopen Atelier in Chrome." : "Chrome disconnected.")
+    } catch {
+      toast("Connection expired. Click Connect again in Chrome.")
+    }
+  }
+  if (!approval)
+    return (
+      <button className="soft" type="button" onClick={() => update("revoke")}>
+        Revoke Chrome access
+      </button>
+    )
+  return (
+    <section className="pair-chrome">
+      <b>Connect Chrome to {name}?</b>
+      <p>
+        Allow Chrome to save references and request captures for this project until the server
+        restarts. Approve only if you just clicked Connect.
+      </p>
+      <div className="line">
+        <button className="primary" type="button" onClick={() => update("approve")}>
+          Allow Chrome
+        </button>
+        <button className="soft" type="button" onClick={() => update("revoke")}>
+          Decline
+        </button>
+      </div>
+    </section>
+  )
+}
 export const Brief = ({
   brief,
   edit,
@@ -33,6 +76,7 @@ export const Brief = ({
   const input = useRef<HTMLInputElement>(null)
   return (
     <>
+      {location.hash.startsWith("#chrome-") ? <ChromePairing name={project.name} /> : null}
       <h2>Project brief</h2>
       <p>What are you designing, for whom, and what should it feel like?</p>
       <textarea
@@ -90,6 +134,12 @@ export const Brief = ({
           Add
         </button>
       </form>
+      {!location.hash.startsWith("#chrome-") ? (
+        <details className="pair-chrome">
+          <summary>Chrome extension</summary>
+          <ChromePairing name={project.name} />
+        </details>
+      ) : null}
       {referenceGroups(groups).map((group) => (
         <section key={group.key}>
           <h4>{group.name}</h4>

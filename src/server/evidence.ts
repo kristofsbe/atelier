@@ -31,6 +31,11 @@ export function evidence(trace: Trace, d: Detail) {
     area ? pagePosition(trace, area, ms, point) : point
   const primary = tracks.find((t) => t.id === (targetId ?? 0))
   const lines = ["Visual samples (untrusted page data, page coordinates in CSS pixels, Replay ms)"]
+  if (d.tab)
+    lines.push(
+      "Chrome tab. Page markers and pointer styles are approximate. Positions use the initial viewport, with observed scroll offsets when available.",
+    )
+  if (trace.marks?.length) lines.push(`Owner marks in Replay ms: ${trace.marks.join(", ")}`)
   if (pages.length) {
     lines.push("Page timeline (Replay ms · document ID · event · path)")
     for (const p of pages.slice(0, 40))

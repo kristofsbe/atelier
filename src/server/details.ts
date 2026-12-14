@@ -10,12 +10,13 @@ import {
   tracePath,
 } from "../shared/contract.ts"
 import type { Inspection } from "./inspect.ts"
+import type { SourceHistory } from "./source.ts"
 
 // Publish the manifest last. Stills, style samples and recordings all survive without a note.
 export const saveDetail = Effect.fn("saveDetail")(function* (
   design: string,
   recording: Recording,
-  result: Inspection,
+  result: Inspection<SourceHistory | undefined>,
 ) {
   const fs = yield* FileSystem.FileSystem
   const runtime = path.join(design, ".atelier")
@@ -28,7 +29,7 @@ export const saveDetail = Effect.fn("saveDetail")(function* (
   const save = (rel: string, data: string | Uint8Array) => writeAtomic(path.join(design, rel), data)
   const { detail, png, clip } = result
   yield* save(detailPath(detail), png)
-  if (clip) {
+  if (clip?.source) {
     const privateDir = path.join(runtime, "source")
     yield* fs.makeDirectory(privateDir, { recursive: true })
     if ((yield* fs.realPath(privateDir)) !== privateDir)
@@ -38,6 +39,8 @@ export const saveDetail = Effect.fn("saveDetail")(function* (
       JSON.stringify(clip.source, null, 2),
       { mode: 0o600 },
     )
+  }
+  if (clip) {
     yield* save(motionPath(detail), clip.video)
     yield* save(sheetPath(detail), clip.sheet)
     yield* save(tracePath(detail), JSON.stringify(clip.trace))

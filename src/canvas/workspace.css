@@ -980,3 +980,17 @@
 .swatches > :where(button):hover {
   outline: 1px solid var(--accent);
 }
+
+.pair-chrome {
+  margin: 8px 0 16px;
+}
+.pair-chrome summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+section.pair-chrome {
+  padding: 12px;
+  background: #eeedff;
+  border-radius: 10px;
+}

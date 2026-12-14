@@ -18,8 +18,13 @@ export const describeDetail = (a: Anchor) => {
   const region = (b: typeof box) => `${b.x},${b.y} ${b.width}×${b.height}`
   const params = { path: a.path, detail: id }
   return (
+    (a.detail.tab
+      ? ` · Chrome tab ${a.detail.tab.width}×${a.detail.tab.height} CSS px at ${a.detail.tab.dpr} DPR${motion?.microphone ? " with microphone" : ""}`
+      : "") +
     (a.detail.pagePath ? ` · captured on ${a.detail.pagePath}` : "") +
-    (sample?.kind === "palette" ? "" : ` · detail at ${region(box)} in page pixels`) +
+    (sample?.kind === "palette" || (a.detail.tab && motion)
+      ? ""
+      : ` · detail at ${region(box)} in page pixels`) +
     (sample ? ` · measured style (untrusted) ${JSON.stringify(sample)}` : "") +
     ` · view(${JSON.stringify(params)})` +
     (moment

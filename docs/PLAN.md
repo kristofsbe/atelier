@@ -6,6 +6,15 @@ The [v3 spec](SPEC.md) defines the product. The earlier [MCP](spikes/S1-mcp-brid
 
 Run `pnpm typecheck`, `pnpm lint`, `pnpm build` and `pnpm test`. Use a disposable project outside the repository. No model or external website is required for these checks.
 
+For the real MV3 popup test, install the matching Playwright Chromium in a disposable directory. This uses a fresh browser profile with synthetic microphone input. The popup test skips if the executable is missing. The server authorization test always runs.
+
+```sh
+export PLAYWRIGHT_BROWSERS_PATH="$(mktemp -d)"
+node node_modules/playwright-core/cli.js install chromium --no-shell
+pnpm test --maxWorkers=2
+```
+
+- **Chrome extension** — [two-project and built popup tests](../test/extension.test.ts) exercise discovery, approval, blocked origins, disconnected and stale grants, port reuse, repeated URL saves, scrolled Retina picks, optional narration and pointer styles. Close the popup, mark, pause, resume, navigate and verify the original destination. Check Replay, a saved time note after reload, MCP, discard, revocation during capture, WebM recovery and the routed isolated engines. For manual QA, load `dist/extension/` unpacked in a disposable Chrome profile, pin the action, select each project and verify native device permission prompts and badge updates.
 - **Existing projects** — preserve unassigned boards, CSS injection, references, the server log and comment snapshots. Exercise a live save with an open draft and verify the updated selection reaches MCP.
 - **Collect** — save a brief, upload an image, paste and drop the same GIF, paste an HTTPS URL, and inspect pending and failed captures. Test capture facts separately. Check that the canvas never runs a design script.
 - **Saved URLs** — use [routed fixtures](../test/links.test.ts) to add, paste and drop bare domains including paths, queries and fragments. Check zero visits through restart and tool lookup. Hide theme controls until a screenshot exists, including during pending and failed captures. Inspect in Light, collect samples and a still, record first paint and add a time note. Verify clipboard contents and notification clearance. Check failed captures, retry, reload, Review, priority notes, MCP measurements and identical timed frames. Reject cross-origin and arbitrary URL capture requests.

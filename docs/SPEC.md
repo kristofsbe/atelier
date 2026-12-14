@@ -55,7 +55,17 @@ The server writes the two metadata files, references, runtime data and starter f
 - **Flip drafts** opens one available draft at reading width and moves between alternatives at the same zoom and offset, including footer margins. Bring a shorter destination into view if needed. A single draft can be flipped against the previous mockup round. **Flip specimens** uses the current and preceding available system specimens. Keep the overview Compare action and website theme comparison independent.
 - The infinite canvas arranges references, system pages and boards. Compare focuses one row, individual paths focus a page. Fit all with F, jump with 1/2/3, pan by scrolling or Space-drag, zoom around the pointer with pinch or command-scroll and double-click to read at frame width. Shift-click a label to copy its path. The sidebar can collapse.
 
+### Optional Chrome extension
+
+- Build the local Manifest V3 popup and worker from `extension/` into `dist/extension/`. Show the active host and a refreshable list of running projects by name and port. The owner chooses and connects each destination. No code, typed address, permanent page UI or hosted service.
+- Reuse the exact saved HTTPS URL across calls, including references in explicit folders. **Save link** makes no visit. **Capture both themes** and **Record fresh visit** use the project’s existing isolated engines. Fresh visits use the selected theme, separate floating controls and the evidence rules below.
+- For live tab details the owner labels the theme, initially the browser preference. Use temporary isolated-world selection for a visible element (including geometric SVG groups), dragged area, sRGB pixel, estimated CSS palette or computed text style with specimen. Remove the overlay before capturing. Escape, page changes or timeout cancel. Validate the same document, tab, scroll and viewport around the screenshot. Scale each raster axis to the CSS rectangle, bound the saved crop to 2400 px per side and send only the crop or swatch. Retain the initial viewport, DPR and page-space coordinates, separate from full website screenshot pins.
+- **Record tab** explicitly starts one offscreen tabCapture session bound to the initial page, tab, theme and project instance. Show a badge and popup controls for pause, resume, mark, stop and discard. Keep the original VP8 WebM with optional chosen microphone audio (Opus, off by default), poster, sheet and trace. No tab sound. Exclude paused time. Auto-save at six minutes, about 120 MB, tab closure or reported navigation to another origin. Keep failed uploads in memory for retry, local download or discard.
+- Use recording CSS coordinates from the starting tab (up to 8192 px on each axis). Keep up to 256 owner marks, 128 shortened page markers and, on opt-in, up to 8000 pointer observations, 16000 scroll offsets and 1000 bounded hover style samples. Tab evidence is approximate, especially during navigation, resize or zoom. No source archive or JS profiling in a personal tab. Replay starts muted, offers narration playback and jumps to marks. Keep existing moment, range, crop, note, priority and MCP workflows for all recordings.
+
 ### Recording evidence
+
+The following source and profiler rules apply to Atelier’s isolated Chrome sessions. Tab recordings use the lighter evidence above.
 
 - **Record page load** starts one explicit first visit in the selected theme without a preview. Arm the viewport encoder on a blank document. Register the isolated observer before navigation and site scripts. Include navigation, document start, sampled frames, pointer events and visual changes on the same clock. **Record from start** in the picker uses the current same-origin page with optional re-selection. Opening the picker and automatic screenshots never start recording.
 - A single silent clip can span documents and client-side routes. Pause suspends the encoder, recording clock, pointer, visual, source and JS sampling. The website continues running. Resume records the current tree and styles as a new baseline. A document opened while paused has no saved response body. Page changes during a pause collapse into the resume marker.
@@ -112,8 +122,11 @@ Follow [the workflow in the README](../README.md) and [the validation plan](PLAN
 - **Network:**
   - Bind to `127.0.0.1` only.
   - Reject requests whose `Host` isn't `127.0.0.1:<port>` or `localhost:<port>`.
-  - State-changing routes (studio, drop upload, comments, selection, capture, inspect) need `Origin` to equal the server's origin.
+  - Canvas changes (studio, drop upload, comments, selection, capture, inspect, extension approval and revocation) need `Origin` to equal the server's origin.
   - The tool API and health check need the bearer token from `server.json`.
+- **Chrome extension** uses activeTab, scripting, session storage, tabCapture, offscreen and loopback-only host permission. No background site injection. Discovery uses only Atelier’s rendezvous at `127.0.0.1:4718` and registered project instances on ports 4719–4918. A running process holds the directory and others register over open connections. Reject browser registrations. Only the exact extension Origin can list port/run IDs and resolve project names. Never enable cross-origin reads for ordinary sites.
+  - Approval and revocation require the canvas Origin. Protect the canvas against framing. Pending approvals expire after two minutes and are single-use. The dedicated collection endpoint checks Host, exact extension Origin, a per-run random ID and a separate session grant after approval. Recheck before and after bounded uploads. No bridge token, filesystem path, executable source, arbitrary command or broad CORS. Restart invalidates old approvals, including on port reuse.
+  - Accept only strict metadata for public HTTPS pages, reject credential URLs and common token parameters, and check media sizes, signatures and dimensions. Allocate filenames on the server and use normal contained atomic writes. Avoid keystrokes, form values and raw markup. Screen pixels, exact saved URLs and optional narration can still be sensitive.
 - **Design content:**
   - Serve local WebM and MP4 files with `Accept-Ranges: bytes`. Stream a single requested byte interval with HTTP 206 and its inclusive content range. Return HTTP 416 and the file size for an invalid or unsatisfiable byte interval. Apply the same path and security checks as for full files. Agent frame requests wait for the requested seek to finish and report a failure if the decoder cannot reach it.
   - Every `/d/*` response gets the script-blocking CSP and `nosniff`. Frames and markdown pages render in `sandbox="allow-same-origin"` iframes without `allow-scripts`.
@@ -161,6 +174,7 @@ src/
   shared/                the server ↔ canvas contract (Schemas)
   canvas/                Vite app: camera, zones, frame view + event forwarding, selection, comments, drop
   templates/             starter design/ files, guide markdown
+extension/               optional Chrome popup, worker, picker and offscreen recorder
 test/fixtures/           sample design/ folders (copied to a temp dir for tests)
 docs/                    SPEC, PLAN, DECISIONS, spikes/, images/
 ```

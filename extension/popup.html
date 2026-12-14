@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Atelier</title>
+  <link rel="stylesheet" href="./popup.css">
+</head>
+<body>
+<header><h1>Atelier</h1><span id="host"></span></header>
+<main id="collect" hidden>
+  <div class="row">
+    <select aria-label="Destination project" id="project"></select>
+    <button type="button" id="refresh" title="Refresh projects">Refresh</button>
+  </div>
+  <div id="approval" hidden>
+    <p>Select a running project and approve collection in its Atelier window.</p>
+    <button type="button" class="primary" data-action="connect">Connect</button>
+  </div>
+  <section id="tools" hidden>
+    <div class="row"><button type="button" class="primary" data-action="save">Save link</button><button type="button" data-action="capture">Capture both themes</button></div>
+    <section>
+      <div class="row"><b>From this tab</b><select aria-label="Theme" id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></div>
+      <div class="grid">
+        <button type="button" data-pick="element">Element</button><button type="button" data-pick="area">Area</button>
+        <button type="button" data-pick="colour">Colour</button><button type="button" data-pick="palette">Palette</button><button type="button" data-pick="font">Font</button>
+      </div>
+      <small>Click a detail or drag an area. Esc cancels.</small>
+    </section>
+    <section>
+      <div class="row"><label><input id="mic" type="checkbox" disabled> Microphone</label><button type="button" class="link" id="setup">Choose mic</button></div>
+      <label><input type="checkbox" id="pointer"> Include pointer, scrolling &amp; hover styles</label>
+      <p>Hide private content first. Captures this tab until you leave the site, reach 6 min or about 120 MB.</p>
+      <button type="button" id="record" data-action="start"><i></i>Record tab</button>
+    </section>
+    <section>
+      <button type="button" data-action="fresh">Record fresh visit ↗</button>
+      <small>Separate Chrome window with floating controls and local source history.</small>
+      <small id="fresh"></small>
+    </section>
+  </section>
+  <footer hidden><button type="button" class="link" id="open">Open Atelier ↗</button><button type="button" class="link" data-action="disconnect">Disconnect</button></footer>
+</main>
+<main id="live" hidden>
+  <h2 id="timer">Starting…</h2>
+  <p id="recording"></p>
+  <div id="controls">
+    <div class="row"><button type="button" data-action="pause">Pause</button><button type="button" data-action="resume">Resume</button><button type="button" data-action="mark">Mark moment</button></div>
+    <button type="button" class="primary" data-action="stop">Stop &amp; save</button>
+    <small>Keep browsing. Reopen this popup to control the recording. Only the original tab is recorded.</small>
+  </div>
+  <div id="retry" hidden><button type="button" data-action="retry">Retry save</button><button type="button" data-action="download">Download WebM</button></div>
+  <button type="button" class="link" data-action="discard">Discard</button>
+</main>
+<p role="status" id="notice"></p>
+<script type="module" src="./popup.ts"></script>
+</body></html>

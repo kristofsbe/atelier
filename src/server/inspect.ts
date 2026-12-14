@@ -30,10 +30,10 @@ const Pick = Schema.NullOr(
     selector: Schema.optional(Schema.String),
   }),
 )
-export interface Inspection {
+export interface Inspection<Source = SourceHistory> {
   detail: Detail
   png: Buffer
-  clip?: { video: Buffer; sheet: Buffer; trace: Trace; source: SourceHistory }
+  clip?: { video: Buffer; sheet: Buffer; trace: Trace; source: Source }
 }
 
 export const inspectPage = async (

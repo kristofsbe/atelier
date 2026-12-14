@@ -36,20 +36,7 @@ export const publicSite = (url: URL) => {
   )
 }
 
-// Show route names without forwarding searches, fragments, credentials or opaque IDs.
-export const pagePath = (url: string) =>
-  new URL(url).pathname
-    .split("/")
-    .slice(0, 12)
-    .map((part) =>
-      /^[a-zA-Z][a-zA-Z._-]{0,31}$/.test(part) &&
-      !/token|secret|password|bearer|api_?key/i.test(part)
-        ? part
-        : part
-          ? "…"
-          : "",
-    )
-    .join("/")
+export { pagePath } from "../shared/browser.ts"
 
 const requestUrl = (value: string) => value.split("#")[0]
 

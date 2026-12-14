@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Atelier · Microphone</title><link rel="stylesheet" href="./popup.css"></head>
+<body>
+<h1>Choose a microphone</h1>
+<p>Chrome may ask for permission. The test stream closes immediately. Turn narration on separately for each recording.</p>
+<button type="button" id="allow" class="primary">Show microphones</button>
+<select aria-label="Microphone" hidden></select>
+<button type="button" id="choose" hidden>Use this microphone</button>
+<p role="status"></p>
+<script type="module" src="./microphone.ts"></script></body></html>

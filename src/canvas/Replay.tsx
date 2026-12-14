@@ -36,6 +36,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   const video = useRef<HTMLVideoElement>(null)
   const [view, setView] = useState(fitFilm)
   const [open, setOpen] = useState(false)
+  const [muted, setMuted] = useState(true)
   const [playing, setPlaying] = useState(false)
   const [ms, setMs] = useState(0)
   const [start, setStart] = useState<number>()
@@ -54,7 +55,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   // new time note. A marked range can still include the earlier selection.
   const chosen = tracks.find((t) => t.id === selected)
   const source = chosen?.states[0]
-  const doc = source && pageAt(trace, source.ms)?.document
+  const doc = !detail.tab && source && pageAt(trace, source.ms)?.document
   const active = doc && !pages.some((p) => p.document === doc) ? undefined : chosen
   const target = active?.id
   const sample = active && atTime(active, ms)
@@ -164,7 +165,12 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
         <div className="line spread">
           <b>
             {anchor.theme === "dark" ? "Dark" : "Light"} ·{" "}
-            {detail.motion?.fromStart ? "First visit" : "Recorded motion"} · {timecode(ms)}
+            {detail.tab
+              ? "Chrome tab"
+              : detail.motion?.fromStart
+                ? "First visit"
+                : "Recorded motion"}{" "}
+            · {timecode(ms)}
           </b>
           <button type="button" onClick={() => dialog.current?.close()}>
             Close
@@ -187,7 +193,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
         >
           <video
             ref={video}
-            muted
+            muted={muted}
             loop={end === undefined}
             onEnded={() => {
               if (start !== undefined && end !== undefined) seek(start)
@@ -219,6 +225,11 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
           >
             {playing ? "Pause" : "Play"}
           </button>
+          {detail.motion?.microphone ? (
+            <button type="button" onClick={() => setMuted(!muted)}>
+              {muted ? "Unmute" : "Mute"}
+            </button>
+          ) : null}
           <input
             aria-label="Replay time"
             type="range"
@@ -230,6 +241,15 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
           />
           {timecode(duration)}
         </div>
+        {trace.marks?.length ? (
+          <section className="page-markers" aria-label="Owner marks">
+            {trace.marks.map((t) => (
+              <button type="button" key={t} onClick={() => show({ startMs: t })}>
+                Mark · {timecode(t)}
+              </button>
+            ))}
+          </section>
+        ) : null}
         {trace.pages && trace.pages.length > 1 ? (
           <section className="page-markers" ref={markers} aria-label="Page timeline">
             {trace.pages.map((marker, i) => {
