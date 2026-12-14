@@ -32,6 +32,15 @@ import { linkedMoment, RecordingNotes } from "./RecordingNotes.tsx"
 import { fitFilm, ReplayFilm } from "./ReplayFilm.tsx"
 import { projectAtom } from "./state.ts"
 
+const muteKey = "atelier.replay.muted"
+function readMute() {
+  try {
+    return sessionStorage.getItem(muteKey) === "true"
+  } catch {
+    return false
+  }
+}
+
 export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail }) => {
   const project = useAtomValue(projectAtom)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -39,7 +48,8 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   const [raster, setRaster] = useState<{ width: number; height: number }>()
   const [view, setView] = useState(fitFilm)
   const [open, setOpen] = useState(false)
-  const [muted, setMuted] = useState(true)
+  const narrated = detail.motion?.microphone === true
+  const [muted, setMuted] = useState(readMute)
   const [playing, setPlaying] = useState(false)
   const [ms, setMs] = useState(0)
   const [start, setStart] = useState<number>()
@@ -93,6 +103,12 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
     setMs(time)
     v.currentTime = time / 1000
   }, [])
+  const play = () => {
+    void video.current?.play().catch((e) => {
+      // Seeking or closing while the first frame loads interrupts play().
+      if (e.name !== "AbortError") setError("Could not play this recording.")
+    })
+  }
   const show = useCallback(
     (moment?: Moment) => {
       dialog.current?.showModal()
@@ -106,7 +122,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
       if (moment) {
         if (video.current) video.current.preload = "auto"
         seek(moment.startMs)
-      } else void video.current?.play().catch(() => setError("Could not play this recording."))
+      }
     },
     [detail.element, seek],
   )
@@ -168,7 +184,14 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
   }
   return (
     <>
-      <button type="button" className="soft" onClick={() => show(detail.moment)}>
+      <button
+        type="button"
+        className="soft"
+        onClick={() => {
+          show(detail.moment)
+          play()
+        }}
+      >
         ▶ Replay · {Math.round(duration / 100) / 10}s
       </button>
       <dialog
@@ -222,7 +245,7 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
                   }
                 : undefined
             }
-            muted={muted}
+            muted={!narrated || muted}
             loop={end === undefined}
             onEnded={() => {
               if (start !== undefined && end !== undefined) seek(start)
@@ -248,15 +271,28 @@ export const Replay = ({ anchor, detail }: { anchor: ItemAnchor; detail: Detail 
               else {
                 if (start !== undefined && end !== undefined && (ms < start || ms >= end))
                   seek(start)
-                void v.play().catch(() => setError("Could not play this recording."))
+                play()
               }
             }}
           >
             {playing ? "Pause" : "Play"}
           </button>
-          {detail.motion?.microphone ? (
-            <button type="button" onClick={() => setMuted(!muted)}>
-              {muted ? "Unmute" : "Mute"}
+          {narrated ? (
+            <button
+              type="button"
+              aria-label="Sound"
+              aria-pressed={!muted}
+              title={muted ? "Unmute narration" : "Mute narration"}
+              onClick={() => {
+                setMuted(!muted)
+                try {
+                  sessionStorage.setItem(muteKey, String(!muted))
+                } catch {
+                  // The control still works when browser storage is blocked.
+                }
+              }}
+            >
+              {muted ? "Sound off" : "Sound on"}
             </button>
           ) : null}
           <input

@@ -285,6 +285,8 @@ it("saves a recording before feedback and reopens it after server restart via Br
     const replay = owner.getByRole("button", { name: /Replay/ })
     await replay.click()
     await owner.waitForFunction("document.querySelector('.film video')?.currentTime>0.15")
+    expect(await owner.evaluate("document.querySelector('.film video').muted")).toBe(true)
+    expect(await owner.getByRole("button", { name: "Sound", exact: true }).count()).toBe(0)
     await owner.locator(".track").waitFor()
     await owner.locator(".film .cursor").waitFor()
     expect(await owner.locator(".replay details[open] pre").textContent()).toContain("translate")

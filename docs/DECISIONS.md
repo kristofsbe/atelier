@@ -4,6 +4,7 @@ The owner's corrected brief supersedes the v2 scope limits in V-1, V-4, V-7 and 
 
 | Decision | Reason |
 |---|---|
+| Play narration by default on explicit Replay or Play. | The owner could not hear two recordings with confirmed Opus audio. The local wave fixture log (events 12, 18, 32 and 38) also shows requests for the WebM when revisiting a 500–1500 ms note. Keep those visits paused and remember the listener’s mute choice in this Atelier tab. |
 | Keep explicit mic and pointer settings for one Chrome session and show the count of saved parts. | Portfolio log events 985 and 991 show two successful saves for Benji and Agentation. The owner spent 7.4 seconds on the other tab and was unsure whether Stop ended both. Carry the active settings into each confirmed continuation. Keep one recorder and report completion from either tab. |
 | Claim each pointer observer synchronously inside its document. | The reported trace had duplicate document markers at 88,499 ms and duplicated pointer presses from 93,199 ms. Concurrent Chrome notifications can install two listeners. Guard the installation and coalesce immediately repeated document markers. Leave the original recordings untouched. |
 | Keep personal tab recording bound and link explicit continuations. | A reported 93.831 s clip kept capturing the original tab and narration after another tab opened at 82 s. Mark absences without identifying unrelated tabs. A new activeTab grant and explicit Continue click keep every switch intentional. Saving first introduces a short gap and protects the original. |
