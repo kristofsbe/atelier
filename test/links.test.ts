@@ -248,6 +248,13 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
     fail = false
     await card.getByText("Capture", { exact: true }).click()
     await row.getByText("Compare", { exact: true }).waitFor()
+    const thumb = row.locator(".reference-entry img")
+    const old = await thumb.getAttribute("src")
+    await row.getByRole("button", { name: "Recapture" }).click()
+    await expect.poll(() => thumb.getAttribute("src"), { timeout: 10000 }).not.toBe(old)
+    await expect
+      .poll(async () => (await website())?.capture?.dark?.status, { timeout: 10000 })
+      .toBe("ok")
     await owner.locator(".page-actions .themes").getByText("Dark").click()
     await row.locator('.themes button[aria-pressed="true"]').filter({ hasText: "Dark" }).waitFor()
     await restart()
@@ -278,6 +285,8 @@ it("saves a URL, styles and timed notes before capture, through failure, retry a
     expect(brief).toContain(sample.detail.id)
     expect(brief).toContain('"tracking":"1.5px"')
     expect(visits.slice(6)).toEqual([
+      "capture light",
+      "capture dark",
       "capture light",
       "capture dark",
       "capture light",

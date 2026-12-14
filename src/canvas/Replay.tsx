@@ -71,6 +71,16 @@ export const Replay = ({
   const entry = sessions.get(id)
   const part = entry?.part ?? 0
   const clip = entry?.session.chapters[part]?.clip
+  const related = useMemo(
+    () =>
+      clip && !clip.signals?.webgl
+        ? project?.references
+            .flatMap((g) => g.items)
+            .find((r) => r.path === clip.path)
+            ?.recordings?.find((c) => c.url === clip.url && c.detail.id !== id && c.signals?.webgl)
+        : undefined,
+    [clip, id, project],
+  )
   const detail = clip?.detail ?? original
   const anchor = clip ? detailAnchor(clip) : initial
   const duration = detail.motion?.ms ?? 0
@@ -756,7 +766,24 @@ export const Replay = ({
           )
         })}
         <details className="technical-evidence">
-          <summary>Technical evidence</summary>
+          <summary>
+            <span>Technical evidence</span>
+            {clip?.signals?.webgl
+              ? ` · WebGL ${clip.signals.webgl}`
+              : clip?.signals?.canvas
+                ? " · Canvas"
+                : ""}
+          </summary>
+          {open && loaded && (
+            <GraphicsInfo
+              key={`graphics-${id}`}
+              trace={trace}
+              ms={ms}
+              related={related}
+              seek={seek}
+              pause={() => video.current?.pause()}
+            />
+          )}
           {open && (
             <MotionStudy
               key={`motion-${id}`}
@@ -767,7 +794,6 @@ export const Replay = ({
               seek={seek}
             />
           )}
-          {open && <GraphicsInfo key={`graphics-${id}`} trace={trace} ms={ms} />}
           {activity.length ? (
             <details className="activity">
               <summary>

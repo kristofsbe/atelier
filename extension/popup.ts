@@ -7,6 +7,12 @@ const destinations = el<HTMLSelectElement>("#project"),
   theme = el<HTMLSelectElement>("#theme"),
   mic = el<HTMLInputElement>("#mic"),
   pointer = el<HTMLInputElement>("#pointer")
+const graphics = el<HTMLInputElement>("#graphics")
+graphics.onchange = () => {
+  el("#fresh-hint").textContent = graphics.checked
+    ? "Fresh visit only · may affect timing · no microphone"
+    : "Separate window · source history · no microphone"
+}
 const action = (cmd: string) => el<HTMLButtonElement>(`[data-action="${cmd}"]`)
 const notice = (text: string, failed = false) => {
   el("#notice").textContent = text
@@ -182,6 +188,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
         mode: b.dataset.pick,
         mic: mic.checked ? device : "",
         pointer: pointer.checked,
+        graphics: cmd === "fresh" && graphics.checked,
       }
       if (cmd === "continue") {
         handoffError = ""
@@ -204,6 +211,10 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-action],[dat
         notice(data.mic ? "Starting with microphone…" : "Starting without microphone…")
       }
       const result = await send(cmd, data)
+      if (cmd === "fresh") {
+        graphics.checked = false
+        graphics.dispatchEvent(new Event("change"))
+      }
       if (cmd === "continue") {
         action("discard").textContent = "Discard"
       }

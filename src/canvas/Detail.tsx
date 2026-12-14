@@ -10,6 +10,7 @@ import {
   detailPath,
   type Inspect,
   type ItemAnchor,
+  PAGE_HEIGHT_LIMIT,
   PAGE_WIDTH,
   Routes,
   recordingLimits,
@@ -126,7 +127,7 @@ const position = (img: HTMLImageElement, e: PointerEvent) => {
     x: clamp(((e.clientX - bounds.left) * PAGE_WIDTH) / bounds.width, PAGE_WIDTH),
     y: clamp(
       ((e.clientY - bounds.top) * PAGE_WIDTH) / bounds.width,
-      Math.min(6000, (bounds.height * PAGE_WIDTH) / bounds.width),
+      Math.min(PAGE_HEIGHT_LIMIT, (bounds.height * PAGE_WIDTH) / bounds.width),
     ),
   }
 }

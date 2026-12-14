@@ -1,4 +1,4 @@
-import { RECORD_BYTES, RECORD_MS, recordingLimits } from "../shared/contract.ts"
+import { PAGE_HEIGHT_LIMIT, RECORD_BYTES, RECORD_MS, recordingLimits } from "../shared/contract.ts"
 import { COLOR_HEX, LINK_FACTS_SCRIPT } from "./linkFacts.ts"
 // CDP isolated world. No project data, page bindings or extension privileges.
 // Install before site scripts, including on the fresh first visit.
@@ -166,7 +166,7 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
   const toRect=(r)=> {
     const x=Math.max(0,Math.floor(r.left)), y=Math.max(0,Math.floor(r.top))
     const width=Math.min(innerWidth,1440-Math.round(scrollX),Math.ceil(r.right))-x
-    const height=Math.min(innerHeight,6000-Math.round(scrollY),Math.ceil(r.bottom))-y
+    const height=Math.min(innerHeight,${PAGE_HEIGHT_LIMIT}-Math.round(scrollY),Math.ceil(r.bottom))-y
     return width>0 && height>0 ? {x:x+Math.round(scrollX),y:y+Math.round(scrollY),width,height}:null
   }
   const screen=()=>toRect({left:0,top:0,right:innerWidth,bottom:innerHeight})
@@ -196,7 +196,7 @@ export const PICKER = String.raw`(initial) => new Promise(resolve => {
     if(r) Object.assign(outline.style,{left:(r.x-scrollX-(pixel?7:0))+'px',top:(r.y-scrollY-(pixel?7:0))+'px',width:(pixel?15:r.width)+'px',height:(pixel?15:r.height)+'px',
       background:pixel?'transparent':'#6556ff15',borderRadius:pixel?'50%':'0',boxShadow:pixel?'0 0 0 3px white':'none'})
     const text=locked ? (node?describe(node)+' · ':'')+locked.width+'×'+locked.height :
-      scrollY>=6000?'Outside first 6000 px':mode==='Browse'?'Follow links or scroll':pixel?'Click a pixel to save its colour':mode==='Select'?'Click an element':'Drag to mark an area'
+      scrollY>=${PAGE_HEIGHT_LIMIT}?'Outside first ${PAGE_HEIGHT_LIMIT} px':mode==='Browse'?'Follow links or scroll':pixel?'Click a pixel to save its colour':mode==='Select'?'Click an element':'Drag to mark an area'
     label.textContent=notice || text+'\nHTML/CSS + JS samples · Space saves\nAuto-save at ${recordingLimits}'
     for(const b of modes){
       const on=b.textContent===mode

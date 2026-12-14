@@ -7,6 +7,7 @@ import {
   type ElementAnchor,
   type Inspect,
   type LinkFacts,
+  PAGE_HEIGHT_LIMIT,
   PAGE_WIDTH,
   type Theme,
 } from "../shared/contract.ts"
@@ -89,16 +90,19 @@ export const originalImage = async (response: Response) => {
 const revealDeferredSections = `(async () => {
   if (!["text/html", "application/xhtml+xml"].includes(document.contentType)) return
   const auto = el => getComputedStyle(el).contentVisibility === "auto"
-  if (!Array.from(document.querySelectorAll("*")).some(auto)) return
   const root = document.scrollingElement ?? document.documentElement
+  // IntersectionObserver can drive lazy sections even with no content-visibility CSS.
+  // Leave short, ordinary documents alone when scrolling could change the page.
+  if (root.scrollHeight <= innerHeight * 3 && !document.querySelector('[loading="lazy"],[class*="lazy"],[data-src]') &&
+      !Array.from(document.querySelectorAll("*")).some(auto)) return
   const origin = { left: scrollX, top: scrollY, behavior: "instant" }
   try {
-    for (let top = 800; top < ${MAX_HEIGHT}; top += 800) {
-      const bottom = Math.min(${MAX_HEIGHT}, root.scrollHeight) - innerHeight
+    for (let top = 720; top < ${PAGE_HEIGHT_LIMIT}; top += 720) {
+      const bottom = Math.min(${PAGE_HEIGHT_LIMIT}, root.scrollHeight) - innerHeight
       if (bottom <= 0) break
       scrollTo({ top: Math.min(top, bottom), behavior: "instant" })
-      await new Promise(resolve => setTimeout(resolve, 130))
-      if (top >= bottom) break
+      await new Promise(resolve => setTimeout(resolve, 220))
+      if (top >= bottom && root.scrollHeight <= bottom + innerHeight) break
     }
   } finally {
     scrollTo(origin)
@@ -108,6 +112,7 @@ const revealDeferredSections = `(async () => {
 })()`
 
 export interface LinkShot {
+  readonly clipped?: boolean | undefined
   readonly original?: { format: ImageFormat; bytes: Uint8Array } | undefined
   readonly png: Uint8Array
   readonly facts: LinkFacts
@@ -193,7 +198,7 @@ export class Capture extends Context.Service<
     ) => Effect.Effect<Inspection | null, CaptureError>
     readonly crop: (png: Uint8Array, box: Box) => Effect.Effect<Uint8Array, CaptureError>
     readonly screenshot: (shot: Shot) => Effect.Effect<Uint8Array, CaptureError>
-    /** A web page for a link reference: https only, JS on, a fresh isolated context, full page (max 1440×6000) + measured facts. */
+    /** A web page for a link reference: https only, JS on, a fresh isolated context, full page (max 1440×16000) + measured facts. */
     readonly link: (url: string, theme: Theme) => Effect.Effect<LinkShot, CaptureError>
   }
 >()("atelier/server/Capture") {
@@ -415,16 +420,22 @@ export class Capture extends Context.Service<
               const height = (await page.evaluate(
                 "document.documentElement.scrollHeight",
               )) as number
+              const limit = original ? MAX_HEIGHT : PAGE_HEIGHT_LIMIT
               const png = await page.screenshot({
                 fullPage: true,
                 clip: {
                   x: 0,
                   y: 0,
                   width: MAX_WIDTH,
-                  height: Math.max(200, Math.min(height, MAX_HEIGHT)),
+                  height: Math.max(200, Math.min(height, limit)),
                 },
               })
-              return { png: new Uint8Array(png), facts, original }
+              return {
+                png: new Uint8Array(png),
+                facts,
+                original,
+                clipped: !original && height > limit,
+              }
             } finally {
               await context.close()
             }

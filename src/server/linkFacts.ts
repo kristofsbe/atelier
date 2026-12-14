@@ -1,3 +1,4 @@
+import { PAGE_HEIGHT_LIMIT } from "../shared/contract.ts"
 // Shared by the isolated live picker and the full capture. Work on a new,
 // detached 1×1 surface, never a rendering context owned by the page.
 export const COLOR_HEX = `
@@ -30,7 +31,7 @@ export const LINK_FACTS_SCRIPT = `(() => {
     return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => [k, Math.round((v / total) * 1000) / 1000]);
   };
   const fonts = new Map(), fontSizes = new Map(), fontWeights = new Map(), colors = new Map();
-  const vw = innerWidth, maxY = Math.min(document.documentElement.scrollHeight, 6000);
+  const vw = innerWidth, maxY = Math.min(document.documentElement.scrollHeight, ${PAGE_HEIGHT_LIMIT});
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
   for (let i=0; i<5000; i++) {
     const el = walker.nextNode();

@@ -56,9 +56,12 @@ export type LinkFacts = typeof LinkFacts.Type
 export const Theme = Schema.Literals(["light", "dark"])
 export type Theme = typeof Theme.Type
 
+export const PAGE_HEIGHT_LIMIT = 16_000
 const CaptureVariant = Schema.Struct({
+  capturedAt: Schema.optional(Schema.Int),
+  clipped: Schema.optional(Schema.Boolean),
   status: Schema.Literals(["idle", "pending", "ok", "failed"]),
-  /** Design-relative path of the screenshot (full page, max 1440×6000). Show it via /d/<png>?v=<reference version>. */
+  /** Design-relative path of the screenshot (website, max 1440×16000). Show it via /d/<png>?v=<reference version>. */
   png: Schema.optional(Schema.String),
   /** Direct image responses retain their original format, including animated GIFs. */
   original: Schema.optional(Schema.String),
@@ -136,7 +139,7 @@ export const Region = PixelBox.check(
       b.width > 0 &&
       b.height > 0 &&
       b.x + b.width <= 1440 &&
-      b.y + b.height <= 6000,
+      b.y + b.height <= PAGE_HEIGHT_LIMIT,
   ),
 )
 export { RECORD_BYTES, RECORD_MS }
@@ -657,7 +660,10 @@ export const ThreadStatus = Schema.Struct({
 
 /** POST /_atelier/api/drop/link (same-origin): a dropped URL → references/<host>-<slug>.url. Returns DropResult. */
 export const DropLink = Schema.Struct({ url: Schema.String })
-export const CaptureLink = Schema.Struct({ path: Schema.String })
+export const CaptureLink = Schema.Struct({
+  path: Schema.String,
+  refresh: Schema.optional(Schema.Boolean),
+})
 /** POST /_atelier/api/drop/file (same-origin): raw file bytes as the body, header `x-file-name` (encodeURIComponent'd). */
 export const DropResult = Schema.Struct({ path: Schema.String })
 

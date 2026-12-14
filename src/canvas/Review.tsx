@@ -48,7 +48,11 @@ export const ReviewBar = ({ studio, project }: { studio: Studio; project: Projec
       {anchor.kind === "item" && anchor.detail ? (
         <DetailPreview
           anchor={anchor}
-          src={capture?.png && ref ? designUrl(capture.png, ref.version) : undefined}
+          src={
+            capture?.png && ref
+              ? designUrl(capture.png, capture.capturedAt ?? ref.version)
+              : undefined
+          }
         />
       ) : (
         <strong title={anchor.path}>

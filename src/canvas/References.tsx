@@ -1,22 +1,15 @@
 import { useAtomValue } from "@effect/atom-react"
 import { type MouseEvent, useState } from "react"
-import {
-  type CaptureVariant,
-  type Reference,
-  type ReferenceGroup,
-  Routes,
-  type Theme,
-} from "../shared/contract.ts"
+import type { CaptureVariant, Reference, ReferenceGroup, Theme } from "../shared/contract.ts"
 import { designUrl, markdownUrl, referenceGroups, referenceLabel } from "../shared/paths.ts"
 import * as Camera from "./camera.ts"
 import { InspectButton, RegionOutline, useRegion } from "./Detail.tsx"
 import { DocView } from "./DocView.tsx"
-import { canvasFetch } from "./instance.ts"
 import { Overlay } from "./Overlay.tsx"
 import * as Selection from "./selection.ts"
-import { activateReference, pageMode, pageModesAtom, toast } from "./state.ts"
+import { activateReference, pageMode, pageModesAtom } from "./state.ts"
 import { focusCanvas } from "./studio.ts"
-import { Themes } from "./Themes.tsx"
+import { captureWebsite, Themes } from "./Themes.tsx"
 
 const COLUMN = 320
 
@@ -41,18 +34,8 @@ const LinkCard = ({
     sending || item.capture?.status === "pending" || item.capture?.dark?.status === "pending"
   const request = async () => {
     setSending(true)
-    try {
-      const response = await canvasFetch(Routes.capture, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ path: item.path }),
-      })
-      if (!response.ok) throw Error((await response.json()).error ?? "Could not capture this link.")
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not capture this link.")
-    } finally {
-      setSending(false)
-    }
+    await captureWebsite(item.path)
+    setSending(false)
   }
   return (
     <div className="link-card ui">
@@ -80,10 +63,10 @@ const LinkCard = ({
 }
 
 const LinkImage = ({ item, capture }: { item: Reference; capture: CaptureVariant | undefined }) => {
-  return capture?.status === "ok" && capture.png ? (
+  return capture?.png ? (
     <img
       className={capture.original ? "original" : "shot"}
-      src={designUrl(capture.original ?? capture.png, item.version)}
+      src={designUrl(capture.original ?? capture.png, capture.capturedAt ?? item.version)}
       alt={referenceLabel(item)}
       draggable={false}
     />

@@ -21,6 +21,7 @@ import {
   detailAnchor,
   detailPath,
   motionPath,
+  PAGE_HEIGHT_LIMIT,
   sheetPath,
   Trace,
   tracePath,
@@ -316,7 +317,7 @@ export class Tools extends Context.Service<
               )
               return {
                 png,
-                what: `link ${name} (full page capture, max 1440×6000)${c.facts ? `\nMeasured: ${renderFacts(c.facts)}` : ""}`,
+                what: `link ${name} (${c.clipped ? `first ${PAGE_HEIGHT_LIMIT} px only` : "saved page screenshot"})${c.facts ? `\nMeasured: ${renderFacts(c.facts)}` : ""}`,
               }
             }
             default:

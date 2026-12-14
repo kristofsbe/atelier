@@ -30,3 +30,14 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.graphics-info {
+  display: grid;
+  gap: 5px;
+  margin-block: 10px;
+}
+.graphics-info > :is(p, pre) {
+  margin: 0;
+}
+.graphics-info button {
+  justify-self: start;
+}

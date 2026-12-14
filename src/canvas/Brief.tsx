@@ -232,7 +232,7 @@ const ReferenceEntry = ({
         onClick={() => focusReference(item.path)}
       >
         {thumb ? (
-          <img alt="" src={designUrl(thumb, item.version)} />
+          <img alt="" src={designUrl(thumb, capture?.capturedAt ?? item.version)} />
         ) : dark ? (
           <svg
             className="link-icon"
@@ -322,6 +322,12 @@ const ReferenceEntry = ({
                 )}
                 <small>
                   {drafts ? `${drafts} proposed · ` : ""}
+                  {recording.signals?.webgl
+                    ? `WebGL ${recording.signals.webgl} · `
+                    : recording.signals?.canvas
+                      ? "Canvas · "
+                      : ""}
+                  {recording.signals?.engine ? `${recording.signals.engine} · ` : ""}
                   {recording.detail.previous ? "Continued · " : ""}
                   {recording.detail.pagePath ? `${recording.detail.pagePath} · ` : ""}
                   {recording.detail.element ||

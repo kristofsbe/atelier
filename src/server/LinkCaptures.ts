@@ -13,6 +13,8 @@ import { SessionLog } from "./SessionLog.ts"
 
 const Stored = Schema.Struct({
   url: Schema.String,
+  capturedAt: Schema.optional(Schema.Int),
+  clipped: Schema.optional(Schema.Boolean),
   status: Schema.Literals(["ok", "failed"]),
   format: Schema.optional(Schema.Literals(imageFormats)),
   facts: Schema.optional(LinkFacts),
@@ -41,7 +43,7 @@ export class LinkCaptures extends Context.Service<
   {
     /** Restore previous captures and complete a legacy one-sided cache. */
     readonly sync: (links: ReadonlyArray<LinkInput>) => Effect.Effect<void>
-    readonly start: (path: string) => Effect.Effect<boolean>
+    readonly start: (path: string, refresh?: boolean) => Effect.Effect<boolean>
     readonly get: Effect.Effect<ReadonlyMap<string, LinkCapture>>
     /** Emits when a capture finishes. */
     readonly updates: Stream.Stream<void>
@@ -66,6 +68,8 @@ export class LinkCaptures extends Context.Service<
         s.status === "ok"
           ? {
               status: "ok",
+              capturedAt: s.capturedAt,
+              clipped: s.clipped,
               png: `.atelier/captures/${name}.png`,
               ...(s.format ? { original: `.atelier/captures/${name}.source.${s.format}` } : {}),
               ...(s.facts ? { facts: s.facts } : {}),
@@ -100,19 +104,25 @@ export class LinkCaptures extends Context.Service<
 
       const pending = { status: "pending" } as const
       const idle = { status: "idle" } as const
-      const start = (p: string) =>
+      const start = (p: string, refresh = false) =>
         Effect.gen(function* () {
           const entry = (yield* Ref.get(entries)).get(p)
           if (!entry?.capture.dark || !publicSite(new URL(entry.url))) return false
           const { capture: light, url } = entry
           const dark = entry.capture.dark
           if (light.status === "pending" || dark.status === "pending") return true
-          const needLight = light.status !== "ok"
-          const needDark = dark.status !== "ok"
+          // Retry just the missing side of a partial capture.
+          const replace = refresh && light.status === "ok" && dark.status === "ok"
+          const needLight = replace || light.status !== "ok"
+          const needDark = replace || dark.status !== "ok"
           if (!needLight && !needDark) return true
           yield* set(p, {
             url,
-            capture: { ...(needLight ? pending : light), dark: needDark ? pending : dark },
+            capture: {
+              ...light,
+              ...(needLight ? pending : {}),
+              dark: needDark ? { ...dark, ...pending } : dark,
+            },
           })
           if (needLight) yield* Queue.offer(queue, { path: p, url, theme: "light" })
           if (needDark) yield* Queue.offer(queue, { path: p, url, theme: "dark" })
@@ -151,7 +161,7 @@ export class LinkCaptures extends Context.Service<
         if ((yield* Ref.get(entries)).get(link.path)?.url !== link.url) return
         let stored: Stored
         if (result._tag === "Success") {
-          const { original, png, facts } = result.success
+          const { original, png, facts, clipped } = result.success
           const saved = yield* Effect.gen(function* () {
             if (original)
               yield* writeAtomic(
@@ -165,6 +175,8 @@ export class LinkCaptures extends Context.Service<
               ? {
                   url: link.url,
                   status: "ok",
+                  capturedAt: Date.now(),
+                  clipped,
                   // Chrome's image viewer has its own background and fonts.
                   ...(original ? { format: original.format } : { facts }),
                 }
@@ -176,11 +188,17 @@ export class LinkCaptures extends Context.Service<
         } else {
           stored = { url: link.url, status: "failed", error: result.failure.message }
         }
-        yield* writeAtomic(
-          path.join(dir, `${name}.json`),
-          `${JSON.stringify(stored, null, 2)}\n`,
-        ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore)
-        const variant = fromStored(name, stored)
+        // A failed refresh must leave the last good screenshot usable.
+        const old = link.theme === "dark" ? current.capture.dark : current.capture
+        const keep = old?.png && stored.status === "failed"
+        if (!keep)
+          yield* writeAtomic(
+            path.join(dir, `${name}.json`),
+            `${JSON.stringify(stored, null, 2)}\n`,
+          ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore)
+        const variant = keep
+          ? { ...old, status: "ok" as const, error: stored.error }
+          : fromStored(name, stored)
         yield* Ref.update(entries, (all) => {
           const previous = all.get(link.path)
           if (previous?.url !== link.url) return all

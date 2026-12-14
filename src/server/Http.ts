@@ -424,13 +424,22 @@ export const HttpLive = HttpRouter.use((router) =>
           .flatMap((g) => g.items)
           .find((r) => r.path === ref)
         if (stored?.url !== url.href) return jsonError(409, "The website reference changed.")
-        if (kind === "capture" && !stored.capture?.original && !(yield* state.captureLink(ref)))
+        if (
+          kind === "capture" &&
+          !stored.capture?.original &&
+          !(yield* state.captureLink(ref, true))
+        )
           return jsonError(400, "Capture unavailable for this reference.")
-        if (kind === "fresh") {
+        if (kind === "fresh" || kind === "fresh-webgl") {
           if (inspecting) return jsonError(409, "Finish the open inspector first.")
           inspecting = true
           fresh = "Recording in a separate Chrome window"
-          yield* inspect({ path: ref, theme, recordLoad: true }).pipe(
+          yield* inspect({
+            path: ref,
+            theme,
+            recordLoad: true,
+            graphics: kind === "fresh-webgl",
+          }).pipe(
             Effect.tap((response) =>
               Effect.sync(() => {
                 fresh =
@@ -544,7 +553,10 @@ export const HttpLive = HttpRouter.use((router) =>
         }
         if (method === "POST" && p === Routes.capture) {
           const body = yield* decodeJson(request, CaptureLink)
-          if (body._tag === "None" || !(yield* state.captureLink(body.value.path)))
+          if (
+            body._tag === "None" ||
+            !(yield* state.captureLink(body.value.path, body.value.refresh))
+          )
             return jsonError(400, "Choose a saved public HTTPS website.")
           return HttpServerResponse.empty({ status: 204 })
         }

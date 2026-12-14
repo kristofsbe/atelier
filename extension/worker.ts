@@ -229,6 +229,7 @@ type Command = {
   mode: PickMode
   mic: string
   pointer: boolean
+  graphics?: boolean
   id: string
   data: unknown
   text: string
@@ -324,7 +325,7 @@ const run = async (m: Command, sender: chrome.runtime.MessageSender) => {
 }
 type Action = Pick<
   Command,
-  "command" | "tabId" | "destination" | "site" | "mode" | "mic" | "pointer"
+  "command" | "tabId" | "destination" | "site" | "mode" | "mic" | "pointer" | "graphics"
 >
 const runAction = async (m: Action) => {
   const cmd = m.command
@@ -396,12 +397,13 @@ const runAction = async (m: Action) => {
     }
   } else if (cmd === "start") await start(tabId, site, pair, m.mic, m.pointer)
   else if (["save", "capture", "fresh"].includes(cmd)) {
-    await upload(pair, { ...site, action: cmd })
+    const webgl = cmd === "fresh" && m.graphics
+    await upload(pair, { ...site, action: webgl ? "fresh-webgl" : cmd })
     await notify(
       cmd === "save"
         ? `Link saved to ${pair.project}`
         : cmd === "fresh"
-          ? "Use the separate Chrome window to stop and save."
+          ? `${webgl ? "WebGL enabled. " : ""}Use the separate Chrome window to stop and save.`
           : "Capture requested. Check Brief for both themes.",
     )
   }

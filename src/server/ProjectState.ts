@@ -78,7 +78,7 @@ export class ProjectState extends Context.Service<
     readonly frameStates: Effect.Effect<ReadonlyMap<string, FrameState>>
     /** Rescan now (after the server changes files itself, and in tests). */
     readonly refresh: Effect.Effect<void>
-    readonly captureLink: (path: string) => Effect.Effect<boolean>
+    readonly captureLink: (path: string, refresh?: boolean) => Effect.Effect<boolean>
     readonly editDetail: (change: Edit) => Effect.Effect<string, EditError>
     readonly addDetail: (r: Recording) => Effect.Effect<void>
     /** Re-publish without rescanning (comments or captures changed in memory). */
@@ -233,7 +233,8 @@ export class ProjectState extends Context.Service<
         refresh: refresh.pipe(
           Effect.catchCause((cause) => log.event("rescan.failed", { cause: String(cause) })),
         ),
-        captureLink: (p) => lock.withPermit(captures.start(p).pipe(Effect.tap(() => republish))),
+        captureLink: (p, refresh) =>
+          lock.withPermit(captures.start(p, refresh).pipe(Effect.tap(() => republish))),
         editDetail: (change) =>
           lock.withPermit(
             Effect.gen(function* () {

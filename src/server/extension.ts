@@ -56,7 +56,10 @@ const property = Schema.String.check(
   Schema.isPattern(/^[a-zA-Z0-9.,%() +/-]+$/),
 )
 const request = Schema.Union([
-  Schema.Struct({ ...address, action: Schema.Literals(["save", "capture", "fresh", "validate"]) }),
+  Schema.Struct({
+    ...address,
+    action: Schema.Literals(["save", "capture", "fresh", "fresh-webgl", "validate"]),
+  }),
   Schema.Struct({
     ...address,
     action: Schema.Literal("still"),

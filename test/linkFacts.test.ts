@@ -12,7 +12,7 @@ import { LinkCaptures } from "../src/server/LinkCaptures.ts"
 import { LINK_FACTS_SCRIPT } from "../src/server/linkFacts.ts"
 import { ProjectRoot } from "../src/server/ProjectRoot.ts"
 import { SessionLog } from "../src/server/SessionLog.ts"
-import type { LinkFacts } from "../src/shared/contract.ts"
+import { type LinkFacts, PAGE_HEIGHT_LIMIT } from "../src/shared/contract.ts"
 
 describe("link facts", () => {
   it("keeps both frames of a GIF served from an extensionless link", async () => {
@@ -107,7 +107,7 @@ it("paints deferred footer graphics without revealing hidden content or changing
           )
           expect(pixels).toEqual([
             1440,
-            theme === "light" ? 5333 : 6000,
+            theme === "light" ? 5333 : 6400,
             [0, 255, 0, 255],
             [0, 0, 255, 255],
           ])
@@ -217,6 +217,93 @@ it("backfills only missing website themes with real Chrome preferences and isola
     })
     expect(result.get("references/media.url")?.original).toContain(".source.png")
     expect(result.get("references/media.url")?.dark).toBeUndefined()
+  } finally {
+    vi.restoreAllMocks()
+    await browser.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 30000)
+
+it("loads intersection-driven artwork without content-visibility, exposes the page limit and keeps a good capture after a failed refresh", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "atelier-scroll-")))
+  const browser = await chromium.launch({ channel: "chrome" })
+  const url = "https://example.test/long"
+  const ref = "references/long.url"
+  let fail = false
+  let visits = 0
+  try {
+    const page = await browser.newPage()
+    const make = browser.newContext.bind(browser)
+    vi.spyOn(browser, "newContext").mockImplementation(async (options) => {
+      const ctx = await make(options)
+      await ctx.route("**/*", (route) => {
+        visits++
+        return route.fulfill({
+          contentType: "text/html",
+          status: fail ? 503 : 200,
+          body: `<!doctype html>
+        <style>body{margin:0;height:${options?.colorScheme === "dark" ? 17000 : 7850}px}
+        div{position:absolute;top:7200px;width:100%;height:160px;background:red}</style>
+        <div></div><script>
+        new IntersectionObserver(([entry])=>{
+          if(entry.isIntersecting) entry.target.style.background="blue"
+        }).observe(document.querySelector("div"))
+        </script>`,
+        })
+      })
+      return ctx
+    })
+    vi.spyOn(chromium, "launch").mockResolvedValue(browser)
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const service = yield* LinkCaptures
+        yield* service.sync([{ path: ref, url }])
+        const ready = Effect.sleep(50).pipe(
+          Effect.andThen(service.get),
+          Effect.repeat({
+            times: 360,
+            until: (m) => m.get(ref)?.dark?.status !== "pending",
+          }),
+        )
+        yield* service.start(ref)
+        const captured = (yield* ready).get(ref)
+        expect(captured?.clipped).toBe(false)
+        expect(captured?.dark?.clipped).toBe(true)
+        const file = (suffix: string) =>
+          path.join(root, `design/.atelier/captures/long.url${suffix}`)
+        const image = readFileSync(file(".png"))
+        expect(image.readUInt32BE(20)).toBe(7850)
+        expect(readFileSync(file(".dark.png")).readUInt32BE(20)).toBe(PAGE_HEIGHT_LIMIT)
+        const pixel = yield* Effect.promise(() =>
+          page.evaluate(`(async()=>{
+        const img=new Image()
+        img.src="data:image/png;base64,${image.toString("base64")}"
+        await img.decode()
+        const ctx=document.createElement("canvas").getContext("2d")
+        ctx.drawImage(img,10,7250,1,1,0,0,1,1)
+        return Array.from(ctx.getImageData(0,0,1,1).data)
+      })()`),
+        )
+        expect(pixel).toEqual([0, 0, 255, 255])
+        fail = true
+        yield* service.start(ref, true)
+        const retried = (yield* ready).get(ref)
+        expect(visits).toBe(4)
+        expect(retried?.status).toBe("ok")
+        expect(retried?.error).toContain("503")
+        expect(readFileSync(file(".png"))).toEqual(image)
+        expect(JSON.parse(readFileSync(file(".json"), "utf8")).status).toBe("ok")
+      }).pipe(
+        Effect.provide(
+          LinkCaptures.layer.pipe(
+            Layer.provide(Capture.layer),
+            Layer.provide(SessionLog.layer),
+            Layer.provide(ProjectRoot.layer(root)),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
+    )
   } finally {
     vi.restoreAllMocks()
     await browser.close()

@@ -760,11 +760,20 @@ it.skipIf(!existsSync(chromium.executablePath()))(
       await ui.close()
       ui = await open()
       await expect.poll(ui.text).toContain("Capture both themes")
+      expect(await checked("#graphics")).toBe(false)
+      await ui.click("#graphics")
       await ui.click("[data-action=fresh]")
+      await expect.poll(ui.text).toContain("WebGL enabled")
+      expect(await checked("#graphics")).toBe(false)
       await expect.poll(ui.text).toContain("separate Chrome window")
       const fresh = await live.promise
       await fresh.waitForURL("https://studio.test/work", { timeout: 5000 })
       await fresh.waitForTimeout(900)
+      expect(
+        await fresh.evaluate(
+          "WebGL2RenderingContext.prototype.drawArrays.toString().includes('[native code]')",
+        ),
+      ).toBe(false)
       await fresh.keyboard.press("Space")
       await expect
         .poll(async () => (await p.refs())[0]?.recordings?.[0]?.detail.motion?.fromStart, {
